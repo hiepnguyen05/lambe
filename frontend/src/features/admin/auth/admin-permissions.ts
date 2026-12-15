@@ -11,10 +11,7 @@ export type AdminFeature =
   | 'cancellations'
   | 'disputes'
   | 'safety'
-  | 'memberOperations'
-  | 'memberKyc'
   | 'serviceChanges'
-  | 'feedModeration'
   | 'vouchers'
   | 'internalAdministration'
 
@@ -37,10 +34,7 @@ export const ADMIN_FEATURE_ROLES: Record<AdminFeature, AdminRole[]> = {
   cancellations: ['ADMIN', 'MODERATOR', 'SUPPORT'],
   disputes: ['ADMIN', 'MODERATOR', 'SUPPORT'],
   safety: ['ADMIN', 'SUPPORT'],
-  memberOperations: ['ADMIN', 'MODERATOR', 'SUPPORT'],
-  memberKyc: ['ADMIN', 'MODERATOR', 'KYC_REVIEWER'],
   serviceChanges: ['ADMIN', 'MODERATOR', 'SERVICE_REVIEWER'],
-  feedModeration: ['ADMIN', 'MODERATOR'],
   vouchers: ['ADMIN'],
   internalAdministration: ['ADMIN'],
 }

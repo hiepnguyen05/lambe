@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_specialist_card.dart';
 import '../../../domain/entities/booking_provider_candidate_entity.dart';
+import 'customer_specialist_card_adapters.dart';
 
-export 'package:mobile/core/widgets/app_specialist_card.dart';
+export 'package:mobile/core/widgets/common/app_specialist_card.dart';
 
 /// Thẻ chuyên viên phù hợp trong màn hình Chọn thợ khi đặt lịch
 /// Kế thừa và sử dụng thống nhất từ AppSpecialistCard
@@ -26,7 +26,7 @@ class BookingProviderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppSpecialistCard.fromBookingCandidate(
+    return CustomerSpecialistCards.fromBookingCandidate(
       candidate: candidate,
       isSelected: isSelected,
       onSelect: onSelect,

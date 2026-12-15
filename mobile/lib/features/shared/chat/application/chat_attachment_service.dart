@@ -39,7 +39,13 @@ class ChatAttachmentService {
         continue;
       }
       final bytes = await image.readAsBytes();
-      uploads.add(UploadPayload(bytes: bytes, fileName: resolvedName));
+      uploads.add(
+        UploadPayload(
+          bytes: bytes,
+          fileName: resolvedName,
+          filePath: image.path.isNotEmpty ? image.path : null,
+        ),
+      );
     }
 
     return ProcessedChatAttachments(

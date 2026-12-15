@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
-import { useAdminServices } from '../../hooks/useAdminServices';
-import type { AdminService } from '../../hooks/useAdminServices';
+import { useAdminServices } from '../../hooks/catalog/useAdminServices';
+import type { AdminService } from '../../hooks/catalog/useAdminServices';
 import { ServiceStats } from './components/ServiceStats';
 import { ServiceFilters } from './components/ServiceFilters';
 import { ServiceTable } from './components/ServiceTable';

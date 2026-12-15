@@ -30,18 +30,21 @@ export class CreateVoucherDto {
   @ApiProperty({ example: 30000 })
   @IsInt()
   @Min(1)
+  @Max(2_000_000_000)
   value: number;
 
   @ApiPropertyOptional({ example: 30000 })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(2_000_000_000)
   maxDiscountAmount?: number;
 
   @ApiPropertyOptional({ example: 150000 })
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(2_000_000_000)
   minOrderAmount?: number;
 
   @ApiProperty()
@@ -55,12 +58,14 @@ export class CreateVoucherDto {
   @ApiProperty({ example: 100 })
   @IsInt()
   @Min(1)
+  @Max(1_000_000)
   usageLimit: number;
 
   @ApiPropertyOptional({ example: 1 })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(1_000_000)
   perCustomerLimit?: number;
 
   @ApiPropertyOptional({ format: 'uuid' })

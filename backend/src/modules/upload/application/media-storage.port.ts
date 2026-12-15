@@ -13,8 +13,16 @@ export interface UploadResult {
   deliveryType: MediaDeliveryType;
 }
 
+export interface UploadImageOptions {
+  allowSvg?: boolean;
+}
+
 export interface MediaStorage {
-  uploadImage(buffer: Buffer, folder: string): Promise<UploadResult>;
+  uploadImage(
+    buffer: Buffer,
+    folder: string,
+    options?: UploadImageOptions,
+  ): Promise<UploadResult>;
   uploadPrivateImage(buffer: Buffer, folder: string): Promise<UploadResult>;
   uploadChatImage(buffer: Buffer, folder: string): Promise<UploadResult>;
   publishPrivateImage(

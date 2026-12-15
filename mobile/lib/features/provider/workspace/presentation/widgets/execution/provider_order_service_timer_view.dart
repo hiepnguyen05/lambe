@@ -1,17 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
+
+import '../../../domain/entities/provider_order_entity.dart';
 
 /// Màn hình gộp chung cho trạng thái Đã đến (ARRIVED) và Đang thực hiện (IN_PROGRESS).
-class ProviderOrderServiceTimerView extends StatefulWidget {
+class ProviderOrderServiceTimerView extends StatelessWidget {
   final Map<String, dynamic> order;
-  final VoidCallback? onFinishService;
   final VoidCallback? onTogglePause;
   final VoidCallback? onCaptureBefore;
-  final VoidCallback? onCancelOrder;
   final bool isActionLoading;
   final Widget? topBanner;
   final Widget? customerSection;
@@ -20,116 +21,35 @@ class ProviderOrderServiceTimerView extends StatefulWidget {
   const ProviderOrderServiceTimerView({
     super.key,
     required this.order,
-    this.onFinishService,
     this.onTogglePause,
     this.onCaptureBefore,
-    this.onCancelOrder,
     this.isActionLoading = false,
     this.topBanner,
     this.customerSection,
     this.addOnsSection,
   });
 
-  @override
-  State<ProviderOrderServiceTimerView> createState() =>
-      _ProviderOrderServiceTimerViewState();
-}
-
-class _ProviderOrderServiceTimerViewState
-    extends State<ProviderOrderServiceTimerView> {
-  Timer? _ticker;
-
-  bool get _isInProgress => widget.order['status']?.toString() == 'IN_PROGRESS';
-
-  @override
-  void initState() {
-    super.initState();
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(covariant ProviderOrderServiceTimerView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.order['status'] != widget.order['status'] ||
-        oldWidget.order['startedAt'] != widget.order['startedAt'] ||
-        oldWidget.order['workPausedAt'] != widget.order['workPausedAt']) {
-      _syncTicker();
-    }
-  }
-
-  void _syncTicker() {
-    _ticker?.cancel();
-    _ticker = null;
-    if (_isInProgress && widget.order['workPausedAt'] == null) {
-      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  DateTime get _startTime {
-    final raw = widget.order['startedAt']?.toString();
-    final parsed = raw != null ? DateTime.tryParse(raw)?.toLocal() : null;
-    return parsed ?? DateTime.now();
-  }
-
-  DateTime? get _pausedAt {
-    final raw = widget.order['workPausedAt']?.toString();
-    return raw != null ? DateTime.tryParse(raw)?.toLocal() : null;
-  }
-
-  Duration get _elapsed {
-    if (!_isInProgress) return Duration.zero;
-    final totalPausedSeconds =
-        (widget.order['totalPausedSeconds'] as num?)?.toInt() ?? 0;
-    final referenceEnd = _pausedAt ?? DateTime.now();
-    final rawElapsed =
-        referenceEnd.difference(_startTime) -
-        Duration(seconds: totalPausedSeconds);
-    return rawElapsed.isNegative ? Duration.zero : rawElapsed;
-  }
-
-  String _formatElapsed(Duration duration) {
-    final hours = duration.inHours.toString().padLeft(2, '0');
-    final minutes = (duration.inMinutes % 60).toString().padLeft(2, '0');
-    final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
-    return '$hours : $minutes : $seconds';
-  }
+  static final _startTimeFormat = AppDateFormats.hm;
 
   @override
   Widget build(BuildContext context) {
-    final order = widget.order;
-    final isArrived = !_isInProgress;
-    final isPaused = _isInProgress && _pausedAt != null;
-    final serviceName = order['serviceName']?.toString() ?? 'Dịch vụ';
-    final durationMinutes = (order['durationMinutes'] as num?)?.toInt();
-    final customerNote = order['customerNote']?.toString().trim() ?? '';
-    final addressNote = order['addressNote']?.toString().trim() ?? '';
+    final entity = ProviderOrderEntity.fromJson(order);
+    final isInProgress = entity.isInProgress;
+    final startTime = entity.startedAt;
+    final pausedAt = entity.workPausedAt;
+    final isArrived = !isInProgress;
+    final isPaused = isInProgress && pausedAt != null;
+    final serviceName = entity.serviceName;
+    final durationMinutes = entity.durationMinutes;
+    final customerNote = entity.customerNote;
+    final addressNote = entity.addressNote;
 
-    final evidenceList = (order['evidence'] as List<dynamic>?) ?? const [];
-    final beforeUrls = evidenceList
-        .whereType<Map>()
-        .where((e) => e['type'] == 'BEFORE_WORK')
-        .map((e) => e['filePath']?.toString() ?? '')
-        .where((url) => url.isNotEmpty)
-        .toList();
-    final hasBefore = evidenceList.any(
-      (e) => e is Map && e['type'] == 'BEFORE_WORK',
-    );
-    final canCaptureBefore = isArrived && widget.onCaptureBefore != null;
-    final canAddMoreBefore = canCaptureBefore && beforeUrls.length < 5;
-
-    final customer = (order['customer'] as Map<String, dynamic>?) ?? {};
-    final customerName =
-        order['contactName']?.toString() ??
-        customer['fullName']?.toString() ??
-        'Khách hàng';
+    final beforeUrls = entity.beforeWorkUrls;
+    final hasBefore = entity.hasBeforeWorkEvidence;
+    final beforeCount = entity.beforeWorkCount;
+    final canCaptureBefore = isArrived && onCaptureBefore != null;
+    final canAddMoreBefore = canCaptureBefore && beforeCount < 5;
+    final customerName = entity.customerName;
 
     final statusBadgeColor = isArrived
         ? const Color(0xFFEDE9FE)
@@ -152,6 +72,8 @@ class _ProviderOrderServiceTimerViewState
         ? 'Đang tạm dừng làm việc'
         : 'Đang thực hiện dịch vụ';
 
+    final totalPausedSeconds = entity.totalPausedSeconds;
+
     final String subtitleText;
     if (isArrived) {
       subtitleText = !hasBefore
@@ -159,16 +81,21 @@ class _ProviderOrderServiceTimerViewState
           : (durationMinutes == null
                 ? 'Đã sẵn sàng · Nhấn "Bắt đầu làm việc" để tính giờ'
                 : 'Dự kiến $durationMinutes phút · Nhấn "Bắt đầu làm việc" để tính giờ');
+    } else if (startTime != null) {
+      final startedStr = _startTimeFormat.format(startTime);
+      subtitleText = durationMinutes == null
+          ? 'Bắt đầu lúc $startedStr'
+          : 'Bắt đầu lúc $startedStr • Dự kiến $durationMinutes phút';
     } else {
       subtitleText = durationMinutes == null
-          ? 'Bắt đầu lúc ${DateFormat('HH:mm').format(_startTime)}'
-          : 'Bắt đầu lúc ${DateFormat('HH:mm').format(_startTime)} • Dự kiến $durationMinutes phút';
+          ? 'Đang đồng bộ thời gian bắt đầu...'
+          : 'Dự kiến $durationMinutes phút';
     }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
       children: [
-        if (widget.topBanner != null) widget.topBanner!,
+        if (topBanner != null) topBanner!,
 
         // Khối gộp: Đồng hồ thực hiện + Ảnh trước khi làm
         Container(
@@ -218,14 +145,12 @@ class _ProviderOrderServiceTimerViewState
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                _formatElapsed(_elapsed),
-                style: TextStyle(
-                  fontSize: 34,
-                  fontWeight: FontWeight.w900,
-                  color: isArrived || isPaused
-                      ? const Color(0xFF64748B)
-                      : const Color(0xFF0F172A),
+              RepaintBoundary(
+                child: _ServiceElapsedClock(
+                  isInProgress: isInProgress,
+                  startTime: startTime,
+                  pausedAt: pausedAt,
+                  totalPausedSeconds: totalPausedSeconds,
                 ),
               ),
               const SizedBox(height: 4),
@@ -238,14 +163,12 @@ class _ProviderOrderServiceTimerViewState
                   color: Color(0xFF64748B),
                 ),
               ),
-              if (_isInProgress && widget.onTogglePause != null) ...[
+              if (isInProgress && onTogglePause != null) ...[
                 const SizedBox(height: 14),
                 SizedBox(
                   height: 38,
                   child: OutlinedButton.icon(
-                    onPressed: widget.isActionLoading
-                        ? null
-                        : widget.onTogglePause,
+                    onPressed: isActionLoading ? null : onTogglePause,
                     icon: Icon(
                       isPaused
                           ? Icons.play_arrow_rounded
@@ -285,11 +208,12 @@ class _ProviderOrderServiceTimerViewState
                 const SizedBox(height: 12),
                 _BeforeWorkSection(
                   hasBefore: hasBefore,
+                  beforeCount: beforeCount,
                   beforeUrls: beforeUrls,
                   canCaptureBefore: canCaptureBefore,
                   canAddMoreBefore: canAddMoreBefore,
-                  isActionLoading: widget.isActionLoading,
-                  onCaptureBefore: widget.onCaptureBefore,
+                  isActionLoading: isActionLoading,
+                  onCaptureBefore: onCaptureBefore,
                 ),
               ],
             ],
@@ -358,10 +282,10 @@ class _ProviderOrderServiceTimerViewState
           const SizedBox(height: 12),
         ],
 
-        if (widget.addOnsSection != null) widget.addOnsSection!,
+        if (addOnsSection != null) addOnsSection!,
 
-        if (widget.customerSection != null)
-          widget.customerSection!
+        if (customerSection != null)
+          customerSection!
         else
           Container(
             padding: const EdgeInsets.all(14),
@@ -398,8 +322,120 @@ class _ProviderOrderServiceTimerViewState
   }
 }
 
+class _ServiceElapsedClock extends StatefulWidget {
+  final bool isInProgress;
+  final DateTime? startTime;
+  final DateTime? pausedAt;
+  final int totalPausedSeconds;
+
+  const _ServiceElapsedClock({
+    required this.isInProgress,
+    required this.startTime,
+    required this.pausedAt,
+    required this.totalPausedSeconds,
+  });
+
+  @override
+  State<_ServiceElapsedClock> createState() => _ServiceElapsedClockState();
+}
+
+class _ServiceElapsedClockState extends State<_ServiceElapsedClock>
+    with WidgetsBindingObserver {
+  Timer? _ticker;
+  bool _foreground = true;
+  bool _tickerEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _syncTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled != enabled) {
+      _tickerEnabled = enabled;
+      _syncTicker();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final fg = state == AppLifecycleState.resumed;
+    if (_foreground != fg) {
+      _foreground = fg;
+      _syncTicker();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ServiceElapsedClock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isInProgress != widget.isInProgress ||
+        oldWidget.startTime != widget.startTime ||
+        oldWidget.pausedAt != widget.pausedAt) {
+      _syncTicker();
+    }
+  }
+
+  void _syncTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+    if (_foreground &&
+        _tickerEnabled &&
+        widget.isInProgress &&
+        widget.startTime != null &&
+        widget.pausedAt == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _formatted() {
+    final startTime = widget.startTime;
+    if (!widget.isInProgress || startTime == null) return '00 : 00 : 00';
+    final referenceEnd = widget.pausedAt ?? DateTime.now();
+    final rawElapsed =
+        referenceEnd.difference(startTime) -
+        Duration(seconds: widget.totalPausedSeconds);
+    final duration = rawElapsed.isNegative ? Duration.zero : rawElapsed;
+    final hours = duration.inHours.toString().padLeft(2, '0');
+    final minutes = (duration.inMinutes % 60).toString().padLeft(2, '0');
+    final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+    return '$hours : $minutes : $seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isMuted = !widget.isInProgress || widget.pausedAt != null;
+    return Text(
+      _formatted(),
+      style: TextStyle(
+        fontSize: 34,
+        fontWeight: FontWeight.w900,
+        color: isMuted ? const Color(0xFF64748B) : const Color(0xFF0F172A),
+      ),
+    );
+  }
+}
+
 class _BeforeWorkSection extends StatelessWidget {
   final bool hasBefore;
+  final int beforeCount;
   final List<String> beforeUrls;
   final bool canCaptureBefore;
   final bool canAddMoreBefore;
@@ -408,6 +444,7 @@ class _BeforeWorkSection extends StatelessWidget {
 
   const _BeforeWorkSection({
     required this.hasBefore,
+    required this.beforeCount,
     required this.beforeUrls,
     required this.canCaptureBefore,
     required this.canAddMoreBefore,
@@ -431,7 +468,7 @@ class _BeforeWorkSection extends StatelessWidget {
             Expanded(
               child: Text(
                 hasBefore
-                    ? 'Ảnh trước khi làm (${beforeUrls.isEmpty ? 1 : beforeUrls.length})'
+                    ? 'Ảnh trước khi làm ($beforeCount)'
                     : 'Ảnh hiện trạng trước khi làm',
                 style: const TextStyle(
                   fontSize: 13,
@@ -473,17 +510,11 @@ class _BeforeWorkSection extends StatelessWidget {
                 for (final url in beforeUrls) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      url,
+                    child: AppCachedImage.thumbnail(
+                      imageUrl: url,
                       width: 76,
                       height: 76,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 76,
-                        height: 76,
-                        color: const Color(0xFFF1F5F9),
-                        child: const Icon(Icons.broken_image_outlined),
-                      ),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   const SizedBox(width: 8),

@@ -10,6 +10,7 @@ typedef ProviderLocationSample = ({
 
 abstract class ProviderDashboardRepository {
   Future<bool> getAvailability({CancelToken? cancelToken});
+  Future<String?> getReceivingBlocker({required CancelToken cancelToken});
   Future<void> goOnline(
     ProviderLocationSample location, {
     CancelToken? cancelToken,

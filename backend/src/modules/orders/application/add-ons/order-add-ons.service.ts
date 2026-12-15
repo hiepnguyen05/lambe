@@ -21,9 +21,7 @@ import {
   presentForCustomer,
 } from '../persistence/order.presenter';
 import { BookingCalendarService } from '../scheduling/booking-calendar.service';
-import { MemberServingService } from '../../../provider-members/application/booking/member-serving.service';
 import {
-  assertAssignedMemberActive,
   orderServingUserId,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
@@ -38,8 +36,8 @@ export class OrderAddOnsService {
     private readonly prisma: PrismaService,
     private readonly calendar: BookingCalendarService,
     private readonly audit: AuditService,
-    private readonly members: MemberServingService,
-    @Optional() private readonly notificationRelay?: OrderNotificationRelayService,
+    @Optional()
+    private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
 
   async options(userId: string, orderId: string) {
@@ -47,9 +45,6 @@ export class OrderAddOnsService {
       where: { id: orderId, ...servingOrderWhere(userId) },
       select: {
         providerId: true,
-        assignedMemberId: true,
-        assignedMemberVersion: true,
-        assignedMemberUserId: true,
         providerServiceId: true,
         status: true,
         expectedStartAt: true,
@@ -69,7 +64,6 @@ export class OrderAddOnsService {
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await assertAssignedMemberActive(this.prisma, order, userId);
     this.assertOrderCanAdd(order.status);
     const excluded = [
       order.providerServiceId,
@@ -126,20 +120,8 @@ export class OrderAddOnsService {
           now,
           this.prisma,
           orderId,
-          order.assignedMemberId
-            ? new Map([[order.assignedMemberId, order.providerId]])
-            : undefined,
         )
-      ).get(order.assignedMemberId ?? order.providerId) ?? [];
-    const memberContexts = order.assignedMemberId
-      ? await this.members.loadMany(
-          [order.assignedMemberId],
-          {},
-          order.expectedStartAt,
-          new Date(latestEnd + DAY),
-        )
-      : [];
-    const qualified = new Map(memberContexts.map((c) => [c.offering.id, c]));
+      ).get(order.providerId) ?? [];
     const pending = await this.prisma.orderAddOn.count({
       where: { orderId, status: 'PENDING', expiresAt: { gt: now } },
     });
@@ -160,10 +142,6 @@ export class OrderAddOnsService {
           Math.max(order.expectedEndAt.getTime(), now.getTime()) +
             durationMinutes * MINUTE,
         );
-        const context = qualified.get(item.id);
-        const qualifiedMember =
-          !order.assignedMemberId ||
-          (!!context && !this.members.blocker(context, proposedEndAt));
         const schedule = assessSlot({
           startAt: order.expectedStartAt,
           durationMinutes:
@@ -174,18 +152,11 @@ export class OrderAddOnsService {
             latitude: order.addressLatitude,
             longitude: order.addressLongitude,
           },
-          hours: context?.hours ?? order.provider.workingHours,
-          blocks: [
-            ...blocks,
-            ...(context?.timeOffs.map((t) => ({
-              startAt: t.startAt,
-              endAt: t.endAt,
-            })) ?? []),
-          ],
+          hours: order.provider.workingHours,
+          blocks,
         });
         const available =
           validPrice &&
-          qualifiedMember &&
           durationMinutes > 0 &&
           !pending &&
           order.addOns.length < MAX_ACCEPTED_ADD_ONS &&
@@ -226,131 +197,134 @@ export class OrderAddOnsService {
     const hash = createHash('sha256')
       .update(JSON.stringify([dto.providerServiceId, dto.note ?? null]))
       .digest('hex');
-    return this.prisma.$transaction(
-      async (tx) => {
-        const order = await this.lockOwnedOrder(
-          tx,
-          orderId,
-          servingOrderWhere(userId),
-          userId,
-        );
-        const previous = await tx.orderAddOn.findUnique({
-          where: { orderId_clientRequestId: { orderId, clientRequestId: key } },
-        });
-        if (previous) {
-          if (previous.requestHash !== hash)
-            throw new ConflictException({
-              code: 'IDEMPOTENCY_KEY_REUSED',
-              message: 'Khóa đã dùng cho đề nghị khác.',
-            });
-          return { success: true, data: this.presentAddOn(previous) };
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const order = await this.lockOwnedOrder(
+            tx,
+            orderId,
+            servingOrderWhere(userId)
+          );
+          const previous = await tx.orderAddOn.findUnique({
+            where: {
+              orderId_clientRequestId: { orderId, clientRequestId: key },
+            },
+          });
+          if (previous) {
+            if (previous.requestHash !== hash)
+              throw new ConflictException({
+                code: 'IDEMPOTENCY_KEY_REUSED',
+                message: 'Khóa đã dùng cho đề nghị khác.',
+              });
+            return { success: true, data: this.presentAddOn(previous) };
+          }
+          this.assertOrderCanAdd(order.status);
+          this.assertNoPendingCancellation(order.cancellationRequest?.status);
+          const now = new Date();
+          await this.expirePending(tx, orderId, now);
+          if (
+            await tx.orderAddOn.count({ where: { orderId, status: 'PENDING' } })
+          )
+            throw new ConflictException(
+              'Đơn đang chờ khách phản hồi dịch vụ phát sinh.',
+            );
+          if (
+            (await tx.orderAddOn.count({
+              where: { orderId, status: 'ACCEPTED' },
+            })) >= MAX_ACCEPTED_ADD_ONS
+          )
+            throw new ConflictException(
+              'Đơn đã đạt số dịch vụ phát sinh tối đa.',
+            );
+          const service = await this.loadService(
+            tx,
+            order.providerId,
+            dto.providerServiceId,
+          );
+          if (service.service.currencyCode !== order.currencyCode)
+            throw new ConflictException(
+              'Đơn và dịch vụ thêm phải cùng loại tiền.',
+            );
+          await this.assertDistinctService(
+            tx,
+            orderId,
+            order.providerServiceId,
+            service.id,
+          );
+          const durationMinutes =
+            service.durationMinutes ??
+            service.service.defaultDurationMinutes ??
+            60;
+          const commissionAmount = this.commission(
+            service.priceAmount,
+            order.commissionRateBps,
+          );
+          const proposedEndAt = new Date(
+            Math.max(order.expectedEndAt.getTime(), now.getTime()) +
+              durationMinutes * MINUTE,
+          );
+          await this.assertExtension(tx, order, proposedEndAt, now);
+          if (
+            !order.provider.wallet ||
+            order.provider.wallet.balanceAmount -
+              order.provider.wallet.heldAmount <
+              commissionAmount
+          )
+            throw new ConflictException(
+              'Ví thợ không đủ số dư khả dụng để giữ thêm hoa hồng.',
+            );
+          const addOn = await tx.orderAddOn.create({
+            data: {
+              orderId,
+              providerServiceId: service.id,
+              clientRequestId: key,
+              requestHash: hash,
+              serviceName: service.service.name,
+              priceAmount: service.priceAmount,
+              durationMinutes,
+              commissionAmount,
+              proposedTotalAmount: order.totalAmount + service.priceAmount,
+              proposedEndAt,
+              note: dto.note || null,
+              expiresAt: new Date(now.getTime() + RESPONSE_MINUTES * MINUTE),
+            },
+          });
+          const notification = await tx.orderNotification.create({
+            data: {
+              userId: order.customerId,
+              orderId,
+              event: 'ORDER_ADD_ON_REQUESTED',
+            },
+          });
+          await this.audit.record(
+            {
+              actorUserId: userId,
+              action: 'ORDER_ADD_ON_REQUESTED',
+              resourceType: 'OrderAddOn',
+              resourceId: addOn.id,
+              result: 'SUCCESS',
+              metadata: { providerServiceId: service.id },
+            },
+            metadata,
+            tx,
+          );
+          return {
+            response: { success: true, data: this.presentAddOn(addOn) },
+            notification,
+          };
+        },
+        { maxWait: 5000, timeout: 10000 },
+      )
+      .then((result) => {
+        if ('notification' in result && result.notification) {
+          void this.notificationRelay?.publishNow(
+            result.notification.userId,
+            result.notification.id,
+          );
+          return result.response;
         }
-        this.assertOrderCanAdd(order.status);
-        this.assertNoPendingCancellation(order.cancellationRequest?.status);
-        const now = new Date();
-        await this.expirePending(tx, orderId, now);
-        if (
-          await tx.orderAddOn.count({ where: { orderId, status: 'PENDING' } })
-        )
-          throw new ConflictException(
-            'Đơn đang chờ khách phản hồi dịch vụ phát sinh.',
-          );
-        if (
-          (await tx.orderAddOn.count({
-            where: { orderId, status: 'ACCEPTED' },
-          })) >= MAX_ACCEPTED_ADD_ONS
-        )
-          throw new ConflictException(
-            'Đơn đã đạt số dịch vụ phát sinh tối đa.',
-          );
-        const service = await this.loadService(
-          tx,
-          order.providerId,
-          dto.providerServiceId,
-        );
-        if (service.service.currencyCode !== order.currencyCode)
-          throw new ConflictException(
-            'Đơn và dịch vụ thêm phải cùng loại tiền.',
-          );
-        await this.assertDistinctService(
-          tx,
-          orderId,
-          order.providerServiceId,
-          service.id,
-        );
-        const durationMinutes =
-          service.durationMinutes ??
-          service.service.defaultDurationMinutes ??
-          60;
-        const commissionAmount = this.commission(
-          service.priceAmount,
-          order.commissionRateBps,
-        );
-        const proposedEndAt = new Date(
-          Math.max(order.expectedEndAt.getTime(), now.getTime()) +
-            durationMinutes * MINUTE,
-        );
-        await this.assertExtension(tx, order, proposedEndAt, now, service.id);
-        if (
-          !order.provider.wallet ||
-          order.provider.wallet.balanceAmount -
-            order.provider.wallet.heldAmount <
-            commissionAmount
-        )
-          throw new ConflictException(
-            'Ví thợ không đủ số dư khả dụng để giữ thêm hoa hồng.',
-          );
-        const addOn = await tx.orderAddOn.create({
-          data: {
-            orderId,
-            providerServiceId: service.id,
-            clientRequestId: key,
-            requestHash: hash,
-            serviceName: service.service.name,
-            priceAmount: service.priceAmount,
-            durationMinutes,
-            commissionAmount,
-            proposedTotalAmount: order.totalAmount + service.priceAmount,
-            proposedEndAt,
-            note: dto.note || null,
-            expiresAt: new Date(now.getTime() + RESPONSE_MINUTES * MINUTE),
-          },
-        });
-        const notification = await tx.orderNotification.create({
-          data: {
-            userId: order.customerId,
-            orderId,
-            event: 'ORDER_ADD_ON_REQUESTED',
-          },
-        });
-        await this.audit.record(
-          {
-            actorUserId: userId,
-            action: 'ORDER_ADD_ON_REQUESTED',
-            resourceType: 'OrderAddOn',
-            resourceId: addOn.id,
-            result: 'SUCCESS',
-            metadata: { providerServiceId: service.id },
-          },
-          metadata,
-          tx,
-        );
-        return {
-          response: { success: true, data: this.presentAddOn(addOn) },
-          notification,
-        };
-      },
-      { maxWait: 5000, timeout: 10000 },
-    ).then((result) => {
-      if ('notification' in result && result.notification) {
-        void this.notificationRelay?.publishNow(
-          result.notification.userId,
-          result.notification.id,
-        );
-        return result.response;
-      }
-      return result;
-    });
+        return result;
+      });
   }
 
   async cancel(
@@ -359,58 +333,59 @@ export class OrderAddOnsService {
     addOnId: string,
     metadata: RequestMetadata,
   ) {
-    return this.prisma.$transaction(async (tx) => {
-      const order = await this.lockOwnedOrder(
-        tx,
-        orderId,
-        servingOrderWhere(userId),
-        userId,
-      );
-      const addOn = await tx.orderAddOn.findFirst({
-        where: { id: addOnId, orderId },
-      });
-      if (!addOn)
-        throw new NotFoundException('Không tìm thấy đề nghị dịch vụ.');
-      if (addOn.status === 'CANCELLED')
-        return { success: true, data: this.presentAddOn(addOn) };
-      if (addOn.status !== 'PENDING')
-        throw new ConflictException('Đề nghị đã được xử lý.');
-      const updated = await tx.orderAddOn.update({
-        where: { id: addOnId },
-        data: { status: 'CANCELLED', respondedAt: new Date() },
-      });
-      const notification = await tx.orderNotification.create({
-        data: {
-          userId: order.customerId,
+    return this.prisma
+      .$transaction(async (tx) => {
+        const order = await this.lockOwnedOrder(
+          tx,
           orderId,
-          event: 'ORDER_ADD_ON_CANCELLED',
-        },
-      });
-      await this.audit.record(
-        {
-          actorUserId: userId,
-          action: 'ORDER_ADD_ON_CANCELLED',
-          resourceType: 'OrderAddOn',
-          resourceId: addOnId,
-          result: 'SUCCESS',
-        },
-        metadata,
-        tx,
-      );
-      return {
-        response: { success: true, data: this.presentAddOn(updated) },
-        notification,
-      };
-    }).then((result) => {
-      if ('notification' in result && result.notification) {
-        void this.notificationRelay?.publishNow(
-          result.notification.userId,
-          result.notification.id,
+          servingOrderWhere(userId)
         );
-        return result.response;
-      }
-      return result;
-    });
+        const addOn = await tx.orderAddOn.findFirst({
+          where: { id: addOnId, orderId },
+        });
+        if (!addOn)
+          throw new NotFoundException('Không tìm thấy đề nghị dịch vụ.');
+        if (addOn.status === 'CANCELLED')
+          return { success: true, data: this.presentAddOn(addOn) };
+        if (addOn.status !== 'PENDING')
+          throw new ConflictException('Đề nghị đã được xử lý.');
+        const updated = await tx.orderAddOn.update({
+          where: { id: addOnId },
+          data: { status: 'CANCELLED', respondedAt: new Date() },
+        });
+        const notification = await tx.orderNotification.create({
+          data: {
+            userId: order.customerId,
+            orderId,
+            event: 'ORDER_ADD_ON_CANCELLED',
+          },
+        });
+        await this.audit.record(
+          {
+            actorUserId: userId,
+            action: 'ORDER_ADD_ON_CANCELLED',
+            resourceType: 'OrderAddOn',
+            resourceId: addOnId,
+            result: 'SUCCESS',
+          },
+          metadata,
+          tx,
+        );
+        return {
+          response: { success: true, data: this.presentAddOn(updated) },
+          notification,
+        };
+      })
+      .then((result) => {
+        if ('notification' in result && result.notification) {
+          void this.notificationRelay?.publishNow(
+            result.notification.userId,
+            result.notification.id,
+          );
+          return result.response;
+        }
+        return result;
+      });
   }
 
   async decide(
@@ -420,190 +395,193 @@ export class OrderAddOnsService {
     dto: DecideOrderAddOnDto,
     metadata: RequestMetadata,
   ) {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const order = await this.lockOwnedOrder(tx, orderId, {
-          customerId: userId,
-        });
-        const addOn = await tx.orderAddOn.findFirst({
-          where: { id: addOnId, orderId },
-        });
-        if (!addOn)
-          throw new NotFoundException('Không tìm thấy đề nghị dịch vụ.');
-        if (addOn.status !== 'PENDING' || addOn.expiresAt <= new Date())
-          throw new ConflictException('Đề nghị đã được xử lý hoặc hết hạn.');
-        this.assertOrderCanAdd(order.status);
-        this.assertNoPendingCancellation(order.cancellationRequest?.status);
-        const now = new Date();
-        if (dto.approve) {
-          const service = await this.loadService(
-            tx,
-            order.providerId,
-            addOn.providerServiceId,
-          );
-          if (service.service.currencyCode !== order.currencyCode)
-            throw new ConflictException(
-              'Đơn và dịch vụ thêm phải cùng loại tiền.',
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const order = await this.lockOwnedOrder(tx, orderId, {
+            customerId: userId,
+          });
+          const addOn = await tx.orderAddOn.findFirst({
+            where: { id: addOnId, orderId },
+          });
+          if (!addOn)
+            throw new NotFoundException('Không tìm thấy đề nghị dịch vụ.');
+          if (addOn.status !== 'PENDING' || addOn.expiresAt <= new Date())
+            throw new ConflictException('Đề nghị đã được xử lý hoặc hết hạn.');
+          this.assertOrderCanAdd(order.status);
+          this.assertNoPendingCancellation(order.cancellationRequest?.status);
+          const now = new Date();
+          if (dto.approve) {
+            const service = await this.loadService(
+              tx,
+              order.providerId,
+              addOn.providerServiceId,
             );
-          if (
-            service.priceAmount !== addOn.priceAmount ||
-            service.service.name !== addOn.serviceName ||
-            (service.durationMinutes ??
-              service.service.defaultDurationMinutes ??
-              60) !== addOn.durationMinutes
-          )
-            throw new ConflictException({
-              code: 'ADD_ON_PRICE_CHANGED',
-              message:
-                'Giá hoặc thời lượng dịch vụ đã thay đổi. Thợ cần gửi lại đề nghị.',
-            });
-          await this.assertDistinctService(
-            tx,
-            orderId,
-            order.providerServiceId,
-            service.id,
-          );
-          const endAt = new Date(
-            Math.max(order.expectedEndAt.getTime(), now.getTime()) +
-              addOn.durationMinutes * MINUTE,
-          );
-          await this.assertExtension(tx, order, endAt, now, service.id);
-          const hold = await tx.walletHold.findUnique({ where: { orderId } });
-          const walletId = order.provider.wallet?.id;
-          if (
-            !hold ||
-            hold.status !== 'ACTIVE' ||
-            !walletId ||
-            hold.walletId !== walletId
-          )
-            throw new ConflictException(
-              'Khoản giữ hoa hồng của đơn không hợp lệ.',
-            );
-          await tx.$queryRaw(
-            Prisma.sql`SELECT "id" FROM "provider_wallets" WHERE "id" = ${walletId} FOR UPDATE`,
-          );
-          const wallet = await tx.providerWallet.findUniqueOrThrow({
-            where: { id: walletId },
-          });
-          if (wallet.balanceAmount - wallet.heldAmount < addOn.commissionAmount)
-            throw new ConflictException(
-              'Ví thợ không đủ số dư khả dụng cho dịch vụ thêm.',
-            );
-          await tx.providerCalendarBlock.update({
-            where: { orderId },
-            data: { endAt },
-          });
-          await tx.providerWallet.update({
-            where: { id: walletId },
-            data: { heldAmount: { increment: addOn.commissionAmount } },
-          });
-          await tx.walletHold.update({
-            where: { orderId },
-            data: { amount: { increment: addOn.commissionAmount } },
-          });
-          await tx.walletTransaction.create({
-            data: {
-              walletId,
+            if (service.service.currencyCode !== order.currencyCode)
+              throw new ConflictException(
+                'Đơn và dịch vụ thêm phải cùng loại tiền.',
+              );
+            if (
+              service.priceAmount !== addOn.priceAmount ||
+              service.service.name !== addOn.serviceName ||
+              (service.durationMinutes ??
+                service.service.defaultDurationMinutes ??
+                60) !== addOn.durationMinutes
+            )
+              throw new ConflictException({
+                code: 'ADD_ON_PRICE_CHANGED',
+                message:
+                  'Giá hoặc thời lượng dịch vụ đã thay đổi. Thợ cần gửi lại đề nghị.',
+              });
+            await this.assertDistinctService(
+              tx,
               orderId,
-              type: WalletTransactionType.HOLD,
-              amount: addOn.commissionAmount,
-              balanceBeforeAmount: wallet.balanceAmount,
-              balanceAfterAmount: wallet.balanceAmount,
-              heldBeforeAmount: wallet.heldAmount,
-              heldAfterAmount: wallet.heldAmount + addOn.commissionAmount,
-              idempotencyKey: `order:${orderId}:addon:${addOnId}:hold`,
-              reason: 'ORDER_ADD_ON',
+              order.providerServiceId,
+              service.id,
+            );
+            const endAt = new Date(
+              Math.max(order.expectedEndAt.getTime(), now.getTime()) +
+                addOn.durationMinutes * MINUTE,
+            );
+            await this.assertExtension(tx, order, endAt, now);
+            const hold = await tx.walletHold.findUnique({ where: { orderId } });
+            const walletId = order.provider.wallet?.id;
+            if (
+              !hold ||
+              hold.status !== 'ACTIVE' ||
+              !walletId ||
+              hold.walletId !== walletId
+            )
+              throw new ConflictException(
+                'Khoản giữ hoa hồng của đơn không hợp lệ.',
+              );
+            await tx.$queryRaw(
+              Prisma.sql`SELECT "id" FROM "provider_wallets" WHERE "id" = ${walletId} FOR UPDATE`,
+            );
+            const wallet = await tx.providerWallet.findUniqueOrThrow({
+              where: { id: walletId },
+            });
+            if (
+              wallet.balanceAmount - wallet.heldAmount <
+              addOn.commissionAmount
+            )
+              throw new ConflictException(
+                'Ví thợ không đủ số dư khả dụng cho dịch vụ thêm.',
+              );
+            await tx.providerCalendarBlock.update({
+              where: { orderId },
+              data: { endAt },
+            });
+            await tx.providerWallet.update({
+              where: { id: walletId },
+              data: { heldAmount: { increment: addOn.commissionAmount } },
+            });
+            await tx.walletHold.update({
+              where: { orderId },
+              data: { amount: { increment: addOn.commissionAmount } },
+            });
+            await tx.walletTransaction.create({
+              data: {
+                walletId,
+                orderId,
+                type: WalletTransactionType.HOLD,
+                amount: addOn.commissionAmount,
+                balanceBeforeAmount: wallet.balanceAmount,
+                balanceAfterAmount: wallet.balanceAmount,
+                heldBeforeAmount: wallet.heldAmount,
+                heldAfterAmount: wallet.heldAmount + addOn.commissionAmount,
+                idempotencyKey: `order:${orderId}:addon:${addOnId}:hold`,
+                reason: 'ORDER_ADD_ON',
+              },
+            });
+            await tx.serviceOrder.update({
+              where: { id: orderId },
+              data: {
+                subtotalAmount: { increment: addOn.priceAmount },
+                totalAmount: { increment: addOn.priceAmount },
+                durationMinutes: { increment: addOn.durationMinutes },
+                commissionAmount: { increment: addOn.commissionAmount },
+                expectedEndAt: endAt,
+              },
+            });
+            await tx.orderAddOn.update({
+              where: { id: addOnId },
+              data: {
+                status: 'ACCEPTED',
+                respondedAt: now,
+                confirmedEndAt: endAt,
+              },
+            });
+          } else {
+            await tx.orderAddOn.update({
+              where: { id: addOnId },
+              data: { status: 'REJECTED', respondedAt: now },
+            });
+          }
+          const notification = await tx.orderNotification.create({
+            data: {
+              userId: orderServingUserId(order),
+              orderId,
+              event: dto.approve
+                ? 'ORDER_ADD_ON_ACCEPTED'
+                : 'ORDER_ADD_ON_REJECTED',
             },
           });
-          await tx.serviceOrder.update({
+          await this.audit.record(
+            {
+              actorUserId: userId,
+              action: dto.approve
+                ? 'ORDER_ADD_ON_ACCEPTED'
+                : 'ORDER_ADD_ON_REJECTED',
+              resourceType: 'OrderAddOn',
+              resourceId: addOnId,
+              result: 'SUCCESS',
+            },
+            metadata,
+            tx,
+          );
+          const updated = await tx.serviceOrder.findUniqueOrThrow({
             where: { id: orderId },
-            data: {
-              subtotalAmount: { increment: addOn.priceAmount },
-              totalAmount: { increment: addOn.priceAmount },
-              durationMinutes: { increment: addOn.durationMinutes },
-              commissionAmount: { increment: addOn.commissionAmount },
-              expectedEndAt: endAt,
+            include: orderInclude,
+          });
+          return {
+            response: {
+              success: true,
+              data: {
+                addOn: updated.addOns.find((item) => item.id === addOnId),
+                order: presentForCustomer(updated),
+              },
             },
-          });
-          await tx.orderAddOn.update({
-            where: { id: addOnId },
-            data: {
-              status: 'ACCEPTED',
-              respondedAt: now,
-              confirmedEndAt: endAt,
-            },
-          });
-        } else {
-          await tx.orderAddOn.update({
-            where: { id: addOnId },
-            data: { status: 'REJECTED', respondedAt: now },
-          });
+            notification,
+          };
+        },
+        { maxWait: 5000, timeout: 10000 },
+      )
+      .then((result) => {
+        if ('notification' in result && result.notification) {
+          void this.notificationRelay?.publishNow(
+            result.notification.userId,
+            result.notification.id,
+          );
+          return result.response;
         }
-        const notification = await tx.orderNotification.create({
-          data: {
-            userId: orderServingUserId(order),
-            orderId,
-            event: dto.approve
-              ? 'ORDER_ADD_ON_ACCEPTED'
-              : 'ORDER_ADD_ON_REJECTED',
-          },
-        });
-        await this.audit.record(
-          {
-            actorUserId: userId,
-            action: dto.approve
-              ? 'ORDER_ADD_ON_ACCEPTED'
-              : 'ORDER_ADD_ON_REJECTED',
-            resourceType: 'OrderAddOn',
-            resourceId: addOnId,
-            result: 'SUCCESS',
-          },
-          metadata,
-          tx,
-        );
-        const updated = await tx.serviceOrder.findUniqueOrThrow({
-          where: { id: orderId },
-          include: orderInclude,
-        });
-        return {
-          response: {
-            success: true,
-            data: {
-              addOn: updated.addOns.find((item) => item.id === addOnId),
-              order: presentForCustomer(updated),
-            },
-          },
-          notification,
-        };
-      },
-      { maxWait: 5000, timeout: 10000 },
-    ).then((result) => {
-      if ('notification' in result && result.notification) {
-        void this.notificationRelay?.publishNow(
-          result.notification.userId,
-          result.notification.id,
-        );
-        return result.response;
-      }
-      return result;
-    });
+        return result;
+      });
   }
 
   private async lockOwnedOrder(
     tx: Prisma.TransactionClient,
     orderId: string,
     owner: Prisma.ServiceOrderWhereInput,
-    actorUserId?: string,
   ) {
     const found = await tx.serviceOrder.findFirst({
       where: { id: orderId, ...owner },
-      select: { providerId: true, assignedMemberId: true },
+      select: { providerId: true },
     });
     if (!found) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
     await this.calendar.lockProvider(
       tx,
-      found.providerId,
-      found.assignedMemberId,
+      found.providerId
     );
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
@@ -618,7 +596,6 @@ export class OrderAddOnsService {
         cancellationRequest: { select: { status: true } },
       },
     });
-    if (actorUserId) await assertAssignedMemberActive(tx, order, actorUserId);
     return order;
   }
 
@@ -671,20 +648,9 @@ export class OrderAddOnsService {
     order: Awaited<ReturnType<OrderAddOnsService['lockOwnedOrder']>>,
     endAt: Date,
     now: Date,
-    providerServiceId: string,
   ) {
     if (!order.calendarBlock?.active)
       throw new ConflictException('Lịch của đơn không còn hiệu lực.');
-    const member = order.assignedMemberId
-      ? await this.members.get(
-          order.assignedMemberId,
-          providerServiceId,
-          order.expectedStartAt,
-          new Date(endAt.getTime() + DAY),
-          tx,
-          endAt,
-        )
-      : null;
     const blocks =
       (
         await this.calendar.read(
@@ -694,15 +660,8 @@ export class OrderAddOnsService {
           now,
           tx,
           order.id,
-          order.assignedMemberId
-            ? new Map([[order.assignedMemberId, order.providerId]])
-            : undefined,
         )
-      ).get(order.assignedMemberId ?? order.providerId) ?? [];
-    if (member)
-      blocks.push(
-        ...member.timeOffs.map((t) => ({ startAt: t.startAt, endAt: t.endAt })),
-      );
+      ).get(order.providerId) ?? [];
     const assessment = assessSlot({
       startAt: order.expectedStartAt,
       durationMinutes:
@@ -712,7 +671,7 @@ export class OrderAddOnsService {
         latitude: order.addressLatitude,
         longitude: order.addressLongitude,
       },
-      hours: member?.hours ?? order.provider.workingHours,
+      hours: order.provider.workingHours,
       blocks,
     });
     if (!assessment.available)
@@ -736,7 +695,6 @@ export class OrderAddOnsService {
         where: { id: orderId },
         select: {
           customerId: true,
-          assignedMemberUserId: true,
           provider: { select: { userId: true } },
         },
       });

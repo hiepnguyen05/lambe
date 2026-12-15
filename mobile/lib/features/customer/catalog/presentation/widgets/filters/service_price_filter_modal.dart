@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 
@@ -43,10 +43,6 @@ class _ServicePriceFilterModalState extends State<ServicePriceFilterModal> {
   void initState() {
     super.initState();
     _tempPrice = widget.currentMaxPrice;
-  }
-
-  String _formatCurrency(int amount) {
-    return NumberFormat.decimalPattern('vi_VN').format(amount);
   }
 
   @override
@@ -125,7 +121,7 @@ class _ServicePriceFilterModalState extends State<ServicePriceFilterModal> {
                   ),
                   Text(
                     _tempPrice != null && _tempPrice! > 0
-                        ? '${_formatCurrency(_tempPrice!)} ₫'
+                        ? '${CurrencyUtils.vndDecimal.format(_tempPrice!)} ₫'
                         : 'Không giới hạn',
                     style: const TextStyle(
                       fontSize: 16,
@@ -173,7 +169,7 @@ class _ServicePriceFilterModalState extends State<ServicePriceFilterModal> {
                 ..._presets.map((price) {
                   final isSelected = _tempPrice == price;
                   return ChoiceChip(
-                    label: Text('≤ ${_formatCurrency(price)} ₫'),
+                    label: Text('≤ ${CurrencyUtils.vndDecimal.format(price)} ₫'),
                     selected: isSelected,
                     onSelected: (selected) {
                       setState(() => _tempPrice = selected ? price : null);

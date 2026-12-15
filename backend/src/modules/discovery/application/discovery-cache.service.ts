@@ -13,6 +13,7 @@ import {
   discoveryAreaCacheKey,
   discoveryOnboardingCacheKey,
   discoveryProviderSummaryCacheKey,
+  discoveryPublicProviderStatsCacheKey,
   jitterTtlSeconds,
 } from '../../../common/cache/discovery-cache.keys';
 
@@ -44,6 +45,7 @@ export interface CachedProviderServiceOffering {
     targetAudience: ServiceTargetAudience;
     defaultDurationMinutes: number;
     categoryId: string;
+    categoryName?: string;
   };
 }
 
@@ -69,6 +71,15 @@ export interface CachedProviderSummary {
 const ONBOARDING_TTL_SECONDS = 300;
 const AREA_TTL_SECONDS = 120;
 const PROVIDER_SUMMARY_TTL_SECONDS = 90;
+const PUBLIC_PROVIDER_STATS_TTL_SECONDS = 90;
+
+export interface CachedPublicProviderStats {
+  rating: number | null;
+  reviewCount: number;
+  completedOrdersCount: number;
+  acceptanceRate: number | null;
+  onTimeRate: number | null;
+}
 
 @Injectable()
 export class DiscoveryCacheService {
@@ -76,7 +87,34 @@ export class DiscoveryCacheService {
     @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
-  async getOnboarding(userId: string): Promise<CachedCustomerOnboarding | null> {
+  async getPublicProviderStats(
+    providerId: string,
+  ): Promise<CachedPublicProviderStats | null> {
+    return (
+      (await this.cache
+        ?.get<CachedPublicProviderStats>(
+          discoveryPublicProviderStatsCacheKey(providerId),
+        )
+        .catch(() => null)) ?? null
+    );
+  }
+
+  async setPublicProviderStats(
+    providerId: string,
+    stats: CachedPublicProviderStats,
+  ): Promise<void> {
+    await this.cache
+      ?.set(
+        discoveryPublicProviderStatsCacheKey(providerId),
+        stats,
+        PUBLIC_PROVIDER_STATS_TTL_SECONDS,
+      )
+      .catch(() => undefined);
+  }
+
+  async getOnboarding(
+    userId: string,
+  ): Promise<CachedCustomerOnboarding | null> {
     if (!this.cache) return null;
     try {
       return await this.cache.get<CachedCustomerOnboarding>(
@@ -179,4 +217,3 @@ export class DiscoveryCacheService {
     }
   }
 }
-

@@ -1,31 +1,22 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/network/dio_client.dart';
 import 'package:mobile/features/shared/order_safety/application/order_safety_controller.dart';
 import 'package:mobile/features/shared/order_safety/domain/order_safety.dart';
 
-import '../../data/datasources/customer_orders_remote_datasource.dart';
-import '../../data/repositories/customer_orders_repository_impl.dart';
+import '../../data/repositories/dio_customer_orders_repository.dart';
 import '../../domain/entities/customer_order_entity.dart';
 import '../../domain/repositories/customer_orders_repository.dart';
 
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 
-final customerOrdersRemoteDataSourceProvider =
-    Provider<CustomerOrdersRemoteDataSource>((ref) {
-      return DioCustomerOrdersRemoteDataSource(ref.watch(dioProvider));
-    });
-
-final customerOrdersRepositoryProvider = Provider<CustomerOrdersRepository>((
-  ref,
-) {
-  return CustomerOrdersRepositoryImpl(
-    ref.watch(customerOrdersRemoteDataSourceProvider),
-  );
-});
+final customerOrdersRepositoryProvider = Provider<CustomerOrdersRepository>(
+  (ref) => DioCustomerOrdersRepository(ref.watch(dioProvider)),
+);
 
 /// Danh sách tất cả đơn hàng của khách
 final customerOrdersListProvider =
@@ -40,8 +31,15 @@ final customerOrdersListProvider =
         eviction = Timer(const Duration(seconds: 30), cache.close);
       });
       ref.onResume(() => eviction?.cancel());
-      ref.onDispose(() => eviction?.cancel());
+      final cancelToken = CancelToken();
+      ref.onDispose(() {
+        eviction?.cancel();
+        cancelToken.cancel();
+      });
       final repo = ref.watch(customerOrdersRepositoryProvider);
+      if (repo is DioCustomerOrdersRepository) {
+        return repo.getMyOrders(cancelToken: cancelToken);
+      }
       return repo.getMyOrders();
     });
 
@@ -78,6 +76,7 @@ class CustomerOrderDetailNotifier
   final CustomerOrdersRepository _repository;
   final String orderId;
   final bool Function()? isSafetyBlocked;
+  final bool Function()? isSseConnected;
   Timer? _pollingTimer;
   bool _fetching = false;
   bool _refreshQueued = false;
@@ -88,8 +87,16 @@ class CustomerOrderDetailNotifier
     this._repository,
     this.orderId, {
     this.isSafetyBlocked,
+    this.isSseConnected,
   }) : super(const CustomerOrderDetailState()) {
     fetchOrder();
+  }
+
+  void syncPollingInterval() {
+    final order = state.order;
+    if (!_isPaused && order != null && order.shouldPoll) {
+      _startPollingIfNeeded(order.isPending);
+    }
   }
 
   void pausePolling([Object? owner]) {
@@ -149,9 +156,12 @@ class CustomerOrderDetailNotifier
       }
     } catch (e) {
       if (!mounted) return;
+      final keepOrderError = !silent || state.order == null;
       state = state.copyWith(
         isLoading: false,
-        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+        errorMessage: keepOrderError
+            ? e.toString().replaceFirst('Exception: ', '')
+            : state.errorMessage,
       );
     } finally {
       _fetching = false;
@@ -165,7 +175,11 @@ class CustomerOrderDetailNotifier
   void _startPollingIfNeeded(bool pending) {
     if (_isPaused) return;
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(Duration(seconds: pending ? 2 : 12), (_) {
+    final sseConnected = isSseConnected?.call() ?? false;
+    final interval = pending
+        ? const Duration(seconds: 2)
+        : Duration(seconds: sseConnected ? 30 : 12);
+    _pollingTimer = Timer.periodic(interval, (_) {
       if (!mounted || _isPaused) {
         _stopPolling();
         return;
@@ -301,6 +315,7 @@ final customerOrderDetailNotifierProvider = StateNotifierProvider.autoDispose
       ref,
       orderId,
     ) {
+      ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
       final repo = ref.watch(customerOrdersRepositoryProvider);
       final notifier = CustomerOrderDetailNotifier(
         repo,
@@ -310,7 +325,11 @@ final customerOrderDetailNotifierProvider = StateNotifierProvider.autoDispose
               orderSafetyProvider(SafetyScope(orderId, SafetyRole.customer)),
             )
             .blocksOrder,
+        isSseConnected: () => ref.read(orderNotificationSseConnectedProvider),
       );
+      ref.listen<bool>(orderNotificationSseConnectedProvider, (_, _) {
+        notifier.syncPollingInterval();
+      });
       ref.listen(orderNotificationEventsProvider, (_, next) {
         final notice = next.valueOrNull;
         if (notice?.orderId == orderId) {

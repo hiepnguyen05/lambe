@@ -7,10 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/network/dio_client.dart';
 import 'package:mobile/core/routing/app_route_readiness.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/customer/orders/presentation/providers/customer_orders_providers.dart';
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
 import 'package:mobile/features/provider/registration/di/partner_providers.dart';
@@ -18,7 +17,6 @@ import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/features/shared/chat/di/chat_providers.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 
-import '../data/push_device_service.dart';
 import '../domain/entities/app_notification_entity.dart';
 import 'providers/notifications_providers.dart';
 
@@ -54,6 +52,7 @@ class _PushNotificationCoordinatorState
   StreamSubscription<String>? _tokenRefresh;
   RemoteMessage? _pendingOpen;
   String? _registeredUserId;
+  String? _syncedPushUserId;
   bool _registering = false;
   bool _navigationScheduled = false;
   bool _registrationDeferred = false;
@@ -92,7 +91,9 @@ class _PushNotificationCoordinatorState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _registeredUserId != null) {
+    if (state == AppLifecycleState.resumed &&
+        _registeredUserId != null &&
+        _syncedPushUserId != _registeredUserId) {
       unawaited(_register());
     }
   }
@@ -118,7 +119,7 @@ class _PushNotificationCoordinatorState
     _registering = true;
     try {
       final storage = ref.read(secureStorageProvider);
-      final service = PushDeviceService(ref.read(dioProvider), storage);
+      final service = ref.read(pushDeviceServiceProvider);
       final status = await service.authorizationStatus();
       if (status != AuthorizationStatus.authorized &&
           status != AuthorizationStatus.provisional) {
@@ -160,6 +161,9 @@ class _PushNotificationCoordinatorState
         return;
       }
       await service.register();
+      if (_registeredUserId == userId) {
+        _syncedPushUserId = userId;
+      }
     } catch (error) {
       debugPrint('Push registration unavailable: $error');
     } finally {
@@ -172,10 +176,7 @@ class _PushNotificationCoordinatorState
       return;
     }
     try {
-      final service = PushDeviceService(
-        ref.read(dioProvider),
-        ref.read(secureStorageProvider),
-      );
+      final service = ref.read(pushDeviceServiceProvider);
       final status = await service.authorizationStatus();
       if (status == AuthorizationStatus.authorized ||
           status == AuthorizationStatus.provisional) {
@@ -196,6 +197,20 @@ class _PushNotificationCoordinatorState
       final orderId = data['entityId'];
       if (orderId is String &&
           RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(orderId)) {
+        if (data['event'] == 'ORDER_REQUESTED' &&
+            data['recipientRole'] == 'PROVIDER' &&
+            user.roles.contains('PROVIDER') &&
+            ref.exists(providerIncomingOrdersProvider)) {
+          unawaited(
+            ref
+                .read(providerIncomingOrdersProvider.notifier)
+                .checkPendingOrders(
+                  orderId: orderId,
+                  queueIfBusy: true,
+                  source: 'fcm',
+                ),
+          );
+        }
         if (data['recipientRole'] == 'PROVIDER' &&
             user.roles.contains('PROVIDER') &&
             ref.exists(providerOrderExecutionNotifierProvider(orderId))) {
@@ -273,9 +288,7 @@ class _PushNotificationCoordinatorState
     final id = message.data['entityId'];
     final role = message.data['recipientRole'];
     if (id is! String || !RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(id)) return;
-    if (role == 'PROVIDER' &&
-        type != 'FEED_NOTICE' &&
-        !user.roles.contains('PROVIDER')) {
+    if (role == 'PROVIDER' && !user.roles.contains('PROVIDER')) {
       return;
     }
     if (role != 'PROVIDER' && role != 'CUSTOMER') return;
@@ -344,8 +357,6 @@ class _PushNotificationCoordinatorState
               : '/partner/status',
         );
       }
-    } else if (type == 'FEED_NOTICE') {
-      widget.router.push('/feed?notices=true');
     } else if (type == 'SERVICE_CHANGE' && role == 'PROVIDER') {
       widget.router.push('/provider/account');
     }
@@ -357,6 +368,7 @@ class _PushNotificationCoordinatorState
     final userId = auth.valueOrNull?.id;
     if (auth.hasValue && userId != _registeredUserId) {
       _registeredUserId = userId;
+      _syncedPushUserId = null;
       if (userId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;

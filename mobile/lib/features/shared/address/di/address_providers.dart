@@ -4,15 +4,12 @@ import 'package:mobile/core/network/dio_client.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../application/address_notifier.dart';
-import '../data/datasources/dio_address_remote_datasource.dart';
-import '../data/repositories/address_repository_impl.dart';
+import '../data/repositories/dio_address_repository.dart';
 import '../domain/entities/address_entity.dart';
 import '../domain/repositories/address_repository.dart';
 
 final addressRepositoryProvider = Provider<AddressRepository>((ref) {
-  return AddressRepositoryImpl(
-    DioAddressRemoteDataSource(ref.watch(dioProvider)),
-  );
+  return DioAddressRepository(ref.watch(dioProvider));
 });
 
 final addressNotifierProvider =

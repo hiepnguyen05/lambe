@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
-import './address_map_picker.dart';
+import 'package:mobile/core/widgets/map/app_mini_map.dart';
 
 class AddressLocationPickerSection extends StatelessWidget {
   final bool isLocating;
@@ -28,6 +28,10 @@ class AddressLocationPickerSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selected = latitude == null || longitude == null
+        ? null
+        : LatLng(latitude!, longitude!);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -73,11 +77,19 @@ class AddressLocationPickerSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        AddressMapPicker(
-          latitude: latitude,
-          longitude: longitude,
-          mapController: mapController,
-          onMapTap: onMapTap,
+        SizedBox(
+          height: 200,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: AppMiniMap(
+              mapController: mapController,
+              mode: AppMiniMapMode.addressPicker,
+              initialCenter: selected ?? const LatLng(21.028511, 105.804817),
+              destination: selected,
+              destinationLabel: 'Địa chỉ đã chọn',
+              onSelectLocation: onMapTap,
+            ),
+          ),
         ),
 
         const SizedBox(height: 14),

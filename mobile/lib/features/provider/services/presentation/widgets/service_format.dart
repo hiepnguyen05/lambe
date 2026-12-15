@@ -1,6 +1,6 @@
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
-final _money = NumberFormat.decimalPattern('vi_VN');
-String serviceMoney(int value) => '${_money.format(value)} đ';
+String serviceMoney(int value) => '${CurrencyUtils.vndDecimal.format(value)} đ';
 String serviceTime(DateTime value) =>
-    '${DateFormat('HH:mm dd/MM/yyyy').format(value.toUtc().add(const Duration(hours: 7)))} (giờ Việt Nam)';
+    '${AppDateFormats.hmSpaceDmy.format(value.toUtc().add(const Duration(hours: 7)))} (giờ Việt Nam)';

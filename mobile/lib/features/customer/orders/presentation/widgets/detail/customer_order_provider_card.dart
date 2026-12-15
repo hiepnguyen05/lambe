@@ -24,49 +24,40 @@ class CustomerOrderProviderCard extends StatelessWidget {
     final prv = order.provider;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.surfaceContainerHigh),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.onBackground.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Row(
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: 50,
-              height: 50,
-              color: AppColors.surfaceContainerLow,
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(0xFFF1F5F9),
+            ),
+            child: ClipOval(
               child: prv?.avatarUrl != null && prv!.avatarUrl!.startsWith('http')
                   ? CachedNetworkImage(
                       imageUrl: prv.avatarUrl!,
+                      width: 44,
+                      height: 44,
+                      memCacheWidth: 132,
                       fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        color: AppColors.surfaceContainerLow,
-                        child: const Icon(
-                          Icons.person_rounded,
-                          color: AppColors.textMuted,
-                          size: 24,
-                        ),
-                      ),
-                      errorWidget: (_, __, ___) => const Icon(
+                      alignment: Alignment.topCenter,
+                      errorWidget: (_, _, _) => const Icon(
                         Icons.person_rounded,
                         color: AppColors.textMuted,
-                        size: 24,
+                        size: 22,
                       ),
                     )
                   : const Icon(
                       Icons.person_rounded,
                       color: AppColors.textMuted,
-                      size: 24,
+                      size: 22,
                     ),
             ),
           ),
@@ -80,18 +71,18 @@ class CustomerOrderProviderCard extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.onBackground,
+                    color: Color(0xFF0F172A),
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 if (showRating && prv?.rating != null)
                   Row(
                     children: [
                       const Icon(
                         Icons.star_rounded,
-                        size: 15,
+                        size: 14,
                         color: AppColors.starAmber,
                       ),
                       const SizedBox(width: 3),
@@ -100,33 +91,37 @@ class CustomerOrderProviderCard extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.onBackground,
+                          color: Color(0xFF0F172A),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      const Text(
-                        '• Đối tác phục vụ',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textMuted,
+                      const SizedBox(width: 5),
+                      const Flexible(
+                        child: Text(
+                          '• Đối tác phục vụ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
                         ),
                       ),
                     ],
                   )
                 else
                   const Text(
-                    'Đối tác làm đẹp tại nhà',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textMuted,
-                    ),
+                    'Chuyên viên phục vụ',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
               ],
             ),
           ),
           if (prv != null) ...[
-            IconButton(
-              onPressed: () {
+            const SizedBox(width: 8),
+            _CompactIconAction(
+              icon: Icons.chat_bubble_outline_rounded,
+              tooltip: 'Nhắn tin',
+              onTap: () {
                 context.push(
                   '/chat/room',
                   extra: {
@@ -139,43 +134,49 @@ class CustomerOrderProviderCard extends StatelessWidget {
                   },
                 );
               },
-              icon: Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryFixed.withValues(alpha: 0.25),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.primaryFixedDim.withValues(alpha: 0.5),
-                  ),
-                ),
-                child: const Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  color: AppColors.primary,
-                  size: 18,
-                ),
-              ),
             ),
-            if (prv.phone != null && prv.phone!.isNotEmpty && onCall != null)
-              IconButton(
-                onPressed: () => onCall!(prv.phone!),
-                icon: Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryFixed.withValues(alpha: 0.25),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.primaryFixedDim.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.phone_rounded,
-                    color: AppColors.primary,
-                    size: 18,
-                  ),
-                ),
+            if (prv.phone != null && prv.phone!.isNotEmpty && onCall != null) ...[
+              const SizedBox(width: 8),
+              _CompactIconAction(
+                icon: Icons.phone_rounded,
+                tooltip: 'Gọi điện',
+                onTap: () => onCall!(prv.phone!),
               ),
+            ],
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _CompactIconAction extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _CompactIconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: const Color(0xFFF0FDFA),
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(icon, color: const Color(0xFF0F766E), size: 18),
+          ),
+        ),
       ),
     );
   }

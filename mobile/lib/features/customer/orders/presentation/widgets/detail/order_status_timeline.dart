@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+import 'package:mobile/core/utils/date_formatters.dart';
+import 'package:mobile/core/widgets/common/order_status_badge.dart';
 import '../../../domain/entities/customer_order_entity.dart';
-import 'package:mobile/core/widgets/order_status_badge.dart';
 
 class OrderStatusTimeline extends StatelessWidget {
   final List<OrderStatusHistoryEntity> history;
@@ -14,16 +14,18 @@ class OrderStatusTimeline extends StatelessWidget {
     required this.currentStatus,
   });
 
+  BoxDecoration _cardDecoration() => BoxDecoration(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(14),
+    border: Border.all(color: const Color(0xFFE5E7EB)),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (history.isEmpty) {
       return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
+        padding: const EdgeInsets.all(16),
+        decoration: _cardDecoration(),
         child: const Text(
           'Đang cập nhật lịch sử trạng thái...',
           style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
@@ -39,34 +41,22 @@ class OrderStatusTimeline extends StatelessWidget {
       });
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(Icons.timeline_rounded, size: 17, color: Color(0xFF0F766E)),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Lịch sử tiến trình đơn',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-              ),
-            ],
+          const Text(
+            'Lịch sử tiến trình đơn',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF64748B),
+            ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -75,7 +65,7 @@ class OrderStatusTimeline extends StatelessWidget {
               final item = sorted[index];
               final isLast = index == sorted.length - 1;
               final timeStr = item.createdAt != null
-                  ? DateFormat('HH:mm - dd/MM/yyyy').format(item.createdAt!)
+                  ? AppDateFormats.hmDashDmy.format(item.createdAt!)
                   : '';
 
               return IntrinsicHeight(
@@ -92,19 +82,13 @@ class OrderStatusTimeline extends StatelessWidget {
                             color: isLast
                                 ? const Color(0xFF0F766E)
                                 : const Color(0xFFCBD5E1),
-                            border: Border.all(
-                              color: isLast
-                                  ? const Color(0xFF99F6E4)
-                                  : Colors.white,
-                              width: 2,
-                            ),
                           ),
                         ),
                         if (!isLast)
                           Expanded(
                             child: Container(
                               width: 1.5,
-                              color: const Color(0xFFE2E8F0),
+                              color: const Color(0xFFE5E7EB),
                             ),
                           ),
                       ],
@@ -112,7 +96,7 @@ class OrderStatusTimeline extends StatelessWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
+                        padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -132,7 +116,7 @@ class OrderStatusTimeline extends StatelessWidget {
                                     Text(
                                       timeStr,
                                       style: const TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         color: Color(0xFF94A3B8),
                                       ),
                                     ),

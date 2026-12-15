@@ -85,7 +85,7 @@ class ProviderApplicationEntity {
     this.correctionSections = const [],
   });
 
-  bool get isEditable => status == 'DRAFT' || status == 'NEEDS_CHANGES';
+  bool get isEditable => !isOrganization && (status == 'DRAFT' || status == 'NEEDS_CHANGES');
 
   bool get hasProfileInformation {
     if (email == null || email!.isEmpty) return false;

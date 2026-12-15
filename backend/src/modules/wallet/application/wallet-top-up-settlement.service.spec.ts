@@ -40,13 +40,11 @@ describe('WalletTopUpSettlementService', () => {
 
     await service.succeed({
       topUpId: topUp.id,
-      provider: 'SEPAY',
       externalTransactionId: 'transaction-id',
       resultMessage: 'Captured',
     });
     await service.succeed({
       topUpId: topUp.id,
-      provider: 'SEPAY',
       externalTransactionId: 'transaction-id',
       resultMessage: 'Captured',
     });

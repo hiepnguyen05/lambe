@@ -3,12 +3,40 @@ import 'multer';
 
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
+export function isSafeSvgBuffer(buffer: Buffer): boolean {
+  if (buffer.length < 10) return false;
+  const sample = buffer
+    .subarray(0, Math.min(buffer.length, 1024))
+    .toString('utf8')
+    .trim()
+    .toLowerCase();
+  if (!sample.includes('<svg') && !sample.startsWith('<?xml')) return false;
+  const fullText = buffer.toString('utf8').toLowerCase();
+  if (
+    fullText.includes('<script') ||
+    fullText.includes('<foreignobject') ||
+    fullText.includes('<iframe') ||
+    fullText.includes('<object') ||
+    fullText.includes('<embed') ||
+    fullText.includes('<animate') ||
+    fullText.includes('<set') ||
+    fullText.includes('<use') ||
+    fullText.includes('javascript:') ||
+    fullText.includes('data:') ||
+    fullText.includes('&#') ||
+    /on[a-z]+\s*=/i.test(fullText)
+  ) {
+    return false;
+  }
+  return fullText.includes('</svg>');
+}
+
 export class ImageContentValidator extends FileValidator<
   { allowSvg: boolean },
   Express.Multer.File
 > {
   constructor(options: { allowSvg?: boolean } = {}) {
-    super({ allowSvg: options.allowSvg ?? true });
+    super({ allowSvg: options.allowSvg ?? false });
   }
 
   isValid(
@@ -37,24 +65,7 @@ export class ImageContentValidator extends FileValidator<
       buffer.length >= 12 &&
       buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
       buffer.subarray(8, 12).toString('ascii') === 'WEBP';
-    const isSvg = (() => {
-      if (buffer.length < 10) return false;
-      const sample = buffer
-        .subarray(0, Math.min(buffer.length, 1024))
-        .toString('utf8')
-        .trim()
-        .toLowerCase();
-      if (!sample.includes('<svg') && !sample.startsWith('<?xml')) return false;
-      const fullText = buffer.toString('utf8').toLowerCase();
-      if (
-        fullText.includes('<script') ||
-        fullText.includes('javascript:') ||
-        /on[a-z]+\s*=/i.test(fullText)
-      ) {
-        return false;
-      }
-      return fullText.includes('</svg>');
-    })();
+    const isSvg = isSafeSvgBuffer(buffer);
 
     return (
       isJpeg ||

@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../di/auth_providers.dart';
-import '../../domain/exceptions/auth_flow_exception.dart';
+import '../utils/auth_error_formatter.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
   final String phone;
@@ -21,17 +23,19 @@ class OtpScreen extends ConsumerStatefulWidget {
 class _OtpScreenState extends ConsumerState<OtpScreen> {
   final TextEditingController _otpController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  Timer? _autofocusTimer;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 300), () {
-      _focusNode.requestFocus();
+    _autofocusTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _focusNode.requestFocus();
     });
   }
 
   @override
   void dispose() {
+    _autofocusTimer?.cancel();
     _otpController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -45,41 +49,18 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     }
   }
 
-  String _extractFirebaseErrorMessage(Object? error) {
-    final errStr = error.toString();
-    if (errStr.contains('invalid-verification-code')) {
-      return 'Mã xác thực không chính xác, vui lòng thử lại.';
-    }
-    return 'Có lỗi xảy ra: ${errStr.split("]").last.trim()}';
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
 
-    // Xử lý khi auth state báo lỗi
-    ref.listen<AsyncValue>(authNotifierProvider, (_, state) {
-      if (!state.isLoading && state.hasError) {
-        final error = state.error;
-        if (error is RegistrationRequiredException) {
-          context.pushReplacement(
-            '/auth/complete-registration',
-            extra: error.registrationToken,
-          );
-        } else if (error is PhoneVerificationRequiredException) {
-          context.pushReplacement('/auth/link-phone');
-        } else {
-          AppDialog.showErrorDialog(
-            context,
-            message: _extractFirebaseErrorMessage(error),
-          );
-        }
-      }
-      if (!state.isLoading && !state.hasError && state.value != null) {
-        // The router resolves onboarding and the account's saved app mode.
-        context.go('/auth');
-      }
-    });
+    ref.listen<AsyncValue>(
+      authNotifierProvider,
+      (_, state) => handleAuthListenerUpdate(
+        context,
+        state,
+        replaceOnNextStep: true,
+      ),
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -151,39 +132,48 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                     height: 64,
                     child: Stack(
                       children: [
-                        // Các ô vuông hiển thị số
+                        // Các ô vuông hiển thị số (co giãn theo chiều rộng màn hình)
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(6, (index) {
-                            final text = _otpController.text;
-                            final char = index < text.length ? text[index] : '';
-                            final isFocused = index == text.length;
+                          children: [
+                            for (var index = 0; index < 6; index++) ...[
+                              if (index > 0) const SizedBox(width: 8),
+                              Expanded(
+                                child: Builder(
+                                  builder: (context) {
+                                    final text = _otpController.text;
+                                    final char = index < text.length
+                                        ? text[index]
+                                        : '';
+                                    final isFocused = index == text.length;
 
-                            return Container(
-                              width: 48,
-                              height: 64,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: isFocused
-                                      ? const Color(0xFF005C55)
-                                      : const Color(0xFFBDC9C6)
-                                            .withValues(alpha: 0.3),
-                                  width: isFocused ? 2 : 1,
+                                    return Container(
+                                      height: 60,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: isFocused
+                                              ? const Color(0xFF005C55)
+                                              : const Color(0xFFBDC9C6)
+                                                    .withValues(alpha: 0.3),
+                                          width: isFocused ? 2 : 1,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        char,
+                                        style: const TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF0B1C30),
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
-                              child: Text(
-                                char,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF0B1C30),
-                                ),
-                              ),
-                            );
-                          }),
+                            ],
+                          ],
                         ),
                         // Input ẩn để hứng bàn phím
                         Opacity(
@@ -266,6 +256,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                               widget.phone,
                               isLinking: widget.isLinking,
                               onCodeSent: () {
+                                if (!mounted) return;
                                 AppDialog.showSuccessDialog(
                                   context,
                                   message: 'Đã gửi lại mã OTP',

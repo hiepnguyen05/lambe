@@ -16,6 +16,7 @@ function context() {
     $queryRaw: jest.fn().mockResolvedValue([{ id: applicationId }]),
     providerApplication: {
       findFirst: jest.fn().mockResolvedValue({
+        providerType: 'INDIVIDUAL',
         status: ProviderApplicationStatus.DRAFT,
         checks: [
           {

@@ -22,7 +22,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.type';
 import { WalletService } from '../application/wallet.service';
 import {
-  CreateMomoTopUpDto,
+  CreateWalletTopUpDto,
   WalletTopUpParamDto,
   WalletTopUpQueryDto,
   WalletTransactionQueryDto,
@@ -44,6 +44,7 @@ export class ProviderWalletController {
       heldAmount: 15000,
       availableAmount: 185000,
       currencyCode: 'VND',
+      sepayTopUpAvailable: false,
     },
   })
   @ApiAuthenticationErrors()
@@ -63,28 +64,6 @@ export class ProviderWalletController {
     return this.wallet.getTransactions(user.userId, query);
   }
 
-  @Post('top-ups/momo')
-  @ApiOperation({ summary: 'Tạo yêu cầu nạp tiền bằng MoMo sandbox' })
-  @ApiStandardCreated({
-    description: 'Trả về payUrl/deeplink để chuyển người dùng sang MoMo.',
-    message: 'Đã tạo yêu cầu nạp tiền MoMo.',
-    data: {
-      id: 'top-up-uuid',
-      amount: 100000,
-      status: 'PENDING_PAYMENT',
-      payUrl: 'https://test-payment.momo.vn/...',
-    },
-  })
-  @ApiAuthenticationErrors()
-  @ApiValidationError()
-  createMomoTopUp(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateMomoTopUpDto,
-    @CurrentRequestMetadata() request: RequestMetadata,
-  ) {
-    return this.wallet.createMomoTopUp(user.userId, dto, request);
-  }
-
   @Post('top-ups/sepay')
   @ApiOperation({ summary: 'Tạo yêu cầu nạp tiền bằng SePay sandbox' })
   @ApiStandardCreated({
@@ -101,7 +80,7 @@ export class ProviderWalletController {
   @ApiValidationError()
   createSePayTopUp(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: CreateMomoTopUpDto,
+    @Body() dto: CreateWalletTopUpDto,
     @CurrentRequestMetadata() request: RequestMetadata,
   ) {
     return this.wallet.createSePayTopUp(user.userId, dto, request);
@@ -121,7 +100,7 @@ export class ProviderWalletController {
   @Get('top-ups/:id')
   @ApiOperation({ summary: 'Xem trạng thái một yêu cầu nạp tiền' })
   @ApiStandardOk({
-    description: 'Trạng thái thanh toán đã ghi nhận từ IPN MoMo.',
+    description: 'Trạng thái thanh toán đã được Lambe ghi nhận.',
     data: { id: 'top-up-uuid', status: 'SUCCEEDED', amount: 100000 },
   })
   @ApiAuthenticationErrors()

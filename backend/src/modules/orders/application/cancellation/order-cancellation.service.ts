@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import {
   ServiceOrderStatus,
   WalletHoldStatus,
 } from '@prisma/client';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
@@ -27,7 +29,6 @@ import {
 } from '../persistence/order.presenter';
 import { BookingCalendarService } from '../scheduling/booking-calendar.service';
 import {
-  assertAssignedMemberActive,
   orderServingUserId,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
@@ -37,16 +38,121 @@ const activeStatuses: ServiceOrderStatus[] = [
   ServiceOrderStatus.ARRIVED,
   ServiceOrderStatus.IN_PROGRESS,
 ];
+const unstartedStatuses: ServiceOrderStatus[] = [
+  ServiceOrderStatus.ACCEPTED,
+  ServiceOrderStatus.EN_ROUTE,
+  ServiceOrderStatus.ARRIVED,
+];
+const pendingCancellationStatuses: OrderCancellationStatus[] = [
+  OrderCancellationStatus.PENDING_CUSTOMER,
+  OrderCancellationStatus.SUPPORT_REVIEW,
+];
 
 @Injectable()
 export class OrderCancellationService {
+  private readonly logger = new Logger(OrderCancellationService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly wallet: OrderWalletService,
     private readonly calendar: BookingCalendarService,
     private readonly audit: AuditService,
-    @Optional() private readonly notificationRelay?: OrderNotificationRelayService,
+    @Optional()
+    private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
+
+  @Cron(CronExpression.EVERY_5_MINUTES, {
+    name: 'cancel-unstarted-overdue-orders',
+    waitForCompletion: true,
+  })
+  async cancelUnstartedOverdueOrders(): Promise<void> {
+    const candidates = await this.prisma.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`
+        SELECT o."id" FROM "service_orders" o
+        WHERE ((o."status" IN ('ACCEPTED', 'EN_ROUTE')
+          AND o."expectedStartAt" + INTERVAL '2 hours' <= NOW())
+          OR (o."status" = 'ARRIVED'
+            AND GREATEST(o."expectedStartAt" + INTERVAL '2 hours',
+              COALESCE(o."arrivedAt", o."updatedAt") + INTERVAL '1 hour') <= NOW()))
+          AND NOT EXISTS (
+            SELECT 1 FROM "order_cancellation_requests" r
+            WHERE r."orderId" = o."id"
+              AND r."status" IN ('PENDING_CUSTOMER', 'SUPPORT_REVIEW')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM "order_reschedule_requests" r
+            WHERE r."orderId" = o."id" AND r."status" = 'PENDING'
+          )
+        ORDER BY o."expectedStartAt", o."id" LIMIT 100
+      `,
+    );
+    let cancelled = 0;
+    for (const { id } of candidates) {
+      const changed = await this.prisma.$transaction(async (tx) => {
+        const current = await this.lockAndLoad(tx, id);
+        const dueAt = Math.max(
+          current.expectedStartAt.getTime() + 2 * 60 * 60_000,
+          current.status === ServiceOrderStatus.ARRIVED
+            ? (current.arrivedAt ?? current.updatedAt).getTime() + 60 * 60_000
+            : 0,
+        );
+        if (
+          !unstartedStatuses.includes(current.status) ||
+          dueAt > Date.now() ||
+          current.rescheduleRequests.some(
+            (request) => request.status === 'PENDING',
+          ) ||
+          (current.cancellationRequest &&
+            pendingCancellationStatuses.includes(
+              current.cancellationRequest.status,
+            ))
+        )
+          return false;
+
+        await this.wallet.release(tx, current, 'UNSTARTED_ORDER_TIMEOUT');
+        await this.calendar.release(tx, id);
+        await tx.voucherRedemption.updateMany({
+          where: { orderId: id, status: 'RESERVED' },
+          data: { status: 'RELEASED' },
+        });
+        await tx.serviceOrder.update({
+          where: { id },
+          data: {
+            status: ServiceOrderStatus.CANCELLED,
+            cancelledAt: new Date(),
+            statusHistory: {
+              create: {
+                fromStatus: current.status,
+                toStatus: ServiceOrderStatus.CANCELLED,
+                reason: 'UNSTARTED_ORDER_TIMEOUT',
+              },
+            },
+          },
+        });
+        await tx.orderOperationalAlert.updateMany({
+          where: { orderId: id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+          data: {
+            status: 'RESOLVED',
+            resolvedAt: new Date(),
+            resolutionNote: 'AUTO_ORDER_CANCELLED',
+          },
+        });
+        await tx.orderNotification.createMany({
+          data: [current.customerId, orderServingUserId(current)].map(
+            (userId) => ({
+              userId,
+              orderId: id,
+              event: 'ORDER_CANCELLED',
+            }),
+          ),
+        });
+        return true;
+      });
+      if (changed) cancelled++;
+    }
+    if (cancelled)
+      this.logger.log(`Cancelled ${cancelled} unstarted overdue orders`);
+  }
 
   async recordContactAttempt(userId: string, orderId: string) {
     const attempt = await this.prisma.$transaction(async (tx) => {
@@ -54,7 +160,6 @@ export class OrderCancellationService {
         tx,
         orderId,
         servingOrderWhere(userId),
-        userId,
       );
       if (current.status !== ServiceOrderStatus.ARRIVED)
         throw new ConflictException('Chỉ có thể thử gọi khi đã đến nơi.');
@@ -86,7 +191,6 @@ export class OrderCancellationService {
         tx,
         orderId,
         servingOrderWhere(userId),
-        userId,
       );
       if (!activeStatuses.includes(current.status))
         throw new ConflictException(
@@ -487,17 +591,15 @@ export class OrderCancellationService {
     tx: Prisma.TransactionClient,
     orderId: string,
     owner?: Prisma.ServiceOrderWhereInput,
-    actorUserId?: string,
   ) {
     const match = await tx.serviceOrder.findFirst({
       where: { id: orderId, ...owner },
-      select: { providerId: true, assignedMemberId: true },
+      select: { providerId: true },
     });
     if (!match) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
     await this.calendar.lockProvider(
       tx,
-      match.providerId,
-      match.assignedMemberId,
+      match.providerId
     );
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
@@ -506,8 +608,6 @@ export class OrderCancellationService {
       where: { id: orderId, ...owner },
       include: orderInclude,
     });
-    if (current && actorUserId)
-      await assertAssignedMemberActive(tx, current, actorUserId);
     if (!current) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
     return current;
   }

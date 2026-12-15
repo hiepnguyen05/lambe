@@ -21,9 +21,6 @@ import {
   type ProviderLocationStore,
 } from '../../../infrastructure/location/provider-location.store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import { publicFeedWhere } from '../../social-feed/domain/feed-visibility.policy';
-import { CloudinaryService } from '../../../infrastructure/upload/cloudinary.service';
-import { feedMediaUrl } from '../../social-feed/application/feed-media-url';
 import {
   presentReview,
   publicReviewSelect,
@@ -42,7 +39,6 @@ import {
   type CachedProviderServiceOffering,
   type CachedProviderSummary,
 } from './discovery-cache.service';
-import { MemberDiscoveryService } from './member-discovery.service';
 import { ScheduledProviderCandidatesService } from './scheduled-provider-candidates.service';
 import { BookingCalendarService } from '../../orders/application/scheduling/booking-calendar.service';
 import { OrderEligibilityService } from '../../orders/application/order-eligibility.service';
@@ -56,6 +52,7 @@ import {
   PREPARATION_MINUTES,
   ASAP_RESPONSE_MINUTES,
   SCHEDULE_LEAD_MINUTES,
+  type BusyInterval,
 } from '../../orders/domain/booking-calendar.policy';
 import {
   calculateTravelFee,
@@ -64,9 +61,6 @@ import {
 
 @Injectable()
 export class ProviderDiscoveryService {
-  @Optional()
-  @Inject(CloudinaryService)
-  private readonly feedStorage?: CloudinaryService;
   constructor(
     private readonly prisma: PrismaService,
     @Inject(PROVIDER_LOCATION_STORE)
@@ -74,7 +68,6 @@ export class ProviderDiscoveryService {
     private readonly calendar: BookingCalendarService,
     private readonly scheduled: ScheduledProviderCandidatesService,
     private readonly eligibility: OrderEligibilityService,
-    private readonly members: MemberDiscoveryService,
     @Optional() private readonly discoveryCache?: DiscoveryCacheService,
     @Optional() private readonly reviews?: OrderReviewService,
   ) {}
@@ -85,29 +78,7 @@ export class ProviderDiscoveryService {
     excludedProviderIds?: ReadonlySet<string>,
   ) {
     const origin = await this.resolveOrigin(userId, dto);
-    const [individual, organization] = await Promise.all([
-      this.searchIndividuals(userId, dto, origin, excludedProviderIds),
-      this.members.search(userId, dto, origin, excludedProviderIds),
-    ]);
-    const data = [...individual.data, ...organization.data]
-      .sort(
-        (a, b) =>
-          Number(b.available) - Number(a.available) ||
-          a.distanceKm - b.distanceKm ||
-          (a.memberId ?? a.id).localeCompare(b.memberId ?? b.id),
-      )
-      .slice(0, dto.limit ?? 20);
-    return {
-      success: true,
-      data,
-      meta: {
-        ...individual.meta,
-        count: data.length,
-        candidateLimit: 600,
-        searchLimited:
-          individual.meta.searchLimited || organization.searchLimited,
-      },
-    };
+    return this.searchIndividuals(userId, dto, origin, excludedProviderIds);
   }
 
   private async searchIndividuals(
@@ -140,7 +111,6 @@ export class ProviderDiscoveryService {
           (candidate) => !excludedProviderIds.has(candidate.providerId),
         )
       : candidates;
-    if (dto.memberId) eligibleCandidates.length = 0;
     if (!eligibleCandidates.length) {
       return {
         success: true,
@@ -297,9 +267,6 @@ export class ProviderDiscoveryService {
           {
             id: provider.id,
             providerId: provider.id,
-            memberId: null,
-            member: null,
-            organization: null,
             providerType: provider.providerType,
             displayName: provider.displayName,
             avatarUrl: provider.avatarUrl,
@@ -360,6 +327,7 @@ export class ProviderDiscoveryService {
     const provider = await this.prisma.providerProfile.findFirst({
       where: {
         id: providerId,
+        providerType: 'INDIVIDUAL',
         status: ProviderProfileStatus.ACTIVE,
         user: { status: UserStatus.ACTIVE },
       },
@@ -417,22 +385,10 @@ export class ProviderDiscoveryService {
     const { _count, ...publicProvider } = provider;
     const online =
       _count.orders === 0 &&
-      (provider.providerType === 'ORGANIZATION'
-        ? await this.members.isOrganizationOnline(provider.id)
-        : await this.locations.isOnline(provider.id).catch(() => false));
+      (await this.locations.isOnline(provider.id).catch(() => false));
 
-    const [
-      reviewSummary,
-      recentReviews,
-      completedOrdersCount,
-      orderStats,
-      portfolioPosts,
-    ] = await Promise.all([
-      this.prisma.orderReview.aggregate({
-        where: { providerId },
-        _count: { id: true },
-        _avg: { rating: true },
-      }),
+    const [stats, recentReviews] = await Promise.all([
+      this.loadPublicProviderStats(providerId),
       this.prisma.orderReview.findMany({
         where: { providerId },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -448,82 +404,81 @@ export class ProviderDiscoveryService {
           },
         },
       }),
-      this.prisma.serviceOrder
-        ? this.prisma.serviceOrder
-            .count({
-              where: { providerId, status: ServiceOrderStatus.COMPLETED },
-            })
-            .catch(() => 0)
-        : Promise.resolve(0),
-      this.prisma.serviceOrder?.findMany
-        ? this.prisma.serviceOrder
-            .findMany({
-              where: {
-                providerId,
-                OR: [
-                  { acceptedAt: { not: null } },
-                  {
-                    status: {
-                      in: [
-                        ServiceOrderStatus.REJECTED,
-                        ServiceOrderStatus.EXPIRED,
-                      ],
-                    },
-                  },
-                ],
-              },
-              select: {
-                bookingType: true,
-                acceptedAt: true,
-                arrivedAt: true,
-                expectedStartAt: true,
-              },
-              orderBy: { createdAt: 'desc' },
-              take: 200,
-            })
-            .catch(() => [])
-        : Promise.resolve([]),
-      this.prisma.feedPost
-        ? this.prisma.feedPost
-            .findMany({
-              where: { providerId, ...publicFeedWhere },
-              orderBy: { createdAt: 'desc' },
-              take: 6,
-              select: {
-                id: true,
-                caption: true,
-                createdAt: true,
-                media: {
-                  orderBy: { position: 'asc' },
-                  take: 1,
-                  select: {
-                    id: true,
-                    secureUrl: true,
-                    kind: true,
-                    publicId: true,
-                    format: true,
-                    deliveryType: true,
-                  },
-                },
-                _count: {
-                  select: {
-                    likes: true,
-                  },
-                },
-              },
-            })
-            .catch(() => [])
-        : Promise.resolve([]),
     ]);
 
-    const acceptedCount = orderStats.filter(
-      (o) => o.acceptedAt !== null,
-    ).length;
+    return {
+      success: true,
+      data: {
+        ...publicProvider,
+        serviceRadiusKm: provider.serviceRadiusKm ?? 5,
+        online,
+        stats,
+        reviews: recentReviews.map((r) => ({
+          ...presentReview(r),
+          createdAt: r.createdAt.toISOString(),
+          customerName: r.customer?.fullName ?? 'Khách hàng',
+          customerAvatar: r.customer?.avatarUrl,
+        })),
+      },
+    };
+  }
+
+  private async loadPublicProviderStats(providerId: string) {
+    const cached =
+      await this.discoveryCache?.getPublicProviderStats(providerId);
+    if (cached) return cached;
+
+    const [reviewSummary, completedOrdersCount, orderStats] = await Promise.all(
+      [
+        this.prisma.orderReview.aggregate({
+          where: { providerId },
+          _count: { id: true },
+          _avg: { rating: true },
+        }),
+        this.prisma.serviceOrder
+          ? this.prisma.serviceOrder
+              .count({
+                where: { providerId, status: ServiceOrderStatus.COMPLETED },
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+        this.prisma.serviceOrder?.findMany
+          ? this.prisma.serviceOrder
+              .findMany({
+                where: {
+                  providerId,
+                  OR: [
+                    { acceptedAt: { not: null } },
+                    {
+                      status: {
+                        in: [
+                          ServiceOrderStatus.REJECTED,
+                          ServiceOrderStatus.EXPIRED,
+                        ],
+                      },
+                    },
+                  ],
+                },
+                select: {
+                  bookingType: true,
+                  acceptedAt: true,
+                  arrivedAt: true,
+                  expectedStartAt: true,
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 200,
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ],
+    );
+    const rows = orderStats ?? [];
+    const acceptedCount = rows.filter((o) => o.acceptedAt !== null).length;
     const acceptanceRate =
-      orderStats.length > 0
-        ? Math.round((acceptedCount / orderStats.length) * 1000) / 10
+      rows.length > 0
+        ? Math.round((acceptedCount / rows.length) * 1000) / 10
         : null;
-    const scheduledArrived = orderStats.filter(
+    const scheduledArrived = rows.filter(
       (o) => o.bookingType === BookingType.SCHEDULED && o.arrivedAt !== null,
     );
     const onTimeCount = scheduledArrived.filter(
@@ -536,35 +491,17 @@ export class ProviderDiscoveryService {
         ? Math.round((onTimeCount / scheduledArrived.length) * 1000) / 10
         : null;
 
-    return {
-      success: true,
-      data: {
-        ...publicProvider,
-        serviceRadiusKm: provider.serviceRadiusKm ?? 5,
-        online,
-        stats: {
-          rating: reviewSummary._avg.rating,
-          reviewCount: reviewSummary._count.id,
-          completedOrdersCount,
-          acceptanceRate,
-          onTimeRate,
-        },
-        reviews: recentReviews.map((r) => ({
-          ...presentReview(r),
-          createdAt: r.createdAt.toISOString(),
-          customerName: r.customer?.fullName ?? 'Khách hàng',
-          customerAvatar: r.customer?.avatarUrl,
-        })),
-        portfolio: portfolioPosts.map((p) => ({
-          id: p.id,
-          title: p.caption,
-          imageUrl: p.media[0]
-            ? feedMediaUrl(p.media[0], this.feedStorage)
-            : '',
-          likesCount: p._count.likes,
-        })),
-      },
+    const stats = {
+      rating: reviewSummary._avg.rating,
+      reviewCount: reviewSummary._count.id,
+      completedOrdersCount: completedOrdersCount ?? 0,
+      acceptanceRate,
+      onTimeRate,
     };
+    if (completedOrdersCount !== null && orderStats !== null) {
+      await this.discoveryCache?.setPublicProviderStats(providerId, stats);
+    }
+    return stats;
   }
 
   async nearby(userId: string, dto: NearbyProvidersDto) {
@@ -665,15 +602,14 @@ export class ProviderDiscoveryService {
     const onlineIds = eligible
       .filter((item) => item.candidate.liveOnline)
       .map((item) => item.summary.id);
-    const calendars: Awaited<ReturnType<BookingCalendarService['read']>> =
-      onlineIds.length
-        ? await this.calendar.read(
-            onlineIds,
-            now,
-            new Date(now.getTime() + DAY),
-            now,
-          )
-        : new Map();
+    const calendars: Map<string, BusyInterval[]> = onlineIds.length
+      ? await this.calendar.read(
+          onlineIds,
+          now,
+          new Date(now.getTime() + DAY),
+          now,
+        )
+      : new Map<string, BusyInterval[]>();
 
     const ranked = eligible
       .map(({ candidate, summary, offering, matchedOnboarding }) => {
@@ -706,13 +642,21 @@ export class ProviderDiscoveryService {
         const estimatedTravelDistanceKm = estimateTravelDistanceKm(
           candidate.distanceKm,
         );
+        const minServicePriceAmount = summary.services.reduce(
+          (min, item) => Math.min(min, item.priceAmount),
+          offering.priceAmount,
+        );
+        const categoryNames = Array.from(
+          new Set(
+            summary.services
+              .map((item) => item.service.categoryName?.trim())
+              .filter((name): name is string => Boolean(name)),
+          ),
+        );
 
         return {
           id: summary.id,
           providerId: summary.id,
-          memberId: null,
-          member: null,
-          organization: null,
           providerType: summary.providerType,
           displayName: summary.displayName,
           avatarUrl: summary.avatarUrl,
@@ -727,13 +671,13 @@ export class ProviderDiscoveryService {
           available,
           reason: available ? null : (assessment.reason ?? 'PROVIDER_BUSY'),
           expectedStartAt: startAt,
-          expectedEndAt: new Date(
-            startAt.getTime() + durationMinutes * MINUTE,
-          ),
+          expectedEndAt: new Date(startAt.getTime() + durationMinutes * MINUTE),
           suggestedSlots: [],
           requiresProviderConfirmation: true,
           estimateSource: 'CONSERVATIVE_DISTANCE',
           matchedOnboarding,
+          minServicePriceAmount,
+          categoryNames,
           service: {
             id: offering.id,
             priceAmount: offering.priceAmount,
@@ -761,7 +705,7 @@ export class ProviderDiscoveryService {
           a.distanceKm - b.distanceKm ||
           a.id.localeCompare(b.id)
         );
-      })
+      });
     const sliced = ranked.slice(0, limit);
     const reviewSummaries = await this.loadProviderReviewSummaries(
       sliced.map((item) => item.id),
@@ -802,8 +746,11 @@ export class ProviderDiscoveryService {
     if (this.reviews) {
       return this.reviews.providerSummaries(uniqueIds);
     }
-    const groupBy = this.prisma.orderReview?.groupBy;
-    if (typeof groupBy !== 'function') return fallback;
+    if (
+      typeof (this.prisma.orderReview as { groupBy?: unknown } | undefined)
+        ?.groupBy !== 'function'
+    )
+      return fallback;
     const groups = await this.prisma.orderReview.groupBy({
       by: ['providerId'],
       where: { providerId: { in: uniqueIds } },
@@ -930,6 +877,7 @@ export class ProviderDiscoveryService {
                 targetAudience: true,
                 defaultDurationMinutes: true,
                 categoryId: true,
+                category: { select: { name: true } },
               },
             },
           },
@@ -965,6 +913,7 @@ export class ProviderDiscoveryService {
             defaultDurationMinutes:
               offering.service.defaultDurationMinutes ?? 60,
             categoryId: offering.service.categoryId,
+            categoryName: offering.service.category?.name,
           },
         })),
       };
@@ -977,7 +926,10 @@ export class ProviderDiscoveryService {
 
   private async resolveOrigin(
     userId: string,
-    dto: Pick<ProviderSearchDto, 'customerAddressId' | 'latitude' | 'longitude'>,
+    dto: Pick<
+      ProviderSearchDto,
+      'customerAddressId' | 'latitude' | 'longitude'
+    >,
   ) {
     if (dto.customerAddressId) {
       const address = await this.prisma.customerAddress.findFirst({

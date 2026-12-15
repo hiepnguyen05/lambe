@@ -17,6 +17,112 @@ class TransactionHistoryList extends StatelessWidget {
     this.onRetry,
   });
 
+  /// Virtualized sliver builder for embedding inside a `CustomScrollView`
+  /// without eagerly laying out hundreds of wallet transactions.
+  List<Widget> buildSlivers(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Lịch sử biến động ví',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              Text(
+                '${transactions.length} giao dịch',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (isLoading && transactions.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24.0),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        )
+      else if (errorMessage != null && transactions.isEmpty)
+        SliverToBoxAdapter(child: _buildErrorBox(context))
+      else if (transactions.isEmpty)
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.all(24.0),
+            child: Center(child: Text('Chưa có giao dịch nào')),
+          ),
+        )
+      else
+        SliverList.separated(
+          itemCount: transactions.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (ctx, index) => _buildRowFor(ctx, transactions[index]),
+        ),
+    ];
+  }
+
+  Widget _buildErrorBox(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Text(
+            errorMessage!,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onErrorContainer,
+            ),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: onRetry, child: const Text('Thử lại')),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRowFor(BuildContext context, WalletTransactionEntity tx) {
+    final isPositive = tx.isCredit;
+    final prefix = isPositive ? '+' : '-';
+    final d = tx.createdAt.day.toString().padLeft(2, '0');
+    final m = tx.createdAt.month.toString().padLeft(2, '0');
+    final h = tx.createdAt.hour.toString().padLeft(2, '0');
+    final min = tx.createdAt.minute.toString().padLeft(2, '0');
+    final dateStr = '$d/$m/${tx.createdAt.year} $h:$min';
+
+    return _buildTransactionItem(
+      icon: _iconForType(tx.type),
+      title: tx.displayTitle,
+      orderCode: tx.shortOrderCode ?? '',
+      subtitle: dateStr,
+      availableAfterText:
+          'Khả dụng: ${CurrencyUtils.vndDecimal.format(tx.availableAfter.round())} đ',
+      amount:
+          '$prefix${CurrencyUtils.vndDecimal.format(tx.amount.abs().round())} đ',
+      amountLabel: tx.badgeLabel,
+      isPositive: isPositive,
+      context: context,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -50,60 +156,19 @@ class TransactionHistoryList extends StatelessWidget {
             child: Center(child: CircularProgressIndicator()),
           )
         else if (errorMessage != null && transactions.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: colorScheme.errorContainer.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  errorMessage!,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onErrorContainer,
-                  ),
-                ),
-                if (onRetry != null) ...[
-                  const SizedBox(height: 8),
-                  TextButton(onPressed: onRetry, child: const Text('Thử lại')),
-                ],
-              ],
-            ),
-          )
+          _buildErrorBox(context)
         else if (transactions.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24.0),
             child: Center(child: Text('Chưa có giao dịch nào')),
           )
         else
-          ...transactions.map((tx) {
-            final isPositive = tx.isCredit;
-            final prefix = isPositive ? '+' : '-';
-            final d = tx.createdAt.day.toString().padLeft(2, '0');
-            final m = tx.createdAt.month.toString().padLeft(2, '0');
-            final h = tx.createdAt.hour.toString().padLeft(2, '0');
-            final min = tx.createdAt.minute.toString().padLeft(2, '0');
-            final dateStr = '$d/$m/${tx.createdAt.year} $h:$min';
-
-            return Padding(
+          ...transactions.map(
+            (tx) => Padding(
               padding: const EdgeInsets.only(bottom: 8.0),
-              child: _buildTransactionItem(
-                icon: _iconForType(tx.type),
-                title: tx.displayTitle,
-                orderCode: tx.shortOrderCode ?? '',
-                subtitle: dateStr,
-                availableAfterText:
-                    'Khả dụng: ${CurrencyUtils.vndDecimal.format(tx.availableAfter.round())} đ',
-                amount:
-                    '$prefix${CurrencyUtils.vndDecimal.format(tx.amount.abs().round())} đ',
-                amountLabel: tx.badgeLabel,
-                isPositive: isPositive,
-                context: context,
-              ),
-            );
-          }),
+              child: _buildRowFor(context, tx),
+            ),
+          ),
       ],
     );
   }

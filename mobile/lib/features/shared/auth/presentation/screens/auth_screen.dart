@@ -1,17 +1,13 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../di/auth_providers.dart';
-import '../../domain/exceptions/auth_flow_exception.dart';
+import '../utils/auth_error_formatter.dart';
 import '../widgets/phone_input_field.dart';
 import '../widgets/social_login_button.dart';
 import '../widgets/terms_disclaimer.dart';
-
-import 'package:mobile/core/widgets/app_dialog.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -23,19 +19,6 @@ class AuthScreen extends ConsumerStatefulWidget {
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   String _phone = '';
 
-  String _extractFirebaseErrorMessage(Object? error) {
-    final errStr = error.toString();
-    if (errStr.contains('invalid-phone-number') ||
-        errStr.contains('17042') ||
-        errStr.contains('format of the phone number')) {
-      return 'Số điện thoại không hợp lệ, vui lòng kiểm tra lại.';
-    }
-    if (errStr.contains('too-many-requests')) {
-      return 'Bạn đã gửi yêu cầu quá nhiều lần. Vui lòng thử lại sau.';
-    }
-    return 'Có lỗi xảy ra, vui lòng thử lại: ${errStr.split("]").last.trim()}';
-  }
-
   void _handlePhoneLogin() {
     if (_phone.length >= 9) {
       ref
@@ -43,6 +26,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           .sendOtp(
             _phone,
             onCodeSent: () {
+              if (!mounted) return;
               context.push('/auth/otp', extra: _phone);
             },
           );
@@ -53,28 +37,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
 
-    ref.listen<AsyncValue>(authNotifierProvider, (_, state) {
-      if (!state.isLoading && state.hasError) {
-        final error = state.error;
-        if (error is RegistrationRequiredException) {
-          context.push(
-            '/auth/complete-registration',
-            extra: error.registrationToken,
-          );
-        } else if (error is PhoneVerificationRequiredException) {
-          context.push('/auth/link-phone');
-        } else {
-          AppDialog.showErrorDialog(
-            context,
-            message: _extractFirebaseErrorMessage(error),
-          );
-        }
-      }
-      if (!state.isLoading && !state.hasError && state.value != null) {
-        // The router resolves onboarding and the account's saved app mode.
-        context.go('/auth');
-      }
-    });
+    ref.listen<AsyncValue>(
+      authNotifierProvider,
+      (_, state) => handleAuthListenerUpdate(context, state),
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -84,7 +50,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             // Ambient Orbs Decoration
             Positioned(
               top: -50,
-              left: MediaQuery.of(context).size.width / 2 - 150,
+              left: MediaQuery.sizeOf(context).width / 2 - 150,
               child: Container(
                 width: 300,
                 height: 300,
@@ -106,11 +72,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 ),
               ),
             ),
-            // Áp dụng bộ lọc mờ cho background
+            // Nền gradient mờ nhẹ thay BackdropFilter(sigma:50) - không cần GPU readback
             Positioned.fill(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
-                child: const SizedBox(),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F9FF).withValues(alpha: 0.7),
+                ),
               ),
             ),
 
@@ -139,7 +106,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           'Chào mừng bạn đến với Lambe',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontFamily: 'Plus Jakarta Sans',
+                            fontFamily: 'PlusJakartaSans',
                             fontSize: 24,
                             fontWeight: FontWeight.w700,
                             color: Color(0xFF0B1C30),
@@ -151,7 +118,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           'Đăng nhập để trải nghiệm dịch vụ chăm sóc sắc đẹp cao cấp tại nhà',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontFamily: 'Plus Jakarta Sans',
+                            fontFamily: 'PlusJakartaSans',
                             fontSize: 14,
                             color: Color(0xFF3E4947),
                           ),

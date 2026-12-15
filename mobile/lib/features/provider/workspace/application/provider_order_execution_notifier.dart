@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +13,7 @@ import 'package:mobile/features/shared/order_add_ons/domain/order_add_on.dart';
 
 import '../data/datasources/provider_orders_remote_datasource.dart';
 import '../di/provider_workspace_providers.dart';
+import 'provider_evidence_url_loader.dart';
 import 'provider_order_execution_state.dart';
 import 'provider_upcoming_appointments_provider.dart';
 
@@ -29,7 +29,9 @@ class ProviderOrderExecutionNotifier
   bool _fetching = false;
   bool _refreshQueued = false;
   bool _isPaused = false;
-  final Set<String> _loadingEvidenceIds = {};
+  bool _enRouteTrackingStarted = false;
+  final ProviderEvidenceUrlLoader _evidenceUrlLoader =
+      ProviderEvidenceUrlLoader();
 
   ProviderOrderExecutionNotifier({
     required this.orderId,
@@ -41,6 +43,7 @@ class ProviderOrderExecutionNotifier
       next,
     ) {
       if (next.blocksOrder) {
+        _enRouteTrackingStarted = false;
         unawaited(
           ref
               .read(providerLocationCoordinatorProvider)
@@ -55,6 +58,7 @@ class ProviderOrderExecutionNotifier
       final notice = next.valueOrNull;
       if (notice?.orderId == orderId) {
         if (notice!.event == 'ORDER_SAFETY_HOLD') {
+          _enRouteTrackingStarted = false;
           unawaited(
             ref
                 .read(providerLocationCoordinatorProvider)
@@ -70,6 +74,11 @@ class ProviderOrderExecutionNotifier
           );
         }
         unawaited(fetchDetail(silent: true, queueIfBusy: true));
+      }
+    });
+    ref.listen<bool>(orderNotificationSseConnectedProvider, (_, _) {
+      if (!_isPaused && !state.isTerminal) {
+        _startPolling();
       }
     });
     fetchDetail();
@@ -100,7 +109,10 @@ class ProviderOrderExecutionNotifier
   void _startPolling() {
     if (_isPaused || state.isTerminal) return;
     _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+    // Khi SSE thực sự đang kết nối, giãn chu kỳ poll dự phòng lên 30s để giảm radio wakeups.
+    final sseConnected = ref.read(orderNotificationSseConnectedProvider);
+    final interval = Duration(seconds: sseConnected ? 30 : 12);
+    _pollingTimer = Timer.periodic(interval, (_) {
       if (!state.isTerminal && mounted && !_isPaused) {
         fetchDetail(silent: true);
       } else {
@@ -131,10 +143,14 @@ class ProviderOrderExecutionNotifier
       }
     } catch (e) {
       if (mounted) {
-        state = state.copyWith(
-          errorMessage: () => e.toString().replaceFirst('Exception: ', ''),
-          isLoading: false,
-        );
+        if (silent && state.order != null) {
+          debugPrint('[ProviderOrderExecution] Silent poll failed: $e');
+        } else {
+          state = state.copyWith(
+            errorMessage: () => e.toString().replaceFirst('Exception: ', ''),
+            isLoading: false,
+          );
+        }
       }
     } finally {
       _fetching = false;
@@ -191,8 +207,12 @@ class ProviderOrderExecutionNotifier
     }
     // A delayed order response must not restart GPS after a local SOS.
     if (hydrated['status'] == 'EN_ROUTE' && !_safetyBlocked) {
-      unawaited(_startEnRouteTracking());
+      if (!_enRouteTrackingStarted) {
+        _enRouteTrackingStarted = true;
+        unawaited(_startEnRouteTracking());
+      }
     } else {
+      _enRouteTrackingStarted = false;
       unawaited(
         ref
             .read(providerLocationCoordinatorProvider)
@@ -203,9 +223,9 @@ class ProviderOrderExecutionNotifier
     if (state.isLoading ||
         state.errorMessage != null ||
         previous == null ||
-        jsonEncode(previous) != jsonEncode(hydrated) ||
+        !_jsonValuesEqual(previous, hydrated) ||
         nextSubStep != state.inProgressSubStep) {
-      if (jsonEncode(previous?['addOns']) != jsonEncode(hydrated['addOns'])) {
+      if (!_jsonValuesEqual(previous?['addOns'], hydrated['addOns'])) {
         final addOnProvider = orderAddOnsProvider(
           AddOnScope(orderId, AddOnRole.provider),
         );
@@ -243,56 +263,23 @@ class ProviderOrderExecutionNotifier
     }
   }
 
-  Map<String, dynamic> _withEvidenceUrls(Map<String, dynamic> data) {
-    final hydrated = Map<String, dynamic>.from(data);
-    final evidence = (data['evidence'] as List<dynamic>?) ?? const [];
-    hydrated['evidence'] = evidence.map((item) {
-      if (item is! Map) return item;
-      final copy = Map<String, dynamic>.from(item);
-      final id = copy['id']?.toString();
-      if (id != null && state.evidenceUrls[id] != null) {
-        copy['filePath'] = state.evidenceUrls[id];
-      }
-      return copy;
-    }).toList();
-    return hydrated;
-  }
+  Map<String, dynamic> _withEvidenceUrls(Map<String, dynamic> data) =>
+      _evidenceUrlLoader.hydrateOrder(data, state.evidenceUrls);
 
   Future<void> _loadEvidenceUrls(Map<String, dynamic> order) async {
-    final evidence = (order['evidence'] as List<dynamic>?) ?? const [];
-    final pending = evidence.whereType<Map>().where((item) {
-      final id = item['id']?.toString();
-      return id != null &&
-          !state.evidenceUrls.containsKey(id) &&
-          !_loadingEvidenceIds.contains(id);
-    }).toList();
-    if (pending.isEmpty) return;
-
-    final Map<String, String> updatedUrls = Map.from(state.evidenceUrls);
-    await Future.wait(
-      pending.map((item) async {
-        final id = item['id']!.toString();
-        _loadingEvidenceIds.add(id);
-        try {
-          final url = await remoteDataSource.getEvidenceSignedUrl(orderId, id);
-          if (url != null && url.isNotEmpty) {
-            updatedUrls[id] = url;
-          }
-        } catch (error) {
-          debugPrint(
-            '[ProviderOrderExecution] Failed to load signed evidence URL for $id: $error',
-          );
-        } finally {
-          _loadingEvidenceIds.remove(id);
-        }
-      }),
+    final fetchedUrls = await _evidenceUrlLoader.loadMissing(
+      order: order,
+      knownUrls: state.evidenceUrls,
+      fetchSignedUrl: (evidenceId) =>
+          remoteDataSource.getEvidenceSignedUrl(orderId, evidenceId),
     );
-
-    if (mounted && state.order != null) {
-      state = state.copyWith(
-        evidenceUrls: updatedUrls,
-        order: () => _withEvidenceUrls(state.order!),
-      );
+    if (mounted && state.order != null && fetchedUrls.isNotEmpty) {
+      final mergedUrls = <String, String>{
+        ...state.evidenceUrls,
+        ...fetchedUrls,
+      };
+      state = state.copyWith(evidenceUrls: mergedUrls);
+      state = state.copyWith(order: () => _withEvidenceUrls(state.order!));
     }
   }
 
@@ -529,4 +516,26 @@ class ProviderOrderExecutionNotifier
       }
     }
   }
+}
+
+bool _jsonValuesEqual(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) ||
+          !_jsonValuesEqual(entry.value, b[entry.key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_jsonValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }

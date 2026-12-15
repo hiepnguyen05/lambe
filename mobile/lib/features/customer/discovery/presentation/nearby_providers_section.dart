@@ -4,8 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/error/app_failure.dart';
 import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_specialist_card.dart';
+import 'package:mobile/core/widgets/common/app_specialist_card.dart';
 import 'package:mobile/features/customer/booking/domain/entities/booking_provider_candidate_entity.dart';
+import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dart';
 
 import '../data/provider_discovery_repository.dart';
 import '../domain/provider_search_request.dart';
@@ -155,21 +156,41 @@ class _NearbyProvidersSectionState
       this.context.push('/providers/${p.id}/public');
     }
 
+    void openChat() {
+      beforeNavigate?.call();
+      this.context.push(
+        '/chat/room',
+        extra: {
+          'providerId': p.id,
+          'peer': ChatPeerEntity(
+            id: p.id,
+            displayName: p.displayName,
+            avatarUrl: p.avatarUrl,
+          ),
+        },
+      );
+    }
+
+    final isHomeCard = widget.serviceId == null;
+    final subtitle = isHomeCard && p.categoryNames.isNotEmpty
+        ? p.categoryNames.join(', ')
+        : p.experienceYears > 0
+        ? '${p.experienceYears} năm KN'
+        : '';
+
     return AppSpecialistCard(
       key: ValueKey('${p.id}:${p.memberId ?? ''}'),
       id: p.id,
       name: p.displayName,
-      specialty: p.experienceYears > 0
-          ? '${p.experienceYears} năm kinh nghiệm'
-          : 'Chuyên viên làm đẹp',
+      specialty: subtitle,
       avatarUrl: p.avatarUrl ?? '',
       rating: p.rating,
-      reviewCount: p.reviewCount,
       distance: '~${distanceKm.toStringAsFixed(1)} km',
-      startingPrice: p.priceAmount,
+      startingPrice: p.minServicePriceAmount ?? p.priceAmount,
       isOnline: p.available,
-      actionText: 'Xem hồ sơ',
+      actionText: 'Đặt ngay',
       margin: const EdgeInsets.only(bottom: 10),
+      onChatTap: openChat,
       onBookTap: openProfile,
       onCardTap: openProfile,
     );

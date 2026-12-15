@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.dart';
 
 import '../../application/provider_readiness_provider.dart';
@@ -57,7 +57,7 @@ class ProviderSetupChecklist extends ConsumerWidget {
               final gpsReady = gps.valueOrNull == true;
               final complete =
                   checks.values.where((v) => v).length + (gpsReady ? 1 : 0);
-              final money = NumberFormat.decimalPattern('vi_VN');
+              final money = CurrencyUtils.vndDecimal;
               final available = data['availableBalance'] as num?;
               final minimum = data['minimumBalance'] as num?;
               Widget item(

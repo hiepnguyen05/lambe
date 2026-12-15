@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
@@ -16,12 +14,9 @@ class ServiceDetailBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
+    return Container(
           decoration: BoxDecoration(
-            color: AppColors.surface.withValues(alpha: 0.95),
+            color: AppColors.surface.withValues(alpha: 0.97),
             border: Border(
               top: BorderSide(
                 color: AppColors.surfaceContainerHighest.withValues(alpha: 0.4),
@@ -73,9 +68,7 @@ class ServiceDetailBottomBar extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 

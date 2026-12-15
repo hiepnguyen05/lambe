@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/theme/app_colors.dart';
@@ -21,12 +19,9 @@ class HomeCustomerBottomNavBar extends ConsumerWidget {
       chatInboxNotifierProvider('customer').select((s) => s.totalUnreadCount),
     );
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
+    return Container(
           decoration: BoxDecoration(
-            color: AppColors.surface.withValues(alpha: 0.92),
+            color: AppColors.surface.withValues(alpha: 0.97),
             border: Border(
               top: BorderSide(
                 color: AppColors.surfaceContainerHighest.withValues(alpha: 0.5),
@@ -44,7 +39,7 @@ class HomeCustomerBottomNavBar extends ConsumerWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
+          height: MediaQuery.textScalerOf(context).scale(64).clamp(64.0, 78.0),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -60,17 +55,12 @@ class HomeCustomerBottomNavBar extends ConsumerWidget {
               ),
               _buildNavItem(
                 index: 2,
-                icon: Icons.explore_rounded,
-                label: 'Khám phá',
-              ),
-              _buildNavItem(
-                index: 3,
                 icon: Icons.chat_bubble_rounded,
                 label: 'Tin nhắn',
                 badgeCount: unreadMessagesCount,
               ),
               _buildNavItem(
-                index: 4,
+                index: 3,
                 icon: Icons.person_rounded,
                 label: 'Tài khoản',
               ),
@@ -78,9 +68,7 @@ class HomeCustomerBottomNavBar extends ConsumerWidget {
           ),
         ),
       ),
-    ),
-  ),
-);
+    );
   }
 
   Widget _buildNavItem({
@@ -99,6 +87,7 @@ class HomeCustomerBottomNavBar extends ConsumerWidget {
           splashColor: AppColors.primary.withValues(alpha: 0.1),
           highlightColor: Colors.transparent,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               AnimatedContainer(

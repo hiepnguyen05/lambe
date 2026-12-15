@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
+import 'package:mobile/features/provider/location/di/provider_location_providers.dart';
+import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import 'app_mode.dart';
@@ -68,5 +70,15 @@ class AppModeController {
       throw StateError('Phiên đăng nhập đã thay đổi.');
     }
     _ref.invalidate(appModeProvider(user.id));
+
+    // Khi chuyển sang chế độ Khách hàng, dừng ngay GPS nền, heartbeat & polling của Đối tác.
+    if (mode == AppMode.customer) {
+      if (_ref.exists(providerLocationCoordinatorProvider)) {
+        await _ref.read(providerLocationCoordinatorProvider).stopAll();
+      }
+      if (_ref.exists(providerIncomingOrdersProvider)) {
+        _ref.read(providerIncomingOrdersProvider.notifier).stopPolling();
+      }
+    }
   }
 }

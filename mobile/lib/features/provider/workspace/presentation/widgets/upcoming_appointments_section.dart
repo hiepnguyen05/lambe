@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/order_countdown.dart';
+import 'package:mobile/core/utils/phone_launcher.dart';
+import 'package:mobile/core/widgets/common/order_countdown.dart';
 
 import 'package:mobile/core/utils/address_utils.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
@@ -12,6 +10,7 @@ import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dar
 
 import '../../domain/entities/provider_dashboard_entity.dart';
 import '../../application/provider_upcoming_appointments_provider.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class UpcomingAppointmentsSection extends ConsumerWidget {
   const UpcomingAppointmentsSection({super.key});
@@ -140,7 +139,7 @@ class AppointmentCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final timeFormat = DateFormat('HH:mm');
+    final timeFormat = AppDateFormats.hm;
     final formattedTime = timeFormat.format(appointment.scheduledTime);
     final isToday = DateUtils.isSameDay(
       appointment.scheduledTime,
@@ -148,13 +147,13 @@ class AppointmentCard extends ConsumerWidget {
     );
     final timeDisplay = isToday
         ? '$formattedTime hôm nay'
-        : '$formattedTime · ${DateFormat('dd/MM/yyyy').format(appointment.scheduledTime)}';
+        : '$formattedTime · ${AppDateFormats.dmy.format(appointment.scheduledTime)}';
 
     final formattedPrice = CurrencyUtils.formatVnd(appointment.price);
     final distance = appointment.travelDistanceKm;
     final distanceDisplay = distance == null
         ? 'Chưa có quãng đường'
-        : 'Di chuyển ${NumberFormat('0.#', 'vi').format(distance)} km';
+        : 'Di chuyển ${AppDateFormats.decimalShortVi.format(distance)} km';
     final normalizedAddress = AddressUtils.deduplicate(appointment.address);
     final locationDisplay = normalizedAddress.isNotEmpty
         ? normalizedAddress
@@ -372,32 +371,12 @@ class AppointmentCard extends ConsumerWidget {
                               appointment.contactPhone?.trim().isNotEmpty !=
                                   true
                               ? null
-                              : () async {
-                                  try {
-                                    final opened = await launchUrl(
-                                      Uri(
-                                        scheme: 'tel',
-                                        path: appointment.contactPhone!.trim(),
-                                      ),
-                                      mode: LaunchMode.externalApplication,
-                                    );
-                                    if (!opened && context.mounted) {
-                                      await AppDialog.info(
-                                        context,
-                                        message:
-                                            'Không mở được ứng dụng gọi điện. Số liên hệ: ${appointment.contactPhone}',
-                                      );
-                                    }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      await AppDialog.info(
-                                        context,
-                                        message:
-                                            'Không mở được ứng dụng gọi điện. Số liên hệ: ${appointment.contactPhone}',
-                                      );
-                                    }
-                                  }
-                                },
+                              : () => PhoneLauncher.call(
+                                  context,
+                                  appointment.contactPhone!,
+                                  failureMessage:
+                                      'Không mở được ứng dụng gọi điện. Số liên hệ: ${appointment.contactPhone}',
+                                ),
                         ),
                         const SizedBox(height: 8),
                         _CompactActionButton(

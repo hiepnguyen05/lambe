@@ -4,6 +4,7 @@ import 'package:mobile/features/shared/order_safety/domain/order_safety.dart';
 
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,9 +13,8 @@ import 'package:mobile/core/network/dio_client.dart';
 import '../application/provider_dashboard_notifier.dart';
 import '../application/provider_earnings_summary.dart';
 import '../application/provider_incoming_orders_notifier.dart';
-import '../data/datasources/provider_dashboard_remote_datasource.dart';
 import '../data/datasources/provider_orders_remote_datasource.dart';
-import '../data/repositories/provider_dashboard_repository_impl.dart';
+import '../data/repositories/dio_provider_dashboard_repository.dart';
 import '../domain/entities/incoming_order_entity.dart';
 import '../domain/entities/provider_dashboard_entity.dart';
 import '../domain/repositories/provider_dashboard_repository.dart';
@@ -25,17 +25,9 @@ import '../data/datasources/provider_vouchers_remote_datasource.dart';
 
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
-final providerDashboardRemoteDataSourceProvider =
-    Provider<ProviderDashboardRemoteDataSource>((ref) {
-      return DioProviderDashboardRemoteDataSource(ref.watch(dioProvider));
-    });
-
-final providerDashboardRepositoryProvider =
-    Provider<ProviderDashboardRepository>((ref) {
-      return ProviderDashboardRepositoryImpl(
-        ref.watch(providerDashboardRemoteDataSourceProvider),
-      );
-    });
+final providerDashboardRepositoryProvider = Provider<ProviderDashboardRepository>(
+  (ref) => DioProviderDashboardRepository(ref.watch(dioProvider)),
+);
 
 final providerDashboardProvider =
     AsyncNotifierProvider<ProviderDashboardNotifier, ProviderDashboardEntity>(
@@ -60,11 +52,17 @@ final providerOrdersListProvider =
       ref.onCancel(() {
         eviction = Timer(const Duration(seconds: 30), cache.close);
       });
+      final cancelToken = CancelToken();
       ref.onResume(() => eviction?.cancel());
-      ref.onDispose(() => eviction?.cancel());
-      return ref
-          .watch(providerOrdersRemoteDataSourceProvider)
-          .getAllProviderOrders();
+      ref.onDispose(() {
+        eviction?.cancel();
+        cancelToken.cancel();
+      });
+      final ds = ref.watch(providerOrdersRemoteDataSourceProvider);
+      if (ds is DioProviderOrdersRemoteDataSource) {
+        return ds.getAllProviderOrders(cancelToken: cancelToken);
+      }
+      return ds.getAllProviderOrders();
     });
 
 final providerCompletedOrdersProvider =
@@ -78,11 +76,20 @@ final providerCompletedOrdersProvider =
       ref.onCancel(() {
         eviction = Timer(const Duration(seconds: 30), cache.close);
       });
+      final cancelToken = CancelToken();
       ref.onResume(() => eviction?.cancel());
-      ref.onDispose(() => eviction?.cancel());
-      return ref
-          .watch(providerOrdersRemoteDataSourceProvider)
-          .getAllProviderOrders(status: 'COMPLETED');
+      ref.onDispose(() {
+        eviction?.cancel();
+        cancelToken.cancel();
+      });
+      final ds = ref.watch(providerOrdersRemoteDataSourceProvider);
+      if (ds is DioProviderOrdersRemoteDataSource) {
+        return ds.getAllProviderOrders(
+          status: 'COMPLETED',
+          cancelToken: cancelToken,
+        );
+      }
+      return ds.getAllProviderOrders(status: 'COMPLETED');
     });
 
 final providerEarningsProvider = Provider.autoDispose
@@ -102,6 +109,7 @@ final providerIncomingOrdersProvider =
       IncomingOrderEntity?
     >((ref) {
       final ds = ref.watch(providerOrdersRemoteDataSourceProvider);
+      ref.watch(authNotifierProvider.select((auth) => auth.valueOrNull?.id));
       return ProviderIncomingOrdersNotifier(ds, ref);
     });
 

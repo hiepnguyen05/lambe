@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 
 import '../../di/onboarding_providers.dart';
 import './onboarding_page_wrapper.dart';

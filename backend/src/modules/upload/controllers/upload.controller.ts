@@ -61,7 +61,7 @@ export class UploadController {
         file: {
           type: 'string',
           format: 'binary',
-          description: 'JPEG, PNG, WEBP, or GIF; maximum 5 MB',
+          description: 'JPEG, PNG, WEBP, GIF, or SVG; maximum 5 MB',
         },
       },
     },
@@ -77,7 +77,7 @@ export class UploadController {
   @ApiValidationError()
   @ApiRateLimitError()
   uploadImage(
-    @UploadedFile(createImageUploadPipe())
+    @UploadedFile(createImageUploadPipe({ allowSvg: true }))
     file: Express.Multer.File,
     @Query() query: UploadImageQueryDto,
     @CurrentInternalAccount() account: AuthenticatedInternalAccount,

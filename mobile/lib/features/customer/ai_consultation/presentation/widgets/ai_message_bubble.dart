@@ -5,7 +5,6 @@ import 'package:mobile/core/theme/app_colors.dart';
 
 import '../../domain/entities/ai_consultation_entities.dart';
 import 'ai_provider_suggestions.dart';
-import 'ai_post_suggestions.dart';
 import 'ai_service_suggestions.dart';
 
 class AiMessageBubble extends StatelessWidget {
@@ -15,7 +14,6 @@ class AiMessageBubble extends StatelessWidget {
   final VoidCallback onLocationRequested;
   final VoidCallback onExploreServices;
   final ValueChanged<AiSuggestedServiceEntity> onServiceSelected;
-  final ValueChanged<AiSuggestedPostEntity> onPostSelected;
   final VoidCallback onBookingTimeRequested;
   final VoidCallback onSavedAddressRequested;
   final VoidCallback onFindProviders;
@@ -29,7 +27,6 @@ class AiMessageBubble extends StatelessWidget {
     required this.onLocationRequested,
     required this.onExploreServices,
     required this.onServiceSelected,
-    required this.onPostSelected,
     required this.onBookingTimeRequested,
     required this.onSavedAddressRequested,
     required this.onFindProviders,
@@ -40,33 +37,43 @@ class AiMessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = message.isUser;
     final result = message.result;
-    return AbsorbPointer(
-      absorbing: message.isRefreshingRecommendations,
-      child: Align(
-        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * (isUser ? 0.78 : 0.88),
-          ),
-          margin: EdgeInsets.fromLTRB(isUser ? 58 : 16, 5, isUser ? 16 : 42, 5),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
+    final maxBubbleWidth =
+        MediaQuery.sizeOf(context).width * (isUser ? 0.78 : 0.82);
+
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: isUser
+            ? const LinearGradient(
+                colors: [AppColors.primary, AppColors.primaryContainer],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: isUser ? null : AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(18),
+          topRight: const Radius.circular(18),
+          bottomLeft: Radius.circular(isUser ? 18 : 6),
+          bottomRight: Radius.circular(isUser ? 6 : 18),
+        ),
+        border: isUser
+            ? null
+            : Border.all(
+                color: AppColors.outlineVariant.withValues(alpha: 0.28),
+              ),
+        boxShadow: [
+          BoxShadow(
             color: isUser
-                ? AppColors.primary
-                : AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(17),
-              topRight: const Radius.circular(17),
-              bottomLeft: Radius.circular(isUser ? 17 : 5),
-              bottomRight: Radius.circular(isUser ? 5 : 17),
-            ),
-            border: isUser
-                ? null
-                : Border.all(
-                    color: AppColors.outlineVariant.withValues(alpha: 0.5),
-                  ),
+                ? AppColors.primary.withValues(alpha: 0.14)
+                : Colors.black.withValues(alpha: 0.03),
+            blurRadius: isUser ? 10 : 8,
+            offset: const Offset(0, 2),
           ),
-          child: Column(
+        ],
+      ),
+      child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -244,13 +251,6 @@ class AiMessageBubble extends StatelessWidget {
                 ),
                 AbsorbPointer(
                   absorbing: message.recommendationsRefreshFailed,
-                  child: AiPostSuggestions(
-                    posts: result.suggestedPosts,
-                    onPostSelected: onPostSelected,
-                  ),
-                ),
-                AbsorbPointer(
-                  absorbing: message.recommendationsRefreshFailed,
                   child: AiProviderSuggestions(
                     providers: result.suggestedProviders,
                     onProviderSelected: onProviderSelected,
@@ -263,6 +263,10 @@ class AiMessageBubble extends StatelessWidget {
                         ? null
                         : onLocationRequested,
                     style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryFixed.withValues(
+                        alpha: 0.35,
+                      ),
+                      foregroundColor: AppColors.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -290,6 +294,10 @@ class AiMessageBubble extends StatelessWidget {
                         ? null
                         : onBookingTimeRequested,
                     style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryFixed.withValues(
+                        alpha: 0.35,
+                      ),
+                      foregroundColor: AppColors.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -306,12 +314,10 @@ class AiMessageBubble extends StatelessWidget {
                       vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.secondaryContainer.withValues(
-                        alpha: 0.35,
-                      ),
+                      color: const Color(0xFFEBF5F4),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.15),
+                        color: AppColors.primary.withValues(alpha: 0.16),
                       ),
                     ),
                     child: Row(
@@ -355,6 +361,10 @@ class AiMessageBubble extends StatelessWidget {
                         ? null
                         : onFindProviders,
                     style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryFixed.withValues(
+                        alpha: 0.35,
+                      ),
+                      foregroundColor: AppColors.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -436,12 +446,14 @@ class AiMessageBubble extends StatelessWidget {
                           color: AppColors.outline,
                         ),
                         SizedBox(width: 5),
-                        Text(
-                          'Phản hồi dự phòng · Bạn có thể thử hỏi lại chi tiết hơn.',
-                          style: TextStyle(
-                            color: AppColors.outline,
-                            fontSize: 10.5,
-                            fontStyle: FontStyle.italic,
+                        Flexible(
+                          child: Text(
+                            'Phản hồi dự phòng · Bạn có thể thử hỏi lại chi tiết hơn.',
+                            style: TextStyle(
+                              color: AppColors.outline,
+                              fontSize: 10.5,
+                              fontStyle: FontStyle.italic,
+                            ),
                           ),
                         ),
                       ],
@@ -451,14 +463,47 @@ class AiMessageBubble extends StatelessWidget {
               ],
             ],
           ),
-        ),
+        );
+
+    return AbsorbPointer(
+      absorbing: message.isRefreshingRecommendations,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(isUser ? 56 : 16, 5, isUser ? 16 : 24, 5),
+        child: isUser
+            ? Align(alignment: Alignment.centerRight, child: bubble)
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFEBF5F4),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 15,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(child: bubble),
+                ],
+              ),
       ),
     );
   }
 
   Future<void> _openCitation(String value) async {
-    final uri = Uri.tryParse(value);
-    if (uri != null) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
   }

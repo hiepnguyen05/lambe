@@ -7,6 +7,7 @@ mixin RouteVisibility<T extends StatefulWidget>
   PageRoute<dynamic>? _observedRoute;
   bool _appActive = true;
   bool _routeActive = true;
+  bool _tickerEnabled = true;
   bool? _lastVisible;
 
   void onVisibilityChanged(bool visible);
@@ -20,11 +21,17 @@ mixin RouteVisibility<T extends StatefulWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final tickerChanged = _tickerEnabled != enabled;
+    _tickerEnabled = enabled;
     final route = ModalRoute.of(context);
     if (route is PageRoute<dynamic> && route != _observedRoute) {
       appRouteObserver.unsubscribe(this);
       _observedRoute = route;
       appRouteObserver.subscribe(this, route);
+    }
+    if (tickerChanged) {
+      _notifyVisibility();
     }
   }
 
@@ -56,7 +63,7 @@ mixin RouteVisibility<T extends StatefulWidget>
   }
 
   void _notifyVisibility() {
-    final visible = _appActive && _routeActive;
+    final visible = _appActive && _routeActive && _tickerEnabled;
     if (_lastVisible == visible) return;
     _lastVisible = visible;
     onVisibilityChanged(visible);

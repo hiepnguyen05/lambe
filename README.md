@@ -58,7 +58,7 @@ Lambe/
 ### 1. Yêu cầu hệ thống (Prerequisites)
 - Docker Desktop cho backend/PostgreSQL/Redis; image backend hiện dùng Node.js 22.
 - Node/npm cho công cụ phát triển web/backend; Flutter SDK cho mobile.
-- PostgreSQL dùng Neon; Docker chỉ chạy backend, Redis và các dịch vụ phụ trợ. Backend dùng cổng 5000.
+- PostgreSQL và Redis chạy trong Docker local với volumes bền vững. Backend dùng cổng 5000; xem hướng dẫn chuyển dữ liệu Neon trong `backend/README.md`.
 
 ---
 
@@ -74,8 +74,10 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 *Chỉnh sửa file `.env` trong thư mục `backend` với thông tin kết nối Database và Secret Keys.*
 
 ```powershell
-# Sau khi cấu hình biến môi trường/credential theo backend/README.md:
-docker compose up -d --build
+# Nếu đang dùng Neon và muốn giữ dữ liệu, chạy script chuyển trước:
+.\move-neon-to-local.ps1
+# Với cài đặt mới và database trống, cấu hình .env rồi chạy:
+# docker compose up -d --build
 ```
 > API Server sẽ chạy tại: `http://localhost:5000/api`
 
@@ -113,25 +115,28 @@ npm run dev
 
 - [Phân tích nghiệp vụ](tailieunghiepvu.md)
 - [Luồng màn hình và API cho mobile/frontend](tailieuUI.md)
-- [Booking API](backend/docs/booking-api.md)
-- [Order Safety/SOS API](backend/docs/order-safety-api.md)
-- [Operations API](backend/docs/operations-api.md)
-- [Chat khách–thợ REST/SSE, ảnh và retry](backend/docs/customer-provider-chat-design.md)
-- [Chatbot AI và kiểm tra lại gợi ý](backend/docs/ai-consultation-api.md)
-- [Kiểm thử, vận hành và giới hạn chat/AI](backend/docs/chat-ai-verification.md)
-- [API giám sát dành cho Admin — contract dữ liệu đầy đủ](backend/docs/observability-api.md)
-- [Runbook cấu hình, sự cố, kiểm thử và rollback P6](backend/docs/quality-operations-runbook.md)
-- [Nghiệm thu P6, hiệu năng và giới hạn](backend/docs/quality-verification-2026-10-30.md)
-- [Dependency runtime đã đối chiếu](backend/docs/quality-runtime-dependencies-2026-10-31.md)
-- [So sánh hợp đồng OpenAPI](backend/docs/quality-openapi-compatibility.md)
+- [Booking API](backend/docs/api/booking-api.md)
+- [Order Safety/SOS API](backend/docs/api/order-safety-api.md)
+- [Operations API](backend/docs/api/operations-api.md)
+- [Chat khách–thợ REST/SSE, ảnh và retry](backend/docs/api/customer-provider-chat-design.md)
+- [Chatbot AI và kiểm tra lại gợi ý](backend/docs/api/ai-consultation-api.md)
+- [Kiểm thử, vận hành và giới hạn chat/AI](backend/docs/quality/chat-ai-verification.md)
+- [API giám sát dành cho Admin — contract dữ liệu đầy đủ](backend/docs/api/observability-api.md)
+- [Runbook cấu hình, sự cố, kiểm thử và rollback P6](backend/docs/quality/quality-operations-runbook.md)
+- [Nghiệm thu P6, hiệu năng và giới hạn](backend/docs/quality/quality-verification-2026-10-30.md)
+- [Dependency runtime đã đối chiếu](backend/docs/quality/quality-runtime-dependencies-2026-10-31.md)
+- [So sánh hợp đồng OpenAPI](backend/docs/quality/quality-openapi-compatibility.md)
 - [Kế hoạch và tiến độ](tasks/ke-hoach-cai-tien-he-thong.md)
 - Swagger khi backend development đang chạy: `http://localhost:5000/docs`
 
 Mốc chat/AI 30/10/2026: retry ảnh/thẻ dịch vụ, kiểm tra lại card/giá và refresh
 lịch sử đã triển khai; 774 unit backend, 93 integration/E2E liên quan và
 215 test Flutter đạt. Đây là mốc kiểm chứng, không thay nghiệm thu thiết bị
-thật/chất lượng AI. Phần đối tác tổ chức tạm ngưng phát triển thêm;
-MoMo/SePay giữ sandbox, rút tiền nằm ngoài phạm vi hiện tại.
+thật/chất lượng AI.
+
+Lambe chỉ tiếp nhận và phục vụ đơn mới cho đối tác cá nhân. Đơn dịch vụ thanh
+toán tiền mặt. SePay là kênh nạp ví khi được bật trên backend. Giao dịch MoMo
+và dữ liệu tổ chức cũ vẫn có thể tra cứu theo quyền.
 
 Mốc P6 **31/10/2026** bổ sung sau mốc chat/AI ở trên: **313 HTTP API / 101
 schema**, Admin-only observability, khôi phục Redis/realtime, health và log

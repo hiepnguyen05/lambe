@@ -90,14 +90,6 @@ export class InlineOrderAddressDto {
 }
 
 export class OrderQuoteDto {
-  @ApiPropertyOptional({
-    format: 'uuid',
-    description:
-      'Nhân viên đã chọn; bắt buộc với tổ chức, không gửi cho đối tác cá nhân.',
-  })
-  @IsUUID('4')
-  @IsOptional()
-  memberId?: string;
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4')
   providerServiceId: string;
@@ -321,6 +313,18 @@ export class OrderQueryDto {
   @Max(50)
   @IsOptional()
   limit?: number;
+}
+
+export class IncomingOrdersQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  orderId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID('4')
+  cursor?: string;
 }
 
 export class OrderParamDto {

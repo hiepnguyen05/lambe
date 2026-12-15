@@ -1,4 +1,4 @@
-import type { AdminCustomer } from '../../../hooks/useCustomers';
+import type { AdminCustomer } from '../../../hooks/operations/useCustomers';
 import { Eye, Lock, Unlock } from 'lucide-react';
 import { useDialog } from '../../../../../components/ui/dialog-context';
 

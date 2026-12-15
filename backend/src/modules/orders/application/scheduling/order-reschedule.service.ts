@@ -17,9 +17,7 @@ import type {
 } from '../../dto/order.dto';
 import { OrderNotificationRelayService } from '../notifications/order-notification-relay.service';
 import { BookingCalendarService } from './booking-calendar.service';
-import { MemberServingService } from '../../../provider-members/application/booking/member-serving.service';
 import {
-  assertAssignedMemberActive,
   orderServingUserId,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
@@ -30,7 +28,6 @@ export class OrderRescheduleService {
     private readonly prisma: PrismaService,
     private readonly calendar: BookingCalendarService,
     private readonly audit: AuditService,
-    private readonly members: MemberServingService,
     @Optional()
     private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
@@ -53,13 +50,12 @@ export class OrderRescheduleService {
               ? servingOrderWhere(userId)
               : { customerId: userId }),
           },
-          select: { providerId: true, assignedMemberId: true },
+          select: { providerId: true },
         });
         if (!owner) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
         await this.calendar.lockProvider(
           tx,
-          owner.providerId,
-          owner.assignedMemberId,
+          owner.providerId
         );
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
@@ -72,7 +68,6 @@ export class OrderRescheduleService {
         });
         now = new Date();
         resolveOrderTime('SCHEDULED', dto.scheduledAt, now);
-        if (asProvider) await assertAssignedMemberActive(tx, order, userId);
         if (order.status !== 'ACCEPTED' || order.bookingType !== 'SCHEDULED')
           throw new ConflictException(
             'Chỉ đổi lịch đơn đặt trước đã được thợ nhận và chưa khởi hành.',
@@ -156,13 +151,12 @@ export class OrderRescheduleService {
               ? { customerId: userId }
               : servingOrderWhere(userId)),
           },
-          select: { providerId: true, assignedMemberId: true },
+          select: { providerId: true },
         });
         if (!owner) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
         await this.calendar.lockProvider(
           tx,
-          owner.providerId,
-          owner.assignedMemberId,
+          owner.providerId
         );
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
@@ -174,7 +168,6 @@ export class OrderRescheduleService {
           },
         });
         now = new Date();
-        if (!asCustomer) await assertAssignedMemberActive(tx, order, userId);
         if (order.status !== 'ACCEPTED' || order.bookingType !== 'SCHEDULED')
           throw new ConflictException(
             'Không thể đổi lịch sau khi đơn đã khởi hành.',
@@ -300,7 +293,7 @@ export class OrderRescheduleService {
       const orders = await tx.$queryRaw<
         Array<{ id: string; customerId: string; servingUserId: string }>
       >(Prisma.sql`
-        SELECT o."id", o."customerId", COALESCE(o."assignedMemberUserId", p."userId") AS "servingUserId"
+        SELECT o."id", o."customerId", p."userId" AS "servingUserId"
         FROM "service_orders" o JOIN "provider_profiles" p ON p."id" = o."providerId"
         WHERE EXISTS (SELECT 1 FROM "order_reschedule_requests" r
           WHERE r."orderId" = o."id" AND r."status" = 'PENDING'
@@ -359,7 +352,6 @@ export class OrderRescheduleService {
       id: string;
       providerId: string;
       providerServiceId: string;
-      assignedMemberId?: string | null;
       durationMinutes: number;
       addressLatitude: number;
       addressLongitude: number;
@@ -375,17 +367,6 @@ export class OrderRescheduleService {
     endAt: Date,
     now: Date,
   ) {
-    const member = order.assignedMemberId
-      ? await this.members.get(
-          order.assignedMemberId,
-          order.providerServiceId,
-          startAt,
-          new Date(endAt.getTime() + DAY),
-          tx,
-          endAt,
-        )
-      : null;
-    const key = order.assignedMemberId ?? order.providerId;
     const blocks =
       (
         await this.calendar.read(
@@ -395,15 +376,8 @@ export class OrderRescheduleService {
           now,
           tx,
           order.id,
-          order.assignedMemberId
-            ? new Map([[order.assignedMemberId, order.providerId]])
-            : undefined,
         )
-      ).get(key) ?? [];
-    if (member)
-      blocks.push(
-        ...member.timeOffs.map((t) => ({ startAt: t.startAt, endAt: t.endAt })),
-      );
+      ).get(order.providerId) ?? [];
     const assessment = assessSlot({
       startAt,
       durationMinutes: order.durationMinutes,
@@ -411,7 +385,7 @@ export class OrderRescheduleService {
         latitude: order.addressLatitude,
         longitude: order.addressLongitude,
       },
-      hours: member?.hours ?? order.provider.workingHours,
+      hours: order.provider.workingHours,
       blocks,
     });
     if (!assessment.available)

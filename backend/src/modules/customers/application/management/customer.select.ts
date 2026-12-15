@@ -101,7 +101,6 @@ export const customerProviderApplicationSelect = {
   providerType: true,
   status: true,
   legalFullName: true,
-  organizationName: true,
   revisionNumber: true,
   submittedAt: true,
   reviewedAt: true,

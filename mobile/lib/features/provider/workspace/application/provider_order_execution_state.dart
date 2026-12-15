@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../domain/entities/provider_order_entity.dart';
+
 class ProviderOrderExecutionState extends Equatable {
   final Map<String, dynamic>? order;
   final bool isLoading;
@@ -20,6 +22,9 @@ class ProviderOrderExecutionState extends Equatable {
   });
 
   String? get status => order?['status']?.toString();
+
+  ProviderOrderEntity? get orderEntity =>
+      order == null ? null : ProviderOrderEntity.fromJson(order!);
 
   bool get isTerminal {
     final s = status;

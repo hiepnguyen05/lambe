@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,20 +48,15 @@ class HomeHeaderAppBar extends ConsumerWidget {
       surfaceTintColor: Colors.transparent,
       titleSpacing: 16,
       toolbarHeight: 64,
-      flexibleSpace: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.surface.withValues(alpha: 0.85),
-              border: Border(
-                bottom: BorderSide(
-                  color: AppColors.surfaceContainerHighest.withValues(
-                    alpha: 0.35,
-                  ),
-                  width: 1,
-                ),
+      flexibleSpace: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface.withValues(alpha: 0.97),
+          border: Border(
+            bottom: BorderSide(
+              color: AppColors.surfaceContainerHighest.withValues(
+                alpha: 0.35,
               ),
+              width: 1,
             ),
           ),
         ),

@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -401,9 +400,6 @@ class _AllServiceReviewsSheetState
         _nextCursor = page.nextCursor;
         _initializedFromApi = true;
       });
-    } on DioException {
-      if (!mounted) return;
-      setState(() => _error = 'Chưa tải được toàn bộ đánh giá.');
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -489,13 +485,19 @@ class _AllServiceReviewsSheetState
           const Divider(height: 1),
           if (_loading && !_initializedFromApi) const LinearProgressIndicator(),
           Expanded(
-            child: ListView(
+            child: ListView.builder(
               controller: scrollController,
               padding: const EdgeInsets.all(16),
-              children: [
-                ..._reviews.map((r) => _ServiceReviewCard(review: r)),
-                if (_error != null)
-                  Padding(
+              itemCount:
+                  _reviews.length +
+                  (_error != null ? 1 : 0) +
+                  (_nextCursor != null ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index < _reviews.length) {
+                  return _ServiceReviewCard(review: _reviews[index]);
+                }
+                if (_error != null && index == _reviews.length) {
+                  return Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Column(
                       children: [
@@ -514,18 +516,16 @@ class _AllServiceReviewsSheetState
                         ),
                       ],
                     ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: OutlinedButton(
+                    onPressed: _loading ? null : _loadMore,
+                    child: Text(_loading ? 'Đang tải...' : 'Tải thêm đánh giá'),
                   ),
-                if (_nextCursor != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: OutlinedButton(
-                      onPressed: _loading ? null : _loadMore,
-                      child: Text(
-                        _loading ? 'Đang tải...' : 'Tải thêm đánh giá',
-                      ),
-                    ),
-                  ),
-              ],
+                );
+              },
             ),
           ),
         ],

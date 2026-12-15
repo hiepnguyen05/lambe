@@ -7,7 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:mobile/core/utils/address_utils.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../../domain/entities/address_entity.dart';

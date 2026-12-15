@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 class GuidedTourStep {
   final String title, message;
@@ -25,7 +26,30 @@ class GuidedTourOverlay extends StatefulWidget {
   State<GuidedTourOverlay> createState() => _GuidedTourOverlayState();
 }
 
-class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
+class _GuidedTourOverlayState extends State<GuidedTourOverlay>
+    with WidgetsBindingObserver {
+  static final Set<_GuidedTourOverlayState> _activeOverlays = {};
+  static bool _frameHookRegistered = false;
+
+  static bool _postFrameCheckQueued = false;
+
+  static void _ensureFrameHook() {
+    if (_frameHookRegistered) return;
+    _frameHookRegistered = true;
+    SchedulerBinding.instance.addPersistentFrameCallback((_) {
+      if (_activeOverlays.isEmpty || _postFrameCheckQueued) return;
+      _postFrameCheckQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _postFrameCheckQueued = false;
+        for (final overlay in List<_GuidedTourOverlayState>.of(_activeOverlays)) {
+          if (overlay.mounted && !overlay._moving) {
+            overlay._updateBounds();
+          }
+        }
+      });
+    });
+  }
+
   final _surfaceKey = GlobalKey();
   late int _index;
   Rect? _bounds;
@@ -33,12 +57,27 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
   @override
   void initState() {
     super.initState();
+    _ensureFrameHook();
+    _activeOverlays.add(this);
+    WidgetsBinding.instance.addObserver(this);
     _index = widget.initialStep.clamp(0, widget.steps.length - 1);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
-    WidgetsBinding.instance.addPostFrameCallback(_trackTarget);
   }
 
-  void _trackTarget(Duration _) {
+  @override
+  void dispose() {
+    _activeOverlays.remove(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback(_updateBounds);
+  }
+
+  void _updateBounds([Duration? _]) {
     if (!mounted) return;
     final surface = _surfaceKey.currentContext?.findRenderObject();
     final target = _moving
@@ -53,8 +92,6 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
       if (!local.isEmpty) bounds = local;
     }
     if (_bounds != bounds) setState(() => _bounds = bounds);
-    // Follow scrolling and layout changes without requesting continuous frames.
-    WidgetsBinding.instance.addPostFrameCallback(_trackTarget);
   }
 
   Future<void> _reveal() async {
@@ -63,6 +100,7 @@ class _GuidedTourOverlayState extends State<GuidedTourOverlay> {
     await widget.revealTarget(widget.steps[_index].target);
     if (!mounted) return;
     setState(() => _moving = false);
+    WidgetsBinding.instance.addPostFrameCallback(_updateBounds);
   }
 
   void _advance(int index) {

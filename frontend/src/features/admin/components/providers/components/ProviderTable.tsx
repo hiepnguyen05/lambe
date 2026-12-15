@@ -9,7 +9,7 @@ import {
   UnlockKeyhole,
   UserRound,
 } from 'lucide-react';
-import type { AdminProvider } from '../../../hooks/useAdminProviders';
+import type { AdminProvider } from '../../../hooks/providers/useAdminProviders';
 import { ProviderStatusBadge } from './ProviderStatusBadge';
 
 interface ProviderTableProps {

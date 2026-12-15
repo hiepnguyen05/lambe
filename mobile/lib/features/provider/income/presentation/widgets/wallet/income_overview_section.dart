@@ -138,7 +138,7 @@ class IncomeOverviewSection extends StatelessWidget {
                             )
                           else ...[
                             Text(
-                              '${_formatCurrency(netIncome)} đ',
+                              '${CurrencyUtils.vndDecimal.format(netIncome.round())} đ',
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: colorScheme.onSurface,
@@ -148,7 +148,7 @@ class IncomeOverviewSection extends StatelessWidget {
                             ),
                             if (platformSubsidy > 0)
                               Text(
-                                'Đã gồm +${_formatCurrency(platformSubsidy)} đ trợ giá sàn',
+                                'Đã gồm +${CurrencyUtils.vndDecimal.format(platformSubsidy.round())} đ trợ giá sàn',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: colorScheme.primary,
                                   fontSize: 11,
@@ -188,7 +188,7 @@ class IncomeOverviewSection extends StatelessWidget {
             Expanded(
               child: _buildSubStatCard(
                 title: 'Khách trả trực tiếp',
-                amount: '${_formatCurrency(grossIncome)} đ',
+                amount: '${CurrencyUtils.vndDecimal.format(grossIncome.round())} đ',
                 icon: Icons.price_check,
                 iconColor: colorScheme.onSurfaceVariant,
                 amountColor: colorScheme.onSurface,
@@ -200,7 +200,7 @@ class IncomeOverviewSection extends StatelessWidget {
             Expanded(
               child: _buildSubStatCard(
                 title: 'Hoa hồng trừ ví',
-                amount: '- ${_formatCurrency(commissionDeducted)} đ',
+                amount: '- ${CurrencyUtils.vndDecimal.format(commissionDeducted.round())} đ',
                 icon: Icons.trending_down,
                 iconColor: colorScheme.secondary,
                 amountColor: colorScheme.secondary,
@@ -316,6 +316,4 @@ class IncomeOverviewSection extends StatelessWidget {
     );
   }
 
-  String _formatCurrency(double amount) =>
-      CurrencyUtils.vndDecimal.format(amount.round());
 }

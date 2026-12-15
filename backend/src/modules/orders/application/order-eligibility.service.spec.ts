@@ -46,7 +46,6 @@ describe('booking eligibility', () => {
               key === 'provider.minReceivingBalanceAmount' ? 50_000 : fallback,
             ),
         } as never,
-        {} as never,
       ),
       provider,
       prisma,

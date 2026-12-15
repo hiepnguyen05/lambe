@@ -4,6 +4,8 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import { RegisterPushDeviceDto } from '../dto/register-push-device.dto';
 
+const MAX_ACTIVE_DEVICES_PER_USER = 10;
+
 @Injectable()
 export class PushDevicesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,7 +31,7 @@ export class PushDevicesService {
               },
               data: { revokedAt: now },
             });
-            return tx.userPushDevice.upsert({
+            const upserted = await tx.userPushDevice.upsert({
               where: { tokenHash },
               create: {
                 userId,
@@ -59,6 +61,23 @@ export class PushDevicesService {
                 lastSeenAt: true,
               },
             });
+            const excess = await tx.userPushDevice.findMany({
+              where: {
+                userId,
+                revokedAt: null,
+                id: { not: upserted.id },
+              },
+              orderBy: { lastSeenAt: 'desc' },
+              skip: MAX_ACTIVE_DEVICES_PER_USER - 1,
+              select: { id: true },
+            });
+            if (excess.length) {
+              await tx.userPushDevice.updateMany({
+                where: { id: { in: excess.map((item) => item.id) } },
+                data: { revokedAt: now },
+              });
+            }
+            return upserted;
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );

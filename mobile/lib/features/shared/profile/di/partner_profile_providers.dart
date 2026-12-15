@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/network/dio_client.dart';
@@ -27,22 +28,13 @@ final partnerProfileNotifierProvider =
       return PartnerProfileNotifier();
     });
 
-final publicPartnerProfileProvider =
-    FutureProvider.family<PartnerPublicProfileEntity, String>((
-      ref,
-      providerId,
-    ) async {
+final publicPartnerProfileProvider = FutureProvider.autoDispose
+    .family<PartnerPublicProfileEntity, String>((ref, providerId) async {
+      final cancelToken = CancelToken();
+      ref.onDispose(cancelToken.cancel);
       final repository = ref.watch(partnerProfileRepositoryProvider);
+      if (repository is PartnerProfileRepositoryImpl) {
+        return repository.getPublicProfileCancellable(providerId, cancelToken);
+      }
       return repository.getPublicProfile(providerId);
     });
-
-/// Feature flag to toggle organization partner features (Soft-disable mode).
-/// Set to true to re-enable organization workspace, team management, and member dispatching.
-final isOrganizationFeatureEnabledProvider = Provider<bool>((ref) => false);
-
-final isOrganizationProvider = Provider<bool>((ref) {
-  final isOrgEnabled = ref.watch(isOrganizationFeatureEnabledProvider);
-  if (!isOrgEnabled) return false;
-  final profile = ref.watch(partnerProfileNotifierProvider).valueOrNull;
-  return profile?.isOrganization ?? false;
-});

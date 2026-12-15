@@ -22,7 +22,6 @@ import {
   orderPushAudienceSelect,
 } from '../../orders/application/notifications/order-notification-recipient.policy';
 import { canReceiveProviderNotification } from '../../provider-notifications/application/provider-notification-push.policy';
-import { canReadFeedNotice } from '../../social-feed/application/feed-notice-access';
 
 const MAX_ATTEMPTS = 8;
 
@@ -61,6 +60,8 @@ export class PushOutboxService {
         revokedAt: null,
         user: { status: 'ACTIVE' },
       },
+      orderBy: { lastSeenAt: 'desc' },
+      take: 20,
       select: { id: true },
     });
     if (!devices.length) return;
@@ -167,10 +168,7 @@ export class PushOutboxService {
       return 'failed';
     }
     try {
-      if (
-        row.entityType === 'FEED_NOTICE' &&
-        !(await canReadFeedNotice(this.prisma, row.entityId, row.userId))
-      ) {
+      if (row.entityType === 'FEED_NOTICE') {
         await this.prisma.pushOutbox.updateMany({
           where: lease,
           data: { failedAt: new Date(), lockedUntil: null },
@@ -225,17 +223,29 @@ export class PushOutboxService {
       const content = pushContent(row.event);
       const messaging = getMessaging(app);
       try {
-        await messaging.send({
-          token: device.token,
-          notification: content,
-          data: {
-            notificationId: row.sourceId ?? row.id,
-            event: row.event,
-            entityType: row.entityType,
-            entityId: row.entityId,
-            recipientRole: row.recipientRole,
-            deepLink: this.deepLink(row),
-          },
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          messaging.send({
+            token: device.token,
+            notification: content,
+            data: {
+              notificationId: row.sourceId ?? row.id,
+              event: row.event,
+              entityType: row.entityType,
+              entityId: row.entityId,
+              recipientRole: row.recipientRole,
+              deepLink: this.deepLink(row),
+            },
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error('FCM send timeout')),
+              15_000,
+            );
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
         });
         this.metrics?.recordFirebaseResult('ok');
       } catch (error) {
@@ -292,7 +302,6 @@ export class PushOutboxService {
   }
 
   private deepLink(row: PushOutbox): string {
-    if (row.entityType === 'FEED_NOTICE') return '/feed?notices=true';
     if (row.entityType === 'PROVIDER_NOTIFICATION')
       return `/provider/notifications/${row.entityId}`;
     if (row.entityType === 'CHAT')

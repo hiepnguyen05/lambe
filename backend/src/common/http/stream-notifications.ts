@@ -1,4 +1,10 @@
+import { HttpException, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
+
+const MAX_NOTIFICATION_STREAMS_PER_USER = 5;
+const STREAM_LIFETIME_MS = 30_000;
+// shortcut: per-user cap is in-process memory; move activeStreams to Redis INCR/DECR with TTL when horizontally scaling SSE replicas.
+const activeStreams = new Map<string, number>();
 
 // Subscribe first, then replay from PostgreSQL; Redis is only a wakeup signal.
 export async function streamNotifications<T extends { id: string }>(
@@ -6,7 +12,22 @@ export async function streamNotifications<T extends { id: string }>(
   initialAfter: string | undefined,
   read: (after?: string) => Promise<T[]>,
   subscribe: (refresh: () => void) => Promise<() => Promise<void>>,
+  userId?: string,
+  authExpiresAt?: number,
 ): Promise<void> {
+  let trackedUserId: string | undefined;
+  if (userId) {
+    const current = activeStreams.get(userId) ?? 0;
+    if (current >= MAX_NOTIFICATION_STREAMS_PER_USER) {
+      throw new HttpException(
+        'Quá nhiều kết nối thông báo đồng thời.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    activeStreams.set(userId, current + 1);
+    trackedUserId = userId;
+  }
+
   let after = initialAfter,
     refreshing = false,
     pending = false,
@@ -41,7 +62,16 @@ export async function streamNotifications<T extends { id: string }>(
     }
   };
   let unsubscribe: () => Promise<void> = () => Promise.resolve();
+  let subscribed = false;
   let closed = response.destroyed || response.writableEnded;
+  let released = false;
+  const releaseSlot = () => {
+    if (released || !trackedUserId) return;
+    released = true;
+    const next = (activeStreams.get(trackedUserId) ?? 1) - 1;
+    if (next <= 0) activeStreams.delete(trackedUserId);
+    else activeStreams.set(trackedUserId, next);
+  };
   const timers: {
     poll?: ReturnType<typeof setInterval>;
     keepalive?: ReturnType<typeof setInterval>;
@@ -54,6 +84,7 @@ export async function streamNotifications<T extends { id: string }>(
   };
   const cleanup = () => {
     closed = true;
+    releaseSlot();
     clearInterval(timers.poll);
     clearInterval(timers.keepalive);
     clearTimeout(timers.timeout);
@@ -63,10 +94,12 @@ export async function streamNotifications<T extends { id: string }>(
   response.once('close', cleanup);
   try {
     unsubscribe = await subscribe(() => void refresh());
+    subscribed = true;
   } catch {
-    /* PostgreSQL polling remains available. */
+    /* PostgreSQL polling remains available as fallback. */
   }
   if (closed) {
+    releaseSlot();
     await stopSubscription();
     response.off('close', cleanup);
     return;
@@ -75,6 +108,7 @@ export async function streamNotifications<T extends { id: string }>(
   try {
     initial = await read(after);
   } catch (error) {
+    releaseSlot();
     await stopSubscription();
     response.off('close', cleanup);
     throw error;
@@ -88,11 +122,17 @@ export async function streamNotifications<T extends { id: string }>(
   write(initial);
   if (pending || initial.length === 50) void refresh();
   if (closed) return;
-  timers.poll = setInterval(() => void refresh(), 10_000);
+  if (!subscribed) {
+    timers.poll = setInterval(() => void refresh(), 10_000);
+  }
   timers.keepalive = setInterval(() => {
     if (!response.destroyed && !response.writableEnded) {
       response.write(': ping\n\n');
     }
-  }, 25_000);
-  timers.timeout = setTimeout(() => response.end(), 120_000);
+  }, 15_000);
+  const lifetime =
+    authExpiresAt === undefined
+      ? STREAM_LIFETIME_MS
+      : Math.max(0, Math.min(120_000, authExpiresAt - Date.now()));
+  timers.timeout = setTimeout(() => response.end(), lifetime);
 }

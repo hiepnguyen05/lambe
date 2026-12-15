@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../domain/provider_review.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ProviderReviewCard extends StatelessWidget {
   final ProviderReview review;
@@ -20,7 +20,7 @@ class ProviderReviewCard extends StatelessWidget {
               Text('${review.rating}/5'),
             ],
           ),
-          Text(DateFormat('dd/MM/yyyy').format(review.createdAt.toLocal())),
+          Text(AppDateFormats.dmy.format(review.createdAt.toLocal())),
           if (review.assignedMemberName != null)
             Text('Chuyên viên: ${review.assignedMemberName}'),
           if (review.comment?.trim().isNotEmpty == true) ...[

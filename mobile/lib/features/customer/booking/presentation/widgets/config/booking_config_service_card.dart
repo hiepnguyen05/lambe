@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:mobile/features/customer/catalog/domain/entities/service_item_entity.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 
 class BookingConfigServiceCard extends StatelessWidget {
   final ServiceItemEntity service;
@@ -33,10 +33,10 @@ class BookingConfigServiceCard extends StatelessWidget {
             height: 48,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6F5),
+              color: const Color(0xFFF0FDFA),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: const Color(0xFF0F766E).withValues(alpha: 0.15),
+                color: const Color(0xFFCCFBF1),
               ),
             ),
             child: Center(

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/feedback/app_press_scale.dart';
 
 import '../../domain/entities/ai_consultation_entities.dart';
 
@@ -40,42 +41,38 @@ class AiServiceSuggestions extends StatelessWidget {
               .map(
                 (service) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    onTap: () => onServiceSelected(service),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.outlineVariant.withValues(alpha: 0.5),
+                  child: AppPressScale(
+                    child: InkWell(
+                      onTap: () => onServiceSelected(service),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppColors.outlineVariant.withValues(
+                              alpha: 0.28,
+                            ),
+                          ),
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.02),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: AppColors.secondaryContainer.withValues(
-                                alpha: 0.5,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryFixed.withValues(
+                                  alpha: 0.32,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              borderRadius: BorderRadius.circular(10),
+                              child: const Icon(
+                                Icons.spa_outlined,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.spa_outlined,
-                              color: AppColors.primary,
-                              size: 20,
-                            ),
-                          ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
@@ -111,6 +108,7 @@ class AiServiceSuggestions extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ),
                 ),
               ),
           TextButton.icon(
@@ -131,7 +129,7 @@ class AiServiceSuggestions extends StatelessWidget {
   }
 
   String _priceRange(AiSuggestedServiceEntity service) {
-    final formatter = NumberFormat.decimalPattern('vi_VN');
+    final formatter = CurrencyUtils.vndDecimal;
     if (service.minPriceAmount <= 0 && service.maxPriceAmount <= 0) {
       return 'Xem giá từ chuyên viên';
     }

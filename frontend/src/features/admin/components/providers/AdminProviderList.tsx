@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   BadgeCheck,
-  Building2,
   ChevronLeft,
   ChevronRight,
   CirclePause,
@@ -12,12 +11,12 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useDialog } from '../../../../components/ui/dialog-context';
-import { useAdminAuth } from '../../hooks/useAdminAuth';
+import { useAdminAuth } from '../../hooks/auth/useAdminAuth';
 import {
   type AdminProvider,
   type AdminProviderDetail,
   useAdminProviders,
-} from '../../hooks/useAdminProviders';
+} from '../../hooks/providers/useAdminProviders';
 import { ProviderDetailDrawer } from './components/ProviderDetailDrawer';
 import { ProviderTable } from './components/ProviderTable';
 
@@ -351,7 +350,6 @@ export function AdminProviderList() {
       <nav className="flex w-fit max-w-full overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-1" aria-label="Phân loại nhà cung cấp">
         <TypeTab active={providerType === 'ALL'} icon={<UsersRound className="h-4 w-4" />} label="Tất cả" count={summary.total} onClick={() => selectProviderType('ALL')} />
         <TypeTab active={providerType === 'INDIVIDUAL'} icon={<UserRound className="h-4 w-4" />} label="Chuyên viên" count={summary.individuals} onClick={() => selectProviderType('INDIVIDUAL')} />
-        <TypeTab active={providerType === 'ORGANIZATION'} icon={<Building2 className="h-4 w-4" />} label="Đối tác" count={summary.organizations} onClick={() => selectProviderType('ORGANIZATION')} />
       </nav>
 
       <section className="grid divide-y divide-slate-200 border-y border-slate-200 bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   Injectable,
   NotFoundException,
   Optional,
@@ -33,8 +34,6 @@ import { ObservabilityMetrics } from '../../../../infrastructure/observability/o
 interface BookingQuoteToken {
   purpose: 'booking-quote';
   customerId: string;
-  memberId?: string | null;
-  membershipVersion?: number | null;
   requestHash: string;
   providerPriceAmount: number;
   travelDistanceKm: number;
@@ -78,7 +77,7 @@ function quoteRequestHash(dto: OrderQuoteDto): string {
     .update(
       JSON.stringify({
         providerServiceId: dto.providerServiceId,
-        memberId: dto.memberId ?? null,
+        memberId: null,
         customerAddressId: dto.customerAddressId ?? null,
         inlineAddress: dto.inlineAddress
           ? addressHash(dto.inlineAddress)
@@ -108,7 +107,7 @@ export function bookingRequestHash(
     .update(
       JSON.stringify({
         providerServiceId: dto.providerServiceId,
-        memberId: dto.memberId ?? null,
+        memberId: null,
         customerAddressId: dto.customerAddressId ?? null,
         inlineAddress: dto.inlineAddress ?? null,
         contactName: dto.contactName ?? null,
@@ -127,6 +126,8 @@ export function bookingRequestHash(
 
 @Injectable()
 export class OrderBookingService {
+  private readonly logger = new Logger(OrderBookingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly eligibility: OrderEligibilityService,
@@ -177,9 +178,6 @@ export class OrderBookingService {
           {
             purpose: 'booking-quote',
             customerId,
-            memberId: p.memberContext?.member.id ?? null,
-            membershipVersion:
-              p.memberContext?.member.membershipVersion ?? null,
             requestHash: quoteRequestHash(dto),
             providerPriceAmount: p.servicePriceAmount,
             travelDistanceKm,
@@ -205,19 +203,6 @@ export class OrderBookingService {
           displayName: p.providerService.provider.displayName,
         },
         providerServiceId: p.providerService.id,
-        memberId: p.memberContext?.member.id ?? null,
-        member: p.memberContext
-          ? {
-              id: p.memberContext.member.id,
-              displayName:
-                p.memberContext.member.displayName ??
-                p.memberContext.member.user.fullName ??
-                'Chuyên viên',
-              avatarUrl:
-                p.memberContext.member.avatarUrl ??
-                p.memberContext.member.user.avatarUrl,
-            }
-          : null,
         serviceName: p.providerService.service.name,
         servicePriceAmount: p.servicePriceAmount,
         travelFeeAmount,
@@ -365,7 +350,6 @@ export class OrderBookingService {
               where: {
                 bookingGroupId: retrySource.bookingGroupId,
                 providerId: target.providerId,
-                assignedMemberId: dto.memberId ?? null,
               },
             }),
           ]);
@@ -379,7 +363,7 @@ export class OrderBookingService {
             );
           matchedRetrySource = retrySource;
         }
-        await this.calendar.lockProvider(tx, target.providerId, dto.memberId);
+        await this.calendar.lockProvider(tx, target.providerId);
         const now = new Date();
         await this.calendar.releaseExpired(tx, target.providerId, now);
         const [pendingCount, customer, initialPrepared] = await Promise.all([
@@ -411,15 +395,6 @@ export class OrderBookingService {
               'Bạn đang có 3 yêu cầu chờ phản hồi. Hãy xử lý trước khi đặt tiếp.',
           });
         let p = initialPrepared;
-        if (
-          (quoted.memberId ?? null) !== (p.memberContext?.member.id ?? null) ||
-          (quoted.membershipVersion ?? null) !==
-            (p.memberContext?.member.membershipVersion ?? null)
-        )
-          throw new ConflictException({
-            code: 'QUOTE_CHANGED',
-            message: 'Tư cách nhân viên đã thay đổi. Vui lòng lấy báo giá mới.',
-          });
         const originMovedKm = calculateDistanceKm(
           p.travelOrigin,
           quoted.origin,
@@ -506,19 +481,6 @@ export class OrderBookingService {
               : {}),
             customerId,
             providerId: target.providerId,
-            assignedMemberId: p.memberContext?.member.id ?? null,
-            assignedMemberVersion:
-              p.memberContext?.member.membershipVersion ?? null,
-            assignedMemberUserId: p.memberContext?.member.userId ?? null,
-            assignedMemberName: p.memberContext
-              ? (p.memberContext.member.displayName ??
-                p.memberContext.member.user.fullName ??
-                'Chuyên viên')
-              : null,
-            assignedMemberAvatarUrl: p.memberContext
-              ? (p.memberContext.member.avatarUrl ??
-                p.memberContext.member.user.avatarUrl)
-              : null,
             providerDisplayName: p.providerService.provider.displayName,
             providerAvatarUrl: p.providerService.provider.avatarUrl,
             providerServiceId: p.providerService.id,
@@ -562,7 +524,6 @@ export class OrderBookingService {
             calendarBlock: {
               create: {
                 providerId: target.providerId,
-                memberId: p.memberContext?.member.id ?? null,
                 startAt: p.reservedStartAt,
                 endAt: p.expectedEndAt,
                 addressLatitude: p.address.latitude,
@@ -610,13 +571,9 @@ export class OrderBookingService {
         }
         created.conversationId = await this.chat.attachOrder(tx, created, {
           providerUserId: p.providerService.provider.userId,
-          assignedMemberId: created.assignedMemberId,
-          assignedMemberUserId: created.assignedMemberUserId,
-          assignedMemberVersion: created.assignedMemberVersion,
           isNewOrder: true,
         });
-        notifyRecipientId =
-          created.assignedMemberUserId ?? p.providerService.provider.userId;
+        notifyRecipientId = p.providerService.provider.userId;
         const [, notice] = await Promise.all([
           this.audit.record(
             {
@@ -649,9 +606,11 @@ export class OrderBookingService {
       this.chat.notifyOrderAttached(order.conversationId);
     }
     if (notifyRecipientId) {
+      this.logger.debug({ event: 'booking.committed', orderId: order.id, at: Date.now() });
       void this.notificationRelay?.publishNow(
         notifyRecipientId,
         notifyRecordId ?? undefined,
+        order.id,
       );
     }
     if (createdNew && retryOfOrderId)

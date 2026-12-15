@@ -8,6 +8,7 @@ import '../models/user_model.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/exceptions/auth_flow_exception.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../../notifications/data/push_device_service.dart';
 import '../datasources/auth_identity_datasource.dart';
 import '../datasources/auth_remote_datasource.dart';
 
@@ -15,12 +16,14 @@ class AuthRepositoryImpl implements AuthRepository {
   final AuthRemoteDataSource remoteDataSource;
   final AuthIdentityDataSource identityDataSource;
   final SecureStorageService secureStorage;
+  final PushDeviceService? pushDeviceService;
 
   AuthRepositoryImpl(
     this.remoteDataSource,
     this.identityDataSource,
-    this.secureStorage,
-  );
+    this.secureStorage, [
+    this.pushDeviceService,
+  ]);
 
   @override
   Future<UserEntity?> getCurrentUser() async {
@@ -88,6 +91,29 @@ class AuthRepositoryImpl implements AuthRepository {
     return idToken == null ? null : loginWithFirebase(idToken);
   }
 
+  Future<UserEntity> _persistAuthSession(Map<String, dynamic> data) async {
+    final token = data['accessToken'] as String;
+    final refreshToken = data['refreshToken'] as String?;
+    final userJson = data['user'] as Map<String, dynamic>;
+    await secureStorage.saveTokens(
+      accessToken: token,
+      refreshToken: refreshToken,
+    );
+    final user = UserModel.fromJson(userJson).toEntity();
+    await secureStorage.saveUserSession(
+      userId: user.id,
+      phone: user.phone ?? '',
+      roles: user.roles,
+    );
+    if (user.roles.contains('PROVIDER')) {
+      final existingMode = await secureStorage.getAppMode(user.id);
+      if (existingMode == null) {
+        await secureStorage.saveAppMode(user.id, AppMode.provider.name);
+      }
+    }
+    return user;
+  }
+
   @override
   Future<UserEntity> loginWithFirebase(String idToken) async {
     final data = await remoteDataSource.loginWithFirebase(idToken);
@@ -99,26 +125,7 @@ class AuthRepositoryImpl implements AuthRepository {
       throw const PhoneVerificationRequiredException();
     }
 
-    final token = data['accessToken'] as String;
-    final refreshToken = data['refreshToken'] as String?;
-    final userJson = data['user'] as Map<String, dynamic>;
-    await secureStorage.saveAccessToken(token);
-    if (refreshToken != null && refreshToken.isNotEmpty) {
-      await secureStorage.saveRefreshToken(refreshToken);
-    }
-    final user = UserModel.fromJson(userJson).toEntity();
-    await secureStorage.saveUserSession(
-      userId: user.id,
-      phone: user.phone ?? '',
-      roles: user.roles,
-    );
-    if (user.roles.contains('PROVIDER')) {
-      final existingMode = await secureStorage.getAppMode(user.id);
-      if (existingMode == null) {
-        await secureStorage.saveAppMode(user.id, AppMode.provider.name);
-      }
-    }
-    return user;
+    return _persistAuthSession(data);
   }
 
   @override
@@ -130,31 +137,17 @@ class AuthRepositoryImpl implements AuthRepository {
       registrationToken,
       fullName,
     );
-    final token = data['accessToken'] as String;
-    final refreshToken = data['refreshToken'] as String?;
-    final userJson = data['user'] as Map<String, dynamic>;
-    await secureStorage.saveAccessToken(token);
-    if (refreshToken != null && refreshToken.isNotEmpty) {
-      await secureStorage.saveRefreshToken(refreshToken);
-    }
-    final user = UserModel.fromJson(userJson).toEntity();
-    await secureStorage.saveUserSession(
-      userId: user.id,
-      phone: user.phone ?? '',
-      roles: user.roles,
-    );
-    if (user.roles.contains('PROVIDER')) {
-      final existingMode = await secureStorage.getAppMode(user.id);
-      if (existingMode == null) {
-        await secureStorage.saveAppMode(user.id, AppMode.provider.name);
-      }
-    }
-    return user;
+    return _persistAuthSession(data);
   }
 
   @override
   Future<void> logout() async {
     try {
+      try {
+        await pushDeviceService?.unregister();
+      } catch (pushError) {
+        debugPrint('⚠️ [AuthRepository] Push revoke failed: $pushError');
+      }
       final refreshToken = await secureStorage.getRefreshToken();
       if (refreshToken != null && refreshToken.isNotEmpty) {
         try {

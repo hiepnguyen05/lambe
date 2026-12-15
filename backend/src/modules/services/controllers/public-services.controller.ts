@@ -29,7 +29,9 @@ export class PublicServicesController {
   }
 
   @Get(':slug/reviews')
-  @ApiOperation({ summary: 'Lấy danh sách đánh giá phân trang của một dịch vụ' })
+  @ApiOperation({
+    summary: 'Lấy danh sách đánh giá phân trang của một dịch vụ',
+  })
   @ApiNotFoundError('Dịch vụ')
   findReviewsBySlug(
     @Param() params: ServiceSlugParamDto,

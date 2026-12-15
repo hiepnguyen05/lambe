@@ -41,7 +41,7 @@ export class ProviderDiscoveryController {
   @ApiOperation({
     summary: 'Tìm thợ cho đặt ngay hoặc đặt trước, kiểm tra bán kính và lịch',
     description:
-      'ASAP dùng GPS/heartbeat còn hạn của người thực hiện; SCHEDULED dùng tâm khu vực tổ chức và lịch riêng của member. Tổ chức có thể trả nhiều thẻ cùng providerId nhưng khác memberId; khóa thẻ bằng cặp providerId/memberId. Thẻ member có reviewSummary (count, averageRating nullable) là điểm riêng của người thực hiện, không dùng điểm tổ chức thay thế. Có thể lọc providerId/memberId khi chọn thợ trước. Gửi memberId cùng service.id (providerServiceId) khi báo giá và tạo đơn tổ chức. distanceKm là đường chim bay; estimatedTravelDistanceKm/estimatedTravelFeeAmount chỉ ước tính, /orders/quote là giá chính thức. available=false có thể kèm suggestedSlots, không giữ lịch. Không trả tọa độ thật hoặc KYC của thợ.',
+      'ASAP kiểm tra vị trí và trạng thái online của đối tác cá nhân. SCHEDULED kiểm tra khu vực phục vụ và lịch làm việc. Kết quả có thể kèm khung giờ gợi ý. Giá chính thức lấy qua /orders/quote.',
   })
   @ApiStandardOk({
     description: 'Danh sách nhà cung cấp phù hợp với dịch vụ và vị trí khách.',
@@ -62,7 +62,7 @@ export class ProviderDiscoveryController {
     meta: {
       ...providerSearchExample.meta,
       bookingType: 'SCHEDULED',
-      candidateLimit: 600,
+      candidateLimit: 300,
       searchLimited: false,
     },
   })

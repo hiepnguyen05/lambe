@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../../domain/entities/provider_calendar_block_entity.dart';
 import '../../../di/provider_schedule_providers.dart';

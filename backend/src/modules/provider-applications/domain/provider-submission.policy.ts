@@ -22,31 +22,24 @@ export type SubmittableApplication = Prisma.ProviderApplicationGetPayload<{
 export function assertProviderSubmissionComplete(
   application: SubmittableApplication,
 ): void {
+  if (application.providerType !== ProviderType.INDIVIDUAL) {
+    throw new BadRequestException('Hệ thống chỉ tiếp nhận hồ sơ đối tác cá nhân.');
+  }
+
   const missing: string[] = [];
   if (!application.email) missing.push('email liên hệ');
-  const isIndividual = application.providerType === ProviderType.INDIVIDUAL;
-  if (isIndividual) {
-    if (!application.legalFullName) missing.push('họ tên pháp lý');
-    if (!application.birthDate) missing.push('ngày sinh');
-    else assertProviderAdult(application.birthDate);
-    if (!application.nationalIdEncrypted) missing.push('số CCCD được bảo vệ');
-    if (application.experienceYears === null)
-      missing.push('số năm kinh nghiệm');
-  } else {
-    if (!application.organizationName) missing.push('tên tổ chức');
-    if (!application.businessRegistrationNumber)
-      missing.push('số đăng ký kinh doanh');
-    if (!application.registeredAddress) missing.push('địa chỉ đăng ký');
-    if (!application.representativeName) missing.push('người đại diện');
-  }
-  const requiredDocuments = isIndividual
-    ? [
-        ProviderDocumentType.PORTRAIT,
-        ProviderDocumentType.ID_CARD_FRONT,
-        ProviderDocumentType.ID_CARD_BACK,
-        ProviderDocumentType.IDENTITY_SELFIE,
-      ]
-    : [ProviderDocumentType.PORTRAIT, ProviderDocumentType.BUSINESS_LICENSE];
+  if (!application.legalFullName) missing.push('họ tên pháp lý');
+  if (!application.birthDate) missing.push('ngày sinh');
+  else assertProviderAdult(application.birthDate);
+  if (!application.nationalIdEncrypted) missing.push('số CCCD được bảo vệ');
+  if (application.experienceYears === null) missing.push('số năm kinh nghiệm');
+
+  const requiredDocuments = [
+    ProviderDocumentType.PORTRAIT,
+    ProviderDocumentType.ID_CARD_FRONT,
+    ProviderDocumentType.ID_CARD_BACK,
+    ProviderDocumentType.IDENTITY_SELFIE,
+  ];
   for (const type of requiredDocuments) {
     if (
       !application.documents.some(
@@ -83,6 +76,5 @@ export function assertProviderSubmissionComplete(
       application.experienceYears,
       application.documents,
       false,
-      !isIndividual,
     );
 }

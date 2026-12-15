@@ -76,7 +76,6 @@ export class ConsultationActionDto {
 
   @ApiProperty({
     enum: [
-      'VIEW_INSPIRATION',
       'VIEW_SERVICE',
       'FIND_PROVIDER',
       'CREATE_QUOTE',
@@ -85,7 +84,6 @@ export class ConsultationActionDto {
     ],
   })
   @IsIn([
-    'VIEW_INSPIRATION',
     'VIEW_SERVICE',
     'FIND_PROVIDER',
     'CREATE_QUOTE',

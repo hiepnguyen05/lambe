@@ -1,4 +1,4 @@
-import type { ProviderApplicationSection } from '../../../hooks/useProviderApplications';
+import type { ProviderApplicationSection } from '../../../hooks/providers/useProviderApplications';
 
 export const sectionLabels: Record<ProviderApplicationSection, string> = {
   IDENTITY: 'Thông tin định danh',
@@ -38,14 +38,14 @@ export function formatMoney(value?: number | null, currency = 'VND') {
   }).format(value);
 }
 
-export const documentStatusOrder: import('../../../hooks/useProviderApplications').ReviewStatus[] = [
+export const documentStatusOrder: import('../../../hooks/providers/useProviderApplications').ReviewStatus[] = [
   "PENDING",
   "VERIFIED",
   "NEEDS_CHANGES",
   "REJECTED",
 ];
 
-export function getDocumentStatusCounts(documents: import('../../../hooks/useProviderApplications').ProviderDocument[]) {
+export function getDocumentStatusCounts(documents: import('../../../hooks/providers/useProviderApplications').ProviderDocument[]) {
   return documentStatusOrder
     .map((status) => ({
       status,
@@ -54,7 +54,7 @@ export function getDocumentStatusCounts(documents: import('../../../hooks/usePro
     .filter(({ count }) => count > 0);
 }
 
-export function getLatestDocumentDate(documents: import('../../../hooks/useProviderApplications').ProviderDocument[]) {
+export function getLatestDocumentDate(documents: import('../../../hooks/providers/useProviderApplications').ProviderDocument[]) {
   return documents.reduce(
     (latest, document) =>
       new Date(document.createdAt).getTime() > new Date(latest).getTime()
@@ -65,8 +65,8 @@ export function getLatestDocumentDate(documents: import('../../../hooks/useProvi
 }
 
 export function getServiceVerificationIssue(
-  item: import('../../../hooks/useProviderApplications').ProviderApplicationService,
-  documents: import('../../../hooks/useProviderApplications').ProviderDocument[],
+  item: import('../../../hooks/providers/useProviderApplications').ProviderApplicationService,
+  documents: import('../../../hooks/providers/useProviderApplications').ProviderDocument[],
   experienceYears: number | null,
   providerType?: string | null,
 ): string | null {

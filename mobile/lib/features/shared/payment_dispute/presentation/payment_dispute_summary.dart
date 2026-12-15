@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import '../domain/payment_dispute_order.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
-final _money = NumberFormat.decimalPattern('vi_VN');
-final _date = DateFormat('HH:mm · dd/MM/yyyy');
+final _date = AppDateFormats.hmDotDmy;
 
 class PaymentDisputeSummary extends StatelessWidget {
   final PaymentDisputeOrder order;
@@ -15,7 +15,7 @@ class PaymentDisputeSummary extends StatelessWidget {
     required this.role,
   });
   String amount(int value) =>
-      '${_money.format(value)} ${order.currency == 'VND' ? 'đ' : order.currency}';
+      '${CurrencyUtils.vndDecimal.format(value)} ${order.currency == 'VND' ? 'đ' : order.currency}';
   String date(DateTime value) =>
       '${_date.format(value.toUtc().add(const Duration(hours: 7)))} (giờ Việt Nam)';
   @override

@@ -4,7 +4,10 @@ export const discoveryOnboardingCacheKey = (userId: string) =>
   `${DISCOVERY_CACHE_PREFIX}onboarding:${userId}`;
 
 export const discoveryProviderSummaryCacheKey = (providerId: string) =>
-  `${DISCOVERY_CACHE_PREFIX}provider-summary:${providerId}`;
+  `${DISCOVERY_CACHE_PREFIX}provider-summary:v2:${providerId}`;
+
+export const discoveryPublicProviderStatsCacheKey = (providerId: string) =>
+  `${DISCOVERY_CACHE_PREFIX}public-provider-stats:${providerId}`;
 
 /**
  * Quantizes coordinates to ~0.005 degrees (~550m) so nearby GPS requests share
@@ -25,4 +28,3 @@ export const jitterTtlSeconds = (baseSeconds: number) => {
   const delta = Math.floor(Math.random() * (spread * 2 + 1)) - spread;
   return Math.max(5, baseSeconds + delta);
 };
-

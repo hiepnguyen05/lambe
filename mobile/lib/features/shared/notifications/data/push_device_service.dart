@@ -45,7 +45,7 @@ class PushDeviceService {
     if (token.isEmpty || !_isSupportedPlatform) {
       return;
     }
-    await dio.put<Map<String, dynamic>>(
+    final response = await dio.put<Map<String, dynamic>>(
       ApiEndpoints.mePushDevices,
       data: {
         'platform':
@@ -55,5 +55,42 @@ class PushDeviceService {
         'appVersion': '1.0.0',
       },
     );
+    final payload = response.data;
+    final data = payload?['data'];
+    final recordId = (data is Map ? data['id'] : payload?['id'])?.toString();
+    if (recordId != null && recordId.isNotEmpty) {
+      await storage.savePushDeviceRecordId(recordId);
+    }
+  }
+
+  /// Revokes the active server push-device record before session tokens expire.
+  Future<void> unregister({bool deleteFcmToken = true}) async {
+    final recordId = await storage.getPushDeviceRecordId();
+    try {
+      final accessToken = await storage.getAccessToken();
+      if (recordId != null &&
+          recordId.isNotEmpty &&
+          accessToken != null &&
+          accessToken.isNotEmpty) {
+        try {
+          await dio
+              .delete<void>(ApiEndpoints.mePushDevice(recordId))
+              .timeout(const Duration(seconds: 5));
+        } catch (error) {
+          debugPrint('⚠️ [PushDevice] Revoke failed: $error');
+        }
+      }
+      if (deleteFcmToken && Firebase.apps.isNotEmpty && _isSupportedPlatform) {
+        try {
+          await FirebaseMessaging.instance
+              .deleteToken()
+              .timeout(const Duration(seconds: 3));
+        } catch (error) {
+          debugPrint('⚠️ [PushDevice] Delete FCM token failed: $error');
+        }
+      }
+    } finally {
+      await storage.deletePushDeviceRecordId();
+    }
   }
 }

@@ -32,20 +32,5 @@ export async function canReceiveProviderNotification(
     );
   if (notice.event === 'PROVIDER_SUSPENDED')
     return provider.status === 'SUSPENDED';
-  const member = await prisma.providerMember.findFirst({
-    where: {
-      id: notice.memberId ?? '',
-      providerId: notice.providerId,
-      membershipVersion: notice.membershipVersion ?? -1,
-    },
-    select: { status: true, user: { select: { status: true } } },
-  });
-  if (!member) return false;
-  if (notice.event === 'MEMBER_SUSPENDED') return member.status === 'SUSPENDED';
-  if (notice.event === 'MEMBER_LEFT') return member.status === 'LEFT';
-  return (
-    notice.event === 'MEMBER_ACCOUNT_RESTRICTED' &&
-    member.user.status !== 'ACTIVE' &&
-    member.status !== 'LEFT'
-  );
+  return false;
 }

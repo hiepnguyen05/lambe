@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   Prisma,
   WalletTopUpStatus,
@@ -6,15 +6,16 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 
-export type TopUpProvider = 'MOMO' | 'SEPAY';
+export const MAX_WALLET_BALANCE_AMOUNT = 2_000_000_000;
 
 @Injectable()
 export class WalletTopUpSettlementService {
+  private readonly logger = new Logger(WalletTopUpSettlementService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async succeed(input: {
     topUpId: string;
-    provider: TopUpProvider;
     externalTransactionId: string;
     resultMessage: string;
   }): Promise<void> {
@@ -26,8 +27,21 @@ export class WalletTopUpSettlementService {
         where: { id: input.topUpId },
       });
       if (topUp.status === WalletTopUpStatus.SUCCEEDED) return;
-      if (topUp.provider !== input.provider) {
+      if (topUp.provider !== 'SEPAY') {
         throw new Error('Top-up provider does not match settlement provider.');
+      }
+      if (
+        topUp.status !== WalletTopUpStatus.PENDING_PAYMENT &&
+        topUp.status !== WalletTopUpStatus.CREATED
+      ) {
+        this.logger.warn({
+          event: 'wallet.top_up.late_success_ignored',
+          topUpId: topUp.id,
+          provider: topUp.provider,
+          currentStatus: topUp.status,
+          externalTransactionId: input.externalTransactionId,
+        });
+        return;
       }
 
       await transaction.$queryRaw(
@@ -37,6 +51,9 @@ export class WalletTopUpSettlementService {
         where: { id: topUp.walletId },
       });
       const balanceAfter = wallet.balanceAmount + topUp.amount;
+      if (balanceAfter > MAX_WALLET_BALANCE_AMOUNT) {
+        throw new Error('Wallet balance exceeds maximum allowed limit.');
+      }
       await transaction.providerWallet.update({
         where: { id: wallet.id },
         data: { balanceAmount: balanceAfter },
@@ -50,8 +67,8 @@ export class WalletTopUpSettlementService {
           balanceAfterAmount: balanceAfter,
           heldBeforeAmount: wallet.heldAmount,
           heldAfterAmount: wallet.heldAmount,
-          idempotencyKey: `${input.provider.toLowerCase()}-top-up:${topUp.id}`,
-          reason: `${input.provider} transaction ${input.externalTransactionId}`,
+          idempotencyKey: `sepay-top-up:${topUp.id}`,
+          reason: `SEPAY transaction ${input.externalTransactionId}`,
         },
       });
       await transaction.walletTopUpRequest.update({
@@ -61,9 +78,7 @@ export class WalletTopUpSettlementService {
           resultCode: 0,
           resultMessage: input.resultMessage,
           paidAt: new Date(),
-          ...(input.provider === 'MOMO'
-            ? { momoTransId: input.externalTransactionId }
-            : { sepayTransId: input.externalTransactionId }),
+          sepayTransId: input.externalTransactionId,
         },
       });
     });
@@ -71,24 +86,19 @@ export class WalletTopUpSettlementService {
 
   async fail(input: {
     topUpId: string;
-    provider: TopUpProvider;
     externalTransactionId?: string;
     resultMessage: string;
   }): Promise<void> {
     await this.prisma.walletTopUpRequest.updateMany({
       where: {
         id: input.topUpId,
-        provider: input.provider,
+        provider: 'SEPAY',
         status: { not: WalletTopUpStatus.SUCCEEDED },
       },
       data: {
         status: WalletTopUpStatus.FAILED,
         resultMessage: input.resultMessage,
-        ...(input.externalTransactionId
-          ? input.provider === 'MOMO'
-            ? { momoTransId: input.externalTransactionId }
-            : { sepayTransId: input.externalTransactionId }
-          : {}),
+        sepayTransId: input.externalTransactionId,
       },
     });
   }

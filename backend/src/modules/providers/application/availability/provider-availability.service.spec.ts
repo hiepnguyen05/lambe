@@ -103,10 +103,13 @@ function context() {
 
 describe('ProviderAvailabilityService', () => {
   it('reports all setup checks from actual server data and the configured balance threshold', async () => {
-    const { service, provider } = context();
+    const { service, provider, availabilitySessions, locations } = context();
     provider._count.workingHours = 0;
     provider.wallet = { balanceAmount: 60000, heldAmount: 20000 };
     const result = await service.getStatus('user-id');
+    expect(result.data).toMatchObject({ online: false, session: null });
+    expect(availabilitySessions.findFirst).not.toHaveBeenCalled();
+    expect(locations.isOnline).not.toHaveBeenCalled();
     expect(result.data.receivingEligibility).toMatchObject({
       minimumBalance: 50000,
       availableBalance: 40000,

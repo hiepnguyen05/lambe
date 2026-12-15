@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/vietnamese_search_utils.dart';
+import 'package:mobile/core/widgets/common/app_search_bar.dart';
 import '../../domain/entities/service_item_entity.dart';
 import '../providers/services_list_provider.dart';
 import '../widgets/cards/service_shimmer_skeleton.dart';
@@ -148,151 +149,25 @@ class _CategoryServicesScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Thanh Tìm kiếm & Nút Bộ lọc (tinh gọn, chiều cao 42px)
-                    Row(
-                      children: [
-                        // Ô tìm kiếm dạng viên thuốc (rounded-full bg-surface-container-lowest)
-                        Expanded(
-                          child: Container(
-                            height: 42,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLowest, // #FFFFFF
-                              borderRadius: BorderRadius.circular(100),
-                              border: Border.all(
-                                color: AppColors.outlineVariant.withValues(alpha: 0.35),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.03),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.search_rounded,
-                                  size: 18,
-                                  color: AppColors.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _searchCtrl,
-                                    focusNode: _searchFocus,
-                                    onChanged: _onSearchChanged,
-                                    style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w400,
-                                      color: AppColors.onSurface,
-                                    ),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Tìm dịch vụ làm đẹp...',
-                                      hintStyle: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.outline,
-                                      ),
-                                      filled: false,
-                                      fillColor: Colors.transparent,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      errorBorder: InputBorder.none,
-                                      disabledBorder: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                  ),
-                                ),
-                                ValueListenableBuilder<TextEditingValue>(
-                                  valueListenable: _searchCtrl,
-                                  builder: (context, value, _) {
-                                    if (value.text.isEmpty) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return InkWell(
-                                      onTap: _onClearSearch,
-                                      borderRadius: BorderRadius.circular(100),
-                                      child: const Padding(
-                                        padding: EdgeInsets.all(4),
-                                        child: Icon(
-                                          Icons.cancel_rounded,
-                                          size: 16,
-                                          color: AppColors.outline,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Nút Bộ lọc tròn (42x42 bg-surface-container-low)
-                        InkWell(
-                          onTap: () {
-                            ServicePriceFilterModal.show(
-                              context,
-                              currentMaxPrice: _maxPriceAmount,
-                              onApply: (price) {
-                                setState(() {
-                                  _maxPriceAmount = price;
-                                });
-                              },
-                            );
+                    // Thanh Tìm kiếm & Nút Bộ lọc chuẩn dùng chung
+                    AppSearchBar(
+                      controller: _searchCtrl,
+                      focusNode: _searchFocus,
+                      onChanged: _onSearchChanged,
+                      onClear: _onClearSearch,
+                      hintText: 'Tìm dịch vụ làm đẹp...',
+                      hasActiveFilter: _maxPriceAmount != null,
+                      onFilterTap: () {
+                        ServicePriceFilterModal.show(
+                          context,
+                          currentMaxPrice: _maxPriceAmount,
+                          onApply: (price) {
+                            setState(() {
+                              _maxPriceAmount = price;
+                            });
                           },
-                          borderRadius: BorderRadius.circular(100),
-                          child: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerLow, // #EFF4FF
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: _maxPriceAmount != null
-                                    ? AppColors.primaryContainer
-                                    : AppColors.outlineVariant.withValues(alpha: 0.3),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.03),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Icon(
-                                  Icons.tune_rounded,
-                                  size: 18,
-                                  color: _maxPriceAmount != null
-                                      ? AppColors.primaryContainer
-                                      : AppColors.onSurface,
-                                ),
-                                if (_maxPriceAmount != null)
-                                  Positioned(
-                                    top: 8,
-                                    right: 8,
-                                    child: Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: const BoxDecoration(
-                                        color: AppColors.primaryContainer,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
 

@@ -1,4 +1,4 @@
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class IncomingOrderEntity {
   final String id;
@@ -18,7 +18,15 @@ class IncomingOrderEntity {
   final String address;
   final double? distanceKm;
   final String? customerNote;
-  final int countdownSeconds;
+  final int _initialSeconds;
+  final DateTime? deadline;
+
+  int get countdownSeconds {
+    final remaining = deadline?.difference(DateTime.now()).inSeconds;
+    return remaining == null
+        ? _initialSeconds
+        : (remaining < 0 ? 0 : remaining);
+  }
 
   bool get isExpired => countdownSeconds <= 0;
 
@@ -40,8 +48,9 @@ class IncomingOrderEntity {
     required this.address,
     required this.distanceKm,
     this.customerNote,
-    this.countdownSeconds = 30,
-  });
+    int countdownSeconds = 30,
+    this.deadline,
+  }) : _initialSeconds = countdownSeconds;
 
   /// Parse dữ liệu thật từ Backend API (GET /api/me/provider/orders?status=PENDING_PROVIDER)
   factory IncomingOrderEntity.fromJson(Map<String, dynamic> json) {
@@ -71,9 +80,9 @@ class IncomingOrderEntity {
     }
 
     final timeWindow = (startAt != null && endAt != null)
-        ? '${DateFormat('HH:mm').format(startAt)} – ${DateFormat('HH:mm').format(endAt)}'
+        ? '${AppDateFormats.hm.format(startAt)} – ${AppDateFormats.hm.format(endAt)}'
         : (startAt != null
-              ? DateFormat('HH:mm - dd/MM').format(startAt)
+              ? AppDateFormats.hmDashDm.format(startAt)
               : 'Làm ngay khi đến');
 
     int arrivalMinutes = 20;
@@ -100,16 +109,9 @@ class IncomingOrderEntity {
     final distanceKm = (json['travelDistanceKm'] as num?)?.toDouble();
 
     // Thời gian đếm ngược thực tế dựa trên providerResponseDeadlineAt của Backend
-    int countdown = 30;
-    if (json['providerResponseDeadlineAt'] != null) {
-      final deadline = DateTime.tryParse(
-        json['providerResponseDeadlineAt'].toString(),
-      )?.toLocal();
-      if (deadline != null) {
-        final remainingSec = deadline.difference(DateTime.now()).inSeconds;
-        countdown = remainingSec > 0 ? remainingSec : 0;
-      }
-    }
+    final deadline = DateTime.tryParse(
+      json['providerResponseDeadlineAt']?.toString() ?? '',
+    );
 
     final rawCount = (json['customerOrderCount'] as num?)?.toInt() ?? 1;
     final rawRating = (json['customerRating'] as num?)?.toDouble();
@@ -134,7 +136,7 @@ class IncomingOrderEntity {
       address: address,
       distanceKm: distanceKm,
       customerNote: json['customerNote']?.toString(),
-      countdownSeconds: countdown,
+      deadline: deadline,
     );
   }
 }

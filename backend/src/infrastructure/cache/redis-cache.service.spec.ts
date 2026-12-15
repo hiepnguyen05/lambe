@@ -84,16 +84,15 @@ describe('RedisCacheService', () => {
     await service.get('services:active:v2');
     await service.get('random:secret-key');
     await service.getMany([
-      'lambe:feed:v1:post:private-id:revision:1',
+      'arbitrary:private-id',
       'lambe:discovery:v1:onboarding:secret-user',
       'random:other-secret',
     ]);
     expect(metrics.snapshot().redis.cacheLookups).toEqual({
       categories: { hits: 1, misses: 0, errors: 0 },
       services: { hits: 0, misses: 2, errors: 0 },
-      feedPosts: { hits: 1, misses: 0, errors: 0 },
       discovery: { hits: 0, misses: 1, errors: 0 },
-      other: { hits: 0, misses: 2, errors: 0 },
+      other: { hits: 1, misses: 2, errors: 0 },
     });
     expect(JSON.stringify(metrics.snapshot())).not.toMatch(
       /private-id|secret-marker|other-secret|secret-user/,
@@ -212,20 +211,20 @@ describe('RedisCacheService', () => {
     expect(subscriber.unsubscribe).toHaveBeenCalledTimes(2);
   });
 
-  it('turns Redis member location failures into a safe unavailable response', async () => {
+  it('wakes active notification streams when the Redis subscriber becomes ready again', async () => {
     const service = createDisabledService();
-    (service as unknown as { client: unknown }).client = {
-      isReady: true,
-      eval: jest
-        .fn()
-        .mockRejectedValue(new Error('private connection details')),
-    };
-    await expect(
-      service.getMemberPosition('member', 'session'),
-    ).rejects.toThrow('Dịch vụ vị trí thành viên tạm thời không khả dụng.');
-    await expect(
-      service.removeMemberPosition('member', 1),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    const subscriber = { on: jest.fn(), connect: jest.fn().mockResolvedValue(undefined),
+      subscribe: jest.fn().mockResolvedValue(undefined), unsubscribe: jest.fn().mockResolvedValue(undefined),
+      isOpen: true, isReady: true };
+    (service as unknown as { client: unknown }).client = { isReady: true, duplicate: () => subscriber };
+    const refresh = jest.fn();
+    const stop = await service.subscribeOrderNotifications('worker', refresh);
+    const ready = subscriber.on.mock.calls.find(([event]) => event === 'ready')![1];
+    ready();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await stop();
+    ready();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('delivers published updates to a joining listener when the old listener leaves during readiness', async () => {

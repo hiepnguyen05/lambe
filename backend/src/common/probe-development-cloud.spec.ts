@@ -1,4 +1,4 @@
-import { developmentTargets } from '../../scripts/probe-development-cloud';
+import { developmentTargets } from '../../scripts/ops/probe-development-cloud';
 
 describe('development cloud probe preflight', () => {
   const postgres =

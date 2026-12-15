@@ -112,32 +112,6 @@ class PublicReviewItemEntity extends Equatable {
   ];
 }
 
-class PublicPortfolioItemEntity extends Equatable {
-  final String id;
-  final String title;
-  final String imageUrl;
-  final int likesCount;
-
-  const PublicPortfolioItemEntity({
-    required this.id,
-    required this.title,
-    required this.imageUrl,
-    this.likesCount = 0,
-  });
-
-  factory PublicPortfolioItemEntity.fromJson(Map<String, dynamic> json) {
-    return PublicPortfolioItemEntity(
-      id: json['id']?.toString() ?? '',
-      title: json['title']?.toString() ?? '',
-      imageUrl: json['imageUrl']?.toString() ?? '',
-      likesCount: (json['likesCount'] as num?)?.toInt() ?? 0,
-    );
-  }
-
-  @override
-  List<Object?> get props => [id, title, imageUrl, likesCount];
-}
-
 class PartnerPublicProfileEntity extends Equatable {
   final String id;
   final String displayName;
@@ -155,7 +129,6 @@ class PartnerPublicProfileEntity extends Equatable {
   final double? onTimeRate;
   final List<PublicServiceItemEntity> services;
   final List<PublicReviewItemEntity> reviews;
-  final List<PublicPortfolioItemEntity> portfolio;
 
   const PartnerPublicProfileEntity({
     required this.id,
@@ -174,7 +147,6 @@ class PartnerPublicProfileEntity extends Equatable {
     this.onTimeRate,
     this.services = const [],
     this.reviews = const [],
-    this.portfolio = const [],
   });
 
   /// Danh sách danh mục dịch vụ thực tế của chuyên viên
@@ -204,7 +176,6 @@ class PartnerPublicProfileEntity extends Equatable {
     final stats = (json['stats'] as Map<String, dynamic>?) ?? {};
     final rawServices = (json['services'] as List<dynamic>?) ?? [];
     final rawReviews = (json['reviews'] as List<dynamic>?) ?? [];
-    final rawPortfolio = (json['portfolio'] as List<dynamic>?) ?? [];
 
     return PartnerPublicProfileEntity(
       id: json['id']?.toString() ?? '',
@@ -232,12 +203,6 @@ class PartnerPublicProfileEntity extends Equatable {
             (e) => PublicReviewItemEntity.fromJson(e as Map<String, dynamic>),
           )
           .toList(),
-      portfolio: rawPortfolio
-          .map(
-            (e) =>
-                PublicPortfolioItemEntity.fromJson(e as Map<String, dynamic>),
-          )
-          .toList(),
     );
   }
 
@@ -259,6 +224,5 @@ class PartnerPublicProfileEntity extends Equatable {
     onTimeRate,
     services,
     reviews,
-    portfolio,
   ];
 }

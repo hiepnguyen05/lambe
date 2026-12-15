@@ -73,4 +73,38 @@ class ExceptionHandler {
         'Cần tối thiểu ${formatter.format(minimum)}đ để bật nhận đơn. '
         'Vui lòng nạp thêm ${formatter.format(shortfall)}đ.';
   }
+
+  /// Converts any thrown error (DioException, AppFailure, or generic Exception)
+  /// into a clean user-facing message so UI layers do not import `dio`.
+  static String userMessage(
+    Object error, {
+    String fallback = 'Thao tác không thành công',
+  }) {
+    if (error is DioException) {
+      return extractMessage(error, fallback: fallback);
+    }
+    if (error is AppFailure && error.message.isNotEmpty) {
+      return error.message;
+    }
+    final cleaned = error.toString().replaceFirst('Exception: ', '').trim();
+    return cleaned.isEmpty ? fallback : cleaned;
+  }
+
+  /// Extracts a typed [AppFailure] preserving HTTP status semantics and
+  /// localized fallback messages.
+  static AppFailure extractFailure(
+    DioException error, {
+    String fallback = 'Thao tác không thành công',
+  }) {
+    final base = error.error is AppFailure
+        ? error.error! as AppFailure
+        : handleDioError(error);
+    final message = extractMessage(error, fallback: fallback);
+    return switch (base) {
+      NetworkFailure() => NetworkFailure(message, base.statusCode),
+      UnauthorizedFailure() => UnauthorizedFailure(message, base.statusCode),
+      ValidationFailure() => ValidationFailure(message, base.statusCode),
+      _ => ServerFailure(message, base.statusCode),
+    };
+  }
 }

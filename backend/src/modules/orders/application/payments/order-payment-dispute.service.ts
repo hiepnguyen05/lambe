@@ -18,7 +18,6 @@ import {
 import { BookingCalendarService } from '../scheduling/booking-calendar.service';
 import { OrderWalletService } from './order-wallet.service';
 import {
-  assertAssignedMemberActive,
   orderServingUserId,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
@@ -128,7 +127,6 @@ export class OrderPaymentDisputeService {
         orderId,
         servingOrderWhere(userId),
       );
-      await assertAssignedMemberActive(tx, current, userId);
       if (current.status !== ServiceOrderStatus.IN_PROGRESS)
         throw new ConflictException(
           'Chỉ có thể báo chưa nhận tiền khi đang thực hiện đơn.',
@@ -338,13 +336,12 @@ export class OrderPaymentDisputeService {
   ) {
     const target = await tx.serviceOrder.findFirst({
       where: { id: orderId, ...owner },
-      select: { providerId: true, assignedMemberId: true },
+      select: { providerId: true },
     });
     if (!target) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
     await this.calendar.lockProvider(
       tx,
-      target.providerId,
-      target.assignedMemberId,
+      target.providerId
     );
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,

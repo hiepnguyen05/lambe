@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { canAccessFeature } from '../../auth/admin-permissions';
-import { useAdminAuth } from '../../hooks/useAdminAuth';
-import { useDashboardAnalytics } from '../../hooks/useDashboardAnalytics';
+import { useAdminAuth } from '../../hooks/auth/useAdminAuth';
+import { useDashboardAnalytics } from '../../hooks/operations/useDashboardAnalytics';
 import type { DashboardPeriod } from '../../types/dashboard-analytics.types';
-import { FeedCachePanel } from '../feed/FeedCachePanel';
 import { DashboardFilterBar } from './components/DashboardFilterBar';
 import { DashboardKpiCards } from './components/DashboardKpiCards';
 import { OperationalAlertsTable } from './components/OperationalAlertsTable';
@@ -19,7 +18,6 @@ export function AdminDashboard() {
 
   const canReadOrders = canAccessFeature(roles, 'orders');
   const canReadAlerts = canAccessFeature(roles, 'orderAlerts');
-  const canManageFeed = canAccessFeature(roles, 'feedModeration');
 
   const { data, isLoading, isError, refetch } = useDashboardAnalytics(period, canReadOrders);
 
@@ -109,15 +107,6 @@ export function AdminDashboard() {
         <OperationalAlertsTable alerts={data.recentAlerts} isLoading={isLoading} />
       )}
 
-      {/* Feed Cache & System Tuning Panel */}
-      {canManageFeed && (
-        <div className="pt-2">
-          <div className="mb-3">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">Quản trị kỹ thuật</h3>
-          </div>
-          <FeedCachePanel />
-        </div>
-      )}
     </div>
   );
 }

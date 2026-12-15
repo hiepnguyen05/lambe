@@ -7,7 +7,6 @@ import {
   randomBytes,
 } from 'crypto';
 
-// Shared by partner applications and organization member verification.
 const ALGORITHM = 'aes-256-gcm';
 const VERSION = 'v1';
 const IV_LENGTH = 12;

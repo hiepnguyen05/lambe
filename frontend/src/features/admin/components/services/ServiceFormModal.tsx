@@ -1,5 +1,5 @@
 /* eslint-disable react/set-state-in-effect -- Opening a record intentionally resets the modal draft. */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   X,
   Save,
@@ -10,8 +10,8 @@ import {
   RefreshCw,
   Loader2,
 } from "lucide-react";
-import type { AdminService } from "../../hooks/useAdminServices";
-import { useAdminCategories } from "../../hooks/useAdminCategories";
+import type { AdminService } from "../../hooks/catalog/useAdminServices";
+import { useAdminCategories } from "../../hooks/catalog/useAdminCategories";
 import {
   commonCatalogIcons,
   generateCatalogCode,
@@ -19,6 +19,11 @@ import {
   parseIconValue,
   buildIconValue,
 } from "../../utils/catalog-form";
+import {
+  resolveLucideIconName,
+  searchLucideIcons,
+  toKebabCaseIconName,
+} from "../../../../lib/lucide-icons";
 import { LambeIcon } from "../../../../components/ui/LambeIcon";
 import { uploadAdminImage } from "../../utils/admin-upload";
 
@@ -140,7 +145,7 @@ export function ServiceFormModal({
       const parsedIcon = parseIconValue(rawIcon);
       setIconCode(parsedIcon.iconCode || "scissors");
       setIconImageUrl(parsedIcon.iconImageUrl);
-      setIconSearch(parsedIcon.iconCode || "scissors");
+      setIconSearch("");
 
       if (initialData) {
         // The modal intentionally resets its draft when a different service is opened.
@@ -266,11 +271,30 @@ export function ServiceFormModal({
     }
   };
 
-  const filteredIcons = commonCatalogIcons.filter(
-    (icon) =>
-      icon.name.toLowerCase().includes(iconSearch.toLowerCase()) ||
-      icon.label.toLowerCase().includes(iconSearch.toLowerCase()),
-  );
+  const filteredIcons = useMemo(() => {
+    const rawQuery = iconSearch.trim().toLowerCase();
+    if (!rawQuery) return commonCatalogIcons;
+    const kebabQuery = toKebabCaseIconName(rawQuery);
+    const snakeQuery = kebabQuery.replace(/-/g, "_");
+    return commonCatalogIcons.filter(
+      (icon) =>
+        icon.name.toLowerCase().includes(rawQuery) ||
+        icon.name.toLowerCase().includes(snakeQuery) ||
+        icon.label.toLowerCase().includes(rawQuery),
+    );
+  }, [iconSearch]);
+
+  const lucideSearchResults = useMemo(() => {
+    const rawQuery = iconSearch.trim();
+    if (rawQuery.length < 2) return [];
+    const exclude = new Set(
+      filteredIcons.map((icon) => icon.name.replace(/_/g, "-")),
+    );
+    return searchLucideIcons(rawQuery, 25, exclude);
+  }, [iconSearch, filteredIcons]);
+
+  const activeKebabIcon =
+    resolveLucideIconName(iconCode) ?? toKebabCaseIconName(iconCode);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -512,35 +536,81 @@ export function ServiceFormModal({
                     {/* Popup cho phép chọn Icon */}
                     {showIconPicker && (
                       <div className="absolute z-20 w-full mt-1 bg-white rounded-xl shadow-lg border border-slate-100 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-                        <div className="p-3 max-h-56 overflow-y-auto grid grid-cols-4 md:grid-cols-5 gap-2 custom-scrollbar">
-                          {filteredIcons.length > 0 ? (
-                            filteredIcons.map((icon) => (
-                              <button
-                                key={icon.name}
-                                type="button"
-                                onClick={() => {
-                                  setIconCode(icon.name);
-                                  setIconSearch(icon.name);
-                                  setShowIconPicker(false);
-                                }}
-                                className={`flex flex-col items-center justify-center p-2.5 rounded-xl transition-all ${
-                                  iconCode === icon.name
-                                    ? "bg-teal-50 border border-[#0f766e] text-[#0f766e]"
-                                    : "bg-slate-50 border border-slate-100 text-slate-600 hover:bg-slate-100 hover:border-slate-300"
-                                }`}
-                                title={icon.label}
-                              >
-                                <LambeIcon nameOrUrl={icon.name} className="w-5 h-5 mb-1" />
-                                <span className="text-[10px] text-center line-clamp-1 opacity-70 font-medium w-full">
-                                  {icon.label}
-                                </span>
-                              </button>
-                            ))
-                          ) : (
-                            <div className="col-span-full py-3 text-center text-xs text-slate-500">
-                              Sử dụng icon tùy chỉnh: <strong>{iconSearch}</strong>
+                        <div className="p-3 max-h-64 overflow-y-auto space-y-3 custom-scrollbar">
+                          {filteredIcons.length > 0 && (
+                            <div className="grid grid-cols-4 md:grid-cols-5 gap-2">
+                              {filteredIcons.map((icon) => (
+                                <button
+                                  key={icon.name}
+                                  type="button"
+                                  onClick={() => {
+                                    setIconCode(icon.name);
+                                    setIconSearch("");
+                                    setShowIconPicker(false);
+                                  }}
+                                  className={`flex flex-col items-center justify-center p-2.5 rounded-xl transition-all ${
+                                    activeKebabIcon ===
+                                    icon.name.replace(/_/g, "-")
+                                      ? "bg-teal-50 border border-[#0f766e] text-[#0f766e]"
+                                      : "bg-slate-50 border border-slate-100 text-slate-600 hover:bg-slate-100 hover:border-slate-300"
+                                  }`}
+                                  title={`${icon.label} (${icon.name})`}
+                                >
+                                  <LambeIcon
+                                    nameOrUrl={icon.name}
+                                    className="w-5 h-5 mb-1"
+                                  />
+                                  <span className="text-[10px] text-center line-clamp-1 opacity-70 font-medium w-full">
+                                    {icon.label}
+                                  </span>
+                                </button>
+                              ))}
                             </div>
                           )}
+
+                          {lucideSearchResults.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                                Thư viện Lucide ({lucideSearchResults.length})
+                              </p>
+                              <div className="grid grid-cols-4 md:grid-cols-5 gap-2">
+                                {lucideSearchResults.map((iconName) => (
+                                  <button
+                                    key={iconName}
+                                    type="button"
+                                    onClick={() => {
+                                      setIconCode(iconName);
+                                      setIconSearch("");
+                                      setShowIconPicker(false);
+                                    }}
+                                    className={`flex flex-col items-center justify-center p-2.5 rounded-xl transition-all ${
+                                      activeKebabIcon === iconName
+                                        ? "bg-teal-50 border border-[#0f766e] text-[#0f766e]"
+                                        : "bg-slate-50 border border-slate-100 text-slate-600 hover:bg-slate-100 hover:border-slate-300"
+                                    }`}
+                                    title={iconName}
+                                  >
+                                    <LambeIcon
+                                      nameOrUrl={iconName}
+                                      className="w-5 h-5 mb-1"
+                                    />
+                                    <span className="text-[10px] text-center line-clamp-1 opacity-80 font-medium w-full">
+                                      {iconName}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {filteredIcons.length === 0 &&
+                            lucideSearchResults.length === 0 && (
+                              <div className="py-3 text-center text-xs text-slate-500">
+                                Không tìm thấy mã icon{" "}
+                                <strong>{iconSearch}</strong> trong thư viện
+                                Lucide.
+                              </div>
+                            )}
                         </div>
                         <div className="p-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                           <span>Chuẩn Vector Lucide</span>

@@ -5,9 +5,6 @@ export const publicReviewSelect = {
   rating: true,
   comment: true,
   createdAt: true,
-  memberId: true,
-  memberDisplayName: true,
-  memberAvatarUrl: true,
 } satisfies Prisma.OrderReviewSelect;
 
 type PublicReview = Prisma.OrderReviewGetPayload<{
@@ -20,13 +17,6 @@ export function presentReview(review: PublicReview) {
     rating: review.rating,
     comment: review.comment,
     createdAt: review.createdAt,
-    assignedMember: review.memberId
-      ? {
-          id: review.memberId,
-          displayName: review.memberDisplayName,
-          avatarUrl: review.memberAvatarUrl,
-        }
-      : null,
   };
 }
 

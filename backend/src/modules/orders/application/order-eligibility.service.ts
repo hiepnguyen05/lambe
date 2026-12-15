@@ -8,11 +8,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { BookingType, Prisma } from '@prisma/client';
 import {
-  MemberServingService,
-  type MemberOrigin,
-  type MemberServingContext,
-} from '../../provider-members/application/booking/member-serving.service';
-import {
   PROVIDER_LOCATION_STORE,
   type ProviderLocationStore,
 } from '../../../infrastructure/location/provider-location.store';
@@ -61,7 +56,6 @@ export interface OrderOriginSnapshot {
   latitude: number;
   longitude: number;
   observedAt: number;
-  member?: MemberOrigin;
 }
 
 @Injectable()
@@ -74,7 +68,6 @@ export class OrderEligibilityService {
     private readonly locations: ProviderLocationStore,
     private readonly calendar: BookingCalendarService,
     private readonly config: ConfigService,
-    private readonly members: MemberServingService,
   ) {
     this.minimumReceivingBalance = this.config.get<number>(
       'provider.minReceivingBalanceAmount',
@@ -97,7 +90,7 @@ export class OrderEligibilityService {
     customerId: string,
     dto: Pick<
       OrderQuoteDto,
-      'providerServiceId' | 'customerAddressId' | 'inlineAddress' | 'memberId'
+      'providerServiceId' | 'customerAddressId' | 'inlineAddress'
     >,
     tx: Prisma.TransactionClient = this.prisma,
     snapshotAddress?: AddressSnapshot,
@@ -191,17 +184,6 @@ export class OrderEligibilityService {
       );
     if (providerService.provider.userId === customerId)
       throw new BadRequestException('Không thể tự đặt dịch vụ của mình.');
-    if (
-      providerService.provider.providerType === 'ORGANIZATION' &&
-      !dto.memberId &&
-      !allowInactive
-    )
-      throw new BadRequestException({
-        code: 'MEMBER_REQUIRED',
-        message: 'Hãy chọn nhân viên thực hiện của tổ chức.',
-      });
-    if (providerService.provider.providerType === 'INDIVIDUAL' && dto.memberId)
-      throw new BadRequestException('Đối tác cá nhân không nhận memberId.');
     const durationMinutes =
       providerService.durationMinutes ??
       providerService.service.defaultDurationMinutes ??
@@ -248,23 +230,10 @@ export class OrderEligibilityService {
       excludeOrderId && dto.scheduledAt
         ? new Date(dto.scheduledAt)
         : resolveOrderTime(dto.bookingType, dto.scheduledAt, now);
-    const memberContext = dto.memberId
-      ? await this.members.get(
-          dto.memberId,
-          providerService.id,
-          serviceTime,
-          new Date(serviceTime.getTime() + 7 * DAY),
-          tx,
-          new Date(serviceTime.getTime() + durationMinutes * MINUTE),
-        )
-      : null;
-    if (memberContext && memberContext.member.userId === customerId)
-      throw new BadRequestException('Không thể tự đặt lịch cho chính mình.');
     const { distanceKm, origin } = await this.travel(
       provider,
       address,
       dto.bookingType,
-      memberContext,
       originSnapshot,
       tx !== this.prisma ? tx : undefined,
     );
@@ -277,20 +246,6 @@ export class OrderEligibilityService {
             MINUTE,
       );
     }
-    if (memberContext) {
-      const code = this.members.blocker(
-        memberContext,
-        new Date(serviceTime.getTime() + durationMinutes * MINUTE),
-      );
-      if (code)
-        throw new ConflictException({
-          code,
-          message:
-            'Chuyên môn/chứng chỉ không hợp lệ đến hết thời gian thực hiện.',
-        });
-    }
-    const hours = memberContext?.hours ?? provider.workingHours;
-    const resourceId = memberContext?.member.id ?? provider.id;
     const blocks =
       (
         await this.calendar.read(
@@ -300,23 +255,13 @@ export class OrderEligibilityService {
           now,
           tx,
           excludeOrderId,
-          memberContext
-            ? new Map([[memberContext.member.id, provider.id]])
-            : undefined,
         )
-      ).get(resourceId) ?? [];
-    if (memberContext)
-      blocks.push(
-        ...memberContext.timeOffs.map((t) => ({
-          startAt: t.startAt,
-          endAt: t.endAt,
-        })),
-      );
+      ).get(provider.id) ?? [];
     const assessment = assessSlot({
       startAt: serviceTime,
       durationMinutes,
       point: address,
-      hours,
+      hours: provider.workingHours,
       blocks,
       reservationStartAt:
         dto.bookingType === BookingType.ASAP ? now : undefined,
@@ -348,7 +293,7 @@ export class OrderEligibilityService {
           ),
           durationMinutes,
           point: address,
-          hours,
+          hours: provider.workingHours,
           blocks,
           limit: 3,
         });
@@ -357,7 +302,6 @@ export class OrderEligibilityService {
     return {
       address,
       providerService,
-      memberContext,
       serviceTime,
       durationMinutes,
       commissionAmount,
@@ -399,7 +343,7 @@ export class OrderEligibilityService {
   }
 
   async captureOrigin(
-    dto: Pick<OrderQuoteDto, 'providerServiceId' | 'memberId' | 'bookingType'>,
+    dto: Pick<OrderQuoteDto, 'providerServiceId' | 'bookingType'>,
     knownProviderId?: string,
   ): Promise<OrderOriginSnapshot | undefined> {
     if (dto.bookingType !== 'ASAP') return undefined;
@@ -413,10 +357,7 @@ export class OrderEligibilityService {
       )?.providerId;
     if (!providerId)
       throw new NotFoundException('Không tìm thấy dịch vụ của thợ.');
-    const member = dto.memberId
-      ? await this.members.capturePosition(dto.memberId)
-      : undefined;
-    const point = member ?? (await this.locations.getPosition(providerId));
+    const point = await this.locations.getPosition(providerId);
     if (!point)
       throw new ConflictException({
         code: 'PROVIDER_OFFLINE',
@@ -426,7 +367,6 @@ export class OrderEligibilityService {
       ...point,
       providerId,
       observedAt: Date.now(),
-      member,
     };
   }
 
@@ -452,7 +392,6 @@ export class OrderEligibilityService {
     },
     address: { latitude: number; longitude: number },
     type: BookingType,
-    memberContext?: MemberServingContext | null,
     snapshot?: OrderOriginSnapshot,
     transaction?: Prisma.TransactionClient,
   ) {
@@ -463,23 +402,12 @@ export class OrderEligibilityService {
     if (
       snapshot &&
       (snapshot.providerId !== provider.id ||
-        snapshot.observedAt < Date.now() - 30_000 ||
-        (memberContext &&
-          snapshot.member?.memberId !== memberContext.member.id))
+        snapshot.observedAt < Date.now() - 30_000)
     )
-      throw new ConflictException('Vị trí không còn khớp người thực hiện.');
-    if (snapshot?.member && memberContext)
-      await this.members.assertOrigin(
-        transaction ?? this.prisma,
-        memberContext,
-        snapshot.member,
-      );
+      throw new ConflictException('Vị trí không còn hợp lệ. Vui lòng lấy báo giá mới.');
     const origin =
       type === BookingType.ASAP
-        ? (snapshot ??
-          (memberContext
-            ? await this.members.capturePosition(memberContext.member.id)
-            : await this.locations.getPosition(provider.id)))
+        ? (snapshot ?? (await this.locations.getPosition(provider.id)))
         : provider.serviceAreaLatitude !== null &&
             provider.serviceAreaLongitude !== null
           ? {
@@ -496,7 +424,7 @@ export class OrderEligibilityService {
         message: 'Thợ chưa sẵn sàng nhận đơn theo hình thức này.',
       });
     const distance = calculateDistanceKm(origin, address);
-    if (distance > (memberContext?.radiusKm ?? provider.serviceRadiusKm))
+    if (distance > provider.serviceRadiusKm)
       throw new ConflictException({
         code: 'OUTSIDE_PROVIDER_RADIUS',
         message: 'Địa chỉ nằm ngoài bán kính nhận đơn do thợ cấu hình.',

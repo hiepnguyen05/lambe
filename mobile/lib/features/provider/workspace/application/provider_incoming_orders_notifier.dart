@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:mobile/core/utils/safe_lifecycle_binding.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/provider/income/di/provider_income_providers.dart';
 
@@ -13,34 +14,78 @@ import '../domain/entities/incoming_order_entity.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 import 'package:mobile/features/shared/order_notifications/domain/order_notification.dart';
 
-class ProviderIncomingOrdersNotifier
-    extends StateNotifier<IncomingOrderEntity?> {
+class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
+    with WidgetsBindingObserver {
   final ProviderOrdersRemoteDataSource _dataSource;
   final Ref _ref;
 
   Timer? _pollTimer;
+  Duration? _pollInterval;
   final Set<String> _dismissedOrderIds = {};
+  String? _loadingOrderId;
+  int _generation = 0;
+  bool get _canReceive =>
+      _foreground &&
+      !_stoppedForMode &&
+      _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
   bool _isPolling = false;
   bool _recheckQueued = false;
   bool _isActing = false;
+  bool _foreground = true;
+  bool _sseHealthy = false;
+  bool _stoppedForMode = false;
 
   ProviderIncomingOrdersNotifier(this._dataSource, this._ref) : super(null) {
-    _startPolling();
+    _foreground = tryRegisterLifecycleObserver(this);
+    _sseHealthy = _ref.read(orderNotificationSseConnectedProvider);
+
+    final initialOnline =
+        _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
+    _syncPolling(initialOnline);
+    _ref.listen<bool>(orderNotificationSseConnectedProvider, (_, healthy) {
+      if (healthy != _sseHealthy) {
+        _sseHealthy = healthy;
+        final isOnline =
+            _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
+        if (isOnline && _foreground && !_stoppedForMode) {
+          _syncPolling(true, skipImmediateCheck: true);
+          if (healthy)
+            unawaited(
+              checkPendingOrders(queueIfBusy: true, source: 'reconnect'),
+            );
+        }
+      }
+    });
     _ref.listen<AsyncValue<OrderNotification>>(
       orderNotificationEventsProvider,
       (_, next) {
-        if (next.valueOrNull?.event == 'ORDER_REQUESTED') {
-          unawaited(checkPendingOrders(queueIfBusy: true));
+        final notice = next.valueOrNull;
+        if (notice?.recipientRole != 'PROVIDER') return;
+        if (notice!.event == 'ORDER_REQUESTED') {
+          unawaited(
+            checkPendingOrders(
+              orderId: notice.orderId,
+              queueIfBusy: true,
+              source: 'sse',
+            ),
+          );
+        } else if (state?.id == notice.orderId ||
+            _loadingOrderId == notice.orderId) {
+          unawaited(checkPendingOrders(queueIfBusy: true, source: 'sse'));
         }
       },
     );
     // Lắng nghe khi thợ chuyển trạng thái Online/Offline
     _ref.listen<AsyncValue<dynamic>>(providerDashboardProvider, (prev, next) {
-      final wasOnline = prev?.value?.isOnline == true;
-      final isNowOnline = next.value?.isOnline == true;
-      if (!wasOnline && isNowOnline) {
-        checkPendingOrders(queueIfBusy: true);
-      } else if (wasOnline && !isNowOnline) {
+      final wasOnline = prev?.valueOrNull?.isOnline == true;
+      final isNowOnline = next.valueOrNull?.isOnline == true;
+      if (isNowOnline) {
+        if (!wasOnline) {
+          _syncPolling(true);
+        }
+      } else {
+        _generation++;
+        _syncPolling(false);
         if (state != null) {
           state = null;
         }
@@ -48,77 +93,116 @@ class ProviderIncomingOrdersNotifier
     });
   }
 
-  void _startPolling() {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
+    final fg = state == AppLifecycleState.resumed;
+    if (_foreground == fg) return;
+    _foreground = fg;
+    final isOnline =
+        _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
+    if (_foreground && isOnline && !_stoppedForMode) {
+      _syncPolling(true, skipImmediateCheck: true);
+      unawaited(checkPendingOrders(queueIfBusy: true, source: 'resume'));
+    } else {
+      _generation++;
+      this.state = null;
+      _cancelTimer();
+    }
+  }
+
+  void stopPolling() {
+    _generation++;
+    _stoppedForMode = true;
+    state = null;
+    _cancelTimer();
+  }
+
+  void _cancelTimer() {
     _pollTimer?.cancel();
-    // Poll dự phòng mỗi 5 giây khi thợ online (khớp SLA nhận đơn 30s; SSE đẩy ngay lập tức)
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _pollTimer = null;
+    _pollInterval = null;
+  }
+
+  void _syncPolling(bool isOnline, {bool skipImmediateCheck = false}) {
+    if (!isOnline || !_foreground || _stoppedForMode) {
+      _cancelTimer();
+      return;
+    }
+    // Khi SSE thực sự đang kết nối, giãn chu kỳ poll dự phòng lên 25s (tiết kiệm 5x request radio);
+    // nếu SSE đứt kết nối thì hạ ngay về 5s để giữ SLA nhận đơn.
+    final desiredInterval = Duration(seconds: _sseHealthy ? 25 : 5);
+    final wasInactive = _pollTimer == null;
+    if (_pollTimer != null && _pollInterval != desiredInterval) {
+      _cancelTimer();
+    }
+    _pollTimer ??= Timer.periodic(desiredInterval, (_) {
       checkPendingOrders();
     });
-    // Gọi ngay lần đầu
-    checkPendingOrders();
+    _pollInterval = desiredInterval;
+    if (wasInactive && !skipImmediateCheck) {
+      // Gọi ngay lần đầu khi chuyển sang trạng thái online / quay lại foreground
+      unawaited(checkPendingOrders(queueIfBusy: true));
+    }
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    tryUnregisterLifecycleObserver(this);
+    _cancelTimer();
     super.dispose();
   }
 
   /// Kiểm tra các đơn hàng mới đang chờ thợ phản hồi
-  Future<void> checkPendingOrders({bool queueIfBusy = false}) async {
-    // Chỉ kiểm tra đơn khi thợ đang BẬT nhận việc (isOnline == true)
-    final dashboard = _ref.read(providerDashboardProvider).value;
-    if (dashboard != null && !dashboard.isOnline) {
-      if (state != null) {
-        state = null;
-      }
+  Future<void> checkPendingOrders({
+    bool queueIfBusy = false,
+    String? orderId,
+    String source = 'polling',
+  }) async {
+    if (!_canReceive) return;
+    if (orderId != null &&
+        (_dismissedOrderIds.contains(orderId) ||
+            state?.id == orderId ||
+            (_isPolling && _loadingOrderId == orderId)))
       return;
-    }
-
     if (_isPolling || _isActing) {
       if (queueIfBusy) _recheckQueued = true;
       return;
     }
+    // The next authoritative list read after the open order closes picks up queued offers.
+    if (orderId != null && state != null && !state!.isExpired) return;
     _isPolling = true;
+    _loadingOrderId = orderId;
     _recheckQueued = false;
-
+    final generation = _generation;
     try {
-      final list = await _dataSource.getPendingOrders();
-      if (!mounted) return;
-      if (list.isEmpty) {
-        if (state != null) {
-          state = null;
-        }
+      if (orderId != null) {
+        debugPrint(
+          '[IncomingOrder] signal source=$source orderId=$orderId at=${DateTime.now().toUtc().toIso8601String()}',
+        );
+      }
+      final list = await _dataSource.getPendingOrders(
+        orderId: orderId,
+        skipped: _dismissedOrderIds,
+      );
+      if (!mounted || generation != _generation || !_canReceive || _isActing)
         return;
+      final offers = list
+          .where((r) => !_dismissedOrderIds.contains(r['id']))
+          .map(IncomingOrderEntity.fromJson)
+          .where((o) => !o.isExpired);
+      if (offers.any((o) => o.id == state?.id)) return;
+      final next = offers.firstOrNull;
+      if (next != null) {
+        debugPrint(
+          '[IncomingOrder] loaded source=$source orderId=${next.id} at=${DateTime.now().toUtc().toIso8601String()}',
+        );
       }
-
-      // Tìm đơn pending đầu tiên chưa bị từ chối/bỏ qua
-      for (final raw in list) {
-        final orderId = raw['id']?.toString();
-        if (orderId == null || _dismissedOrderIds.contains(orderId)) {
-          continue;
-        }
-
-        final parsedOrder = IncomingOrderEntity.fromJson(raw);
-        if (parsedOrder.isExpired) {
-          continue;
-        }
-
-        // Nếu khác đơn hiện tại thì cập nhật để nổ popup
-        if (state?.id != parsedOrder.id) {
-          state = parsedOrder;
-        }
-        return;
-      }
-
-      // Nếu tất cả đơn đã xử lý, bỏ qua hoặc hết hạn
-      if (state != null &&
-          (_dismissedOrderIds.contains(state!.id) || state!.isExpired)) {
-        state = null;
-      }
+      state = next;
     } catch (e) {
       debugPrint('⚠️ [ProviderIncomingOrders] Check error: $e');
     } finally {
+      _loadingOrderId = null;
       _isPolling = false;
       if (_recheckQueued && mounted && !_isActing) {
         _recheckQueued = false;
@@ -130,6 +214,7 @@ class ProviderIncomingOrdersNotifier
   /// Chấp nhận đơn hàng thật qua API
   Future<bool> acceptOrder(String orderId) async {
     if (_isActing) return false;
+    _generation++;
     _isActing = true;
     try {
       await _dataSource.acceptOrder(orderId);
@@ -159,6 +244,7 @@ class ProviderIncomingOrdersNotifier
   /// Từ chối đơn hàng thật qua API
   Future<bool> rejectOrder(String orderId, {String? reason}) async {
     if (_isActing) return false;
+    _generation++;
     _isActing = true;
     try {
       await _dataSource.rejectOrder(
@@ -191,6 +277,7 @@ class ProviderIncomingOrdersNotifier
     _dismissedOrderIds.add(orderId);
     if (state?.id == orderId) {
       state = null;
+      unawaited(checkPendingOrders(queueIfBusy: true));
     }
   }
 }

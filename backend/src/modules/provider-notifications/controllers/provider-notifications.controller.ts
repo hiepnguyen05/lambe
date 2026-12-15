@@ -14,6 +14,7 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { RedisCacheService } from '../../../infrastructure/cache/redis-cache.service';
 import { streamNotifications } from '../../../common/http/stream-notifications';
@@ -35,8 +36,6 @@ const noticeExample = {
   id: '14741a17-16a8-4742-ac20-c0792c3a6d22',
   providerId: 'b476f4b1-1781-4006-a8ca-b5fd06877736',
   event: 'WALLET_LOW_BALANCE',
-  memberId: null,
-  membershipVersion: null,
   readAt: null,
   resolvedAt: null,
   createdAt: '2026-10-30T05:00:00.000Z',
@@ -83,6 +82,7 @@ export class ProviderNotificationsController {
   }
 
   @Get('events')
+  @Throttle({ medium: { limit: 30, ttl: 60_000 } })
   @ApiOperation({
     summary: 'SSE thông báo vận hành mới của owner',
     description:
@@ -99,6 +99,8 @@ export class ProviderNotificationsController {
       query.after,
       (after) => this.notifications.changesSince(user.userId, after),
       (refresh) => this.cache.subscribeOrderNotifications(user.userId, refresh),
+      user.userId,
+      user.authExpiresAt,
     );
   }
 

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../models/partner_service_form_model.dart';
 import '../../utils/currency_utils.dart';
@@ -122,32 +122,42 @@ class PartnerServiceCard extends StatelessWidget {
                   // Giá đề xuất
                   Row(
                     children: [
-                      const Text(
-                        'Giá đề xuất (đ)',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          fontSize: 14,
-                          color: Color(0xFF4B5563),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Giá đề xuất (đ)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 14,
+                                  color: Color(0xFF4B5563),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            if (minPrice != null || maxPrice != null)
+                              GestureDetector(
+                                onTap: () {
+                                  AppDialog.showMessageDialog(
+                                    context,
+                                    title: 'Gợi ý giá',
+                                    message:
+                                        'Giá sàn: ${minPrice ?? 0}đ\nGiá trần: ${maxPrice ?? 'Không giới hạn'}đ\n\nVui lòng đặt giá trong khoảng này.',
+                                  );
+                                },
+                                child: const Icon(
+                                  Icons.info_outline,
+                                  size: 16,
+                                  color: Color(0xFF0F766E),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      if (minPrice != null || maxPrice != null)
-                        GestureDetector(
-                          onTap: () {
-                            AppDialog.showMessageDialog(
-                              context,
-                              title: 'Gợi ý giá',
-                              message:
-                                  'Giá sàn: ${minPrice ?? 0}đ\nGiá trần: ${maxPrice ?? 'Không giới hạn'}đ\n\nVui lòng đặt giá trong khoảng này.',
-                            );
-                          },
-                          child: const Icon(
-                            Icons.info_outline,
-                            size: 16,
-                            color: Color(0xFF0F766E),
-                          ),
-                        ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       SizedBox(
                         width: 110,
                         child: TextFormField(

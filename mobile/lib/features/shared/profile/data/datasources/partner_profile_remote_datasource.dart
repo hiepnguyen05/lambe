@@ -6,8 +6,11 @@ import '../../domain/entities/partner_profile_entity.dart';
 import '../../domain/entities/partner_public_profile_entity.dart';
 
 abstract class PartnerProfileRemoteDataSource {
-  Future<PartnerProfileEntity?> getProfile();
-  Future<PartnerPublicProfileEntity> getPublicProfile(String providerId);
+  Future<PartnerProfileEntity?> getProfile({CancelToken? cancelToken});
+  Future<PartnerPublicProfileEntity> getPublicProfile(
+    String providerId, {
+    CancelToken? cancelToken,
+  });
 }
 
 class DioPartnerProfileRemoteDataSource
@@ -17,16 +20,25 @@ class DioPartnerProfileRemoteDataSource
   DioPartnerProfileRemoteDataSource(this._dio);
 
   @override
-  Future<PartnerPublicProfileEntity> getPublicProfile(String providerId) async {
-    final response = await _dio.get('/providers/$providerId/public');
+  Future<PartnerPublicProfileEntity> getPublicProfile(
+    String providerId, {
+    CancelToken? cancelToken,
+  }) async {
+    final response = await _dio.get(
+      '/providers/$providerId/public',
+      cancelToken: cancelToken,
+    );
     final data = ApiResponseParser.dataMap(response);
     return PartnerPublicProfileEntity.fromJson(data);
   }
 
   @override
-  Future<PartnerProfileEntity?> getProfile() async {
+  Future<PartnerProfileEntity?> getProfile({CancelToken? cancelToken}) async {
     try {
-      final response = await _dio.get('/me/provider/setup');
+      final response = await _dio.get(
+        '/me/provider/setup',
+        cancelToken: cancelToken,
+      );
       final data = ApiResponseParser.dataMap(response);
 
       final id = data['id']?.toString() ?? '';

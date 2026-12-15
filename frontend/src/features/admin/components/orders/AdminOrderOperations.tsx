@@ -16,7 +16,7 @@ import {
 import { apiRequest } from '../../../../lib/api-client'
 import { useDialog } from '../../../../components/ui/dialog-context'
 import { canAccessFeature, type AdminFeature } from '../../auth/admin-permissions'
-import { useAdminAuth } from '../../hooks/useAdminAuth'
+import { useAdminAuth } from '../../hooks/auth/useAdminAuth'
 import { OPERATIONAL_ALERT_LABELS } from '../../utils/operational-alerts'
 
 interface ApiList<T> {

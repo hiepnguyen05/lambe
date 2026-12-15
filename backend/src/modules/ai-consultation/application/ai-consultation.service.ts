@@ -64,7 +64,7 @@ export interface AiConsultationResult {
     currencyCode: string;
   }[];
   suggestedProviders: unknown[];
-  suggestedPosts: Awaited<ReturnType<AiRecommendationsService['posts']>>;
+  suggestedPosts: { id: string }[]; // Older stored replies can contain retired post references.
   nextActions: AiAction[];
   followUpQuestion: string | null;
   conversionPrompt: string | null;
@@ -317,9 +317,6 @@ export class AiConsultationService {
         );
       }
       const service = services[0];
-      const posts = services.length
-        ? await this.recommendations.posts(services.map((item) => item.id))
-        : [];
       let providers: unknown[] = [];
       let needsLocation = false;
       let needsBookingTime = false;
@@ -383,13 +380,8 @@ export class AiConsultationService {
         intent,
         suggestedServices: services,
         suggestedProviders: providers,
-        suggestedPosts: posts,
+        suggestedPosts: [],
         nextActions: [
-          ...posts.map((post) => ({
-            type: 'VIEW_INSPIRATION' as const,
-            label: 'Xem mẫu tham khảo',
-            targetId: post.id,
-          })),
           ...services.map((item) => ({
             type: 'VIEW_SERVICE' as const,
             label: 'Xem dịch vụ',

@@ -204,6 +204,7 @@ describe('OrderOperationalAlertService', () => {
         id: 'alert-stale',
         orderId: 'order-2',
         type: OrderOperationalAlertType.SAFETY_HOLD_STALE,
+        detectedAt: new Date(),
       },
     ]);
     transaction.internalAccount.findMany.mockResolvedValue([
@@ -229,8 +230,8 @@ describe('OrderOperationalAlertService', () => {
     expect(items.map((item) => item.deduplicationKey)).toEqual([
       'order-alert:alert-new:initial:staff-1',
       'order-alert:alert-new:initial:staff-2',
-      'order-alert:alert-stale:escalation:staff-1',
-      'order-alert:alert-stale:escalation:staff-2',
+      'order-alert:alert-stale:escalation:0:staff-1',
+      'order-alert:alert-stale:escalation:0:staff-2',
     ]);
   });
 });

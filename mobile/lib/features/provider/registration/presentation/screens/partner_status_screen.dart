@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../di/partner_providers.dart';
 import '../../domain/entities/provider_application_entity.dart';
 import '../utils/partner_resume_utils.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class PartnerStatusScreen extends ConsumerStatefulWidget {
   const PartnerStatusScreen({super.key});
@@ -173,8 +173,7 @@ class _PartnerStatusScreenState extends ConsumerState<PartnerStatusScreen> {
             ),
           ],
           const SizedBox(height: 28),
-          if (application.status == 'NEEDS_CHANGES' ||
-              application.status == 'DRAFT')
+          if (application.isEditable)
             ElevatedButton.icon(
               onPressed: () =>
                   context.push(partnerRouteForStep(application.resumeStep)),
@@ -189,7 +188,9 @@ class _PartnerStatusScreenState extends ConsumerState<PartnerStatusScreen> {
           else if (application.status == 'REJECTED' ||
               application.status == 'WITHDRAWN')
             ElevatedButton.icon(
-              onPressed: () => context.push('/partner/type'),
+              onPressed: state.isLoading
+                  ? null
+                  : () => startIndividualPartnerRegistration(context, ref),
               icon: const Icon(Icons.replay),
               label: const Text('Đăng ký lại'),
               style: ElevatedButton.styleFrom(
@@ -218,7 +219,7 @@ class _PartnerStatusScreenState extends ConsumerState<PartnerStatusScreen> {
     final date = DateTime.tryParse(raw)?.toLocal();
     return date == null
         ? 'Chưa cập nhật'
-        : DateFormat('dd/MM/yyyy, HH:mm').format(date);
+        : AppDateFormats.dmyCommaHm.format(date);
   }
 }
 

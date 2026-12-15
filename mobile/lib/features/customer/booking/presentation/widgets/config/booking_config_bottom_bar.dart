@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../../domain/entities/booking_draft_entity.dart';
 
@@ -25,7 +25,7 @@ class BookingConfigBottomBar extends StatelessWidget {
         20,
         14,
         20,
-        MediaQuery.of(context).padding.bottom + 14,
+        MediaQuery.paddingOf(context).bottom + 14,
       ),
       decoration: BoxDecoration(
         color: Colors.white,

@@ -18,11 +18,10 @@ final partnerRepositoryProvider = Provider<PartnerRepository>((ref) {
   );
 });
 
-final masterServicesProvider = FutureProvider<List<ServiceCatalogEntity>>((
-  ref,
-) {
-  return ref.watch(partnerRepositoryProvider).getAllServices();
-});
+final masterServicesProvider =
+    FutureProvider.autoDispose<List<ServiceCatalogEntity>>((ref) {
+      return ref.watch(partnerRepositoryProvider).getAllServices();
+    });
 
 final partnerNotifierProvider =
     StateNotifierProvider<

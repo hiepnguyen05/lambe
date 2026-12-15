@@ -114,42 +114,62 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
         return state;
       }
 
-      // Quan trọng: Sử dụng AndroidSettings với forceLocationManager = true
-      // Để nhận ngay lập tức mock location được đẩy từ Android Emulator
+      // Dùng LocationAccuracy.medium (~100m) cho khách hàng: khóa tọa độ nhanh hơn & tiết kiệm pin
       final LocationSettings locationSettings;
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
-          accuracy: LocationAccuracy.high,
+          accuracy: LocationAccuracy.medium,
           forceLocationManager: kDebugMode, // Dùng FusedLocationProvider tiết kiệm pin trên máy thật, LocationManager trên emulator debug
-          intervalDuration: const Duration(seconds: 1),
+          intervalDuration: const Duration(seconds: 2),
           timeLimit: timeout,
         );
       } else {
         locationSettings = AppleSettings(
-          accuracy: LocationAccuracy.high,
+          accuracy: LocationAccuracy.medium,
           timeLimit: timeout,
         );
       }
 
       Position? position;
+      // Ưu tiên dùng vị trí gần nhất còn mới (< 2 phút, độ chính xác <= 200m)
+      // để tránh bật chip GPS không cần thiết
       try {
-        debugPrint(
-          '📍 [UserLocation] Đang lấy tọa độ GPS thực tế từ LocationManager...',
+        final lastKnown = await Geolocator.getLastKnownPosition(
+          forceAndroidLocationManager:
+              defaultTargetPlatform == TargetPlatform.android && kDebugMode,
         );
-        position = await Geolocator.getCurrentPosition(
-          locationSettings: locationSettings,
-        );
-        debugPrint(
-          '📍 [UserLocation] Tọa độ GPS tươi mới: ${position.latitude}, ${position.longitude}',
-        );
-      } catch (gpsError) {
-        debugPrint(
-          '⚠️ [UserLocation] getCurrentPosition lỗi ($gpsError), kiểm tra vị trí gần nhất...',
-        );
+        if (lastKnown != null &&
+            lastKnown.accuracy <= 200 &&
+            DateTime.now().difference(lastKnown.timestamp).inSeconds <= 120) {
+          position = lastKnown;
+          debugPrint(
+            '📍 [UserLocation] Dùng vị trí cached còn mới: ${position.latitude}, ${position.longitude}',
+          );
+        }
+      } catch (_) {}
+
+      if (position == null) {
         try {
-          position = await Geolocator.getLastKnownPosition();
-        } catch (lastKnownError) {
-          debugPrint('⚠️ [UserLocation] getLastKnownPosition lỗi: $lastKnownError');
+          debugPrint(
+            '📍 [UserLocation] Đang lấy tọa độ GPS thực tế từ LocationManager...',
+          );
+          position = await Geolocator.getCurrentPosition(
+            locationSettings: locationSettings,
+          );
+          debugPrint(
+            '📍 [UserLocation] Tọa độ GPS tươi mới: ${position.latitude}, ${position.longitude}',
+          );
+        } catch (gpsError) {
+          debugPrint(
+            '⚠️ [UserLocation] getCurrentPosition lỗi ($gpsError), kiểm tra vị trí gần nhất...',
+          );
+          try {
+            position = await Geolocator.getLastKnownPosition();
+          } catch (lastKnownError) {
+            debugPrint(
+              '⚠️ [UserLocation] getLastKnownPosition lỗi: $lastKnownError',
+            );
+          }
         }
       }
 
@@ -278,10 +298,9 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
     String? city;
 
     try {
-      final placemarks = await Geocoding().placemarkFromCoordinates(
-        position.latitude,
-        position.longitude,
-      );
+      final placemarks = await Geocoding()
+          .placemarkFromCoordinates(position.latitude, position.longitude)
+          .timeout(const Duration(seconds: 4));
 
       if (placemarks.isNotEmpty) {
         final place = placemarks.first;

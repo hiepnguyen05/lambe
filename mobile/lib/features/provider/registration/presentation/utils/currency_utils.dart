@@ -1,92 +1,112 @@
 String numberToVietnameseText(String numStr) {
-  final number = int.tryParse(numStr.replaceAll(RegExp(r'[^0-9]'), ''));
-  if (number == null || number == 0) {
+  final digits = numStr.replaceAll(RegExp(r'[^0-9]'), '');
+  final number = BigInt.tryParse(digits);
+  if (number == null || number <= BigInt.zero) {
     return '';
   }
 
-  String readGroup(int n) {
-    const units = [
-      'không',
-      'một',
-      'hai',
-      'ba',
-      'bốn',
-      'năm',
-      'sáu',
-      'bảy',
-      'tám',
-      'chín',
-    ];
-    int h = n ~/ 100;
-    int t = (n % 100) ~/ 10;
-    int u = n % 10;
+  const units = [
+    'không',
+    'một',
+    'hai',
+    'ba',
+    'bốn',
+    'năm',
+    'sáu',
+    'bảy',
+    'tám',
+    'chín',
+  ];
 
-    String res = '';
+  String readGroup(int n) {
+    assert(n >= 0 && n <= 999);
+    final h = n ~/ 100;
+    final t = (n % 100) ~/ 10;
+    final u = n % 10;
+
+    final buffer = StringBuffer();
     if (h > 0) {
-      res += '${units[h]} trăm ';
+      buffer.write('${units[h]} trăm ');
     }
 
     if (t > 1) {
-      res += '${units[t]} mươi ';
+      buffer.write('${units[t]} mươi ');
       if (u == 1) {
-        res += 'mốt ';
+        buffer.write('mốt ');
       } else if (u == 4) {
-        res += 'tư ';
+        buffer.write('tư ');
       } else if (u == 5) {
-        res += 'lăm ';
+        buffer.write('lăm ');
       } else if (u > 0) {
-        res += '${units[u]} ';
+        buffer.write('${units[u]} ');
       }
     } else if (t == 1) {
-      res += 'mười ';
+      buffer.write('mười ');
       if (u == 5) {
-        res += 'lăm ';
+        buffer.write('lăm ');
       } else if (u > 0) {
-        res += '${units[u]} ';
+        buffer.write('${units[u]} ');
       }
     } else if (t == 0 && u > 0) {
       if (h > 0) {
-        res += 'lẻ ';
+        buffer.write('lẻ ');
       }
-      res += '${units[u]} ';
+      buffer.write('${units[u]} ');
     }
-    return res.trim();
+    return buffer.toString().trim();
   }
 
-  if (number < 1000) {
-    return '${readGroup(number)} đồng';
+  String readThreeDigitPart(int value, String suffix, bool prependZeroHundreds) {
+    if (value == 0) return '';
+    final prefix = prependZeroHundreds && value < 100
+        ? (value < 10 ? 'không trăm lẻ ' : 'không trăm ')
+        : '';
+    final spoken = '$prefix${readGroup(value)}';
+    return suffix.isEmpty ? spoken : '$spoken $suffix';
   }
 
-  String res = '';
-  int million = number ~/ 1000000;
-  int thousand = (number % 1000000) ~/ 1000;
-  int units = number % 1000;
-
-  if (million > 0) {
-    res += '${readGroup(million)} triệu ';
-  }
-  if (thousand > 0) {
-    if (million > 0 && thousand < 100) {
-      if (thousand < 10) {
-        res += 'không trăm lẻ ';
-      } else {
-        res += 'không trăm ';
-      }
+  String readBillionBlock(int block, {required bool hasHigherBlock}) {
+    final parts = <String>[];
+    final specs = [
+      (block ~/ 1000000, 'triệu'),
+      ((block % 1000000) ~/ 1000, 'ngàn'),
+      (block % 1000, ''),
+    ];
+    for (final (value, suffix) in specs) {
+      final formatted = readThreeDigitPart(
+        value,
+        suffix,
+        hasHigherBlock || parts.isNotEmpty,
+      );
+      if (formatted.isNotEmpty) parts.add(formatted);
     }
-    res += '${readGroup(thousand)} ngàn ';
-  }
-  if (units > 0) {
-    if ((million > 0 || thousand > 0) && units < 100) {
-      if (units < 10) {
-        res += 'không trăm lẻ ';
-      } else {
-        res += 'không trăm ';
-      }
-    }
-    res += readGroup(units);
+    return parts.join(' ');
   }
 
-  res = res.trim();
+  final billionBase = BigInt.from(1000000000);
+  final blocks = <int>[];
+  var remaining = number;
+  while (remaining > BigInt.zero) {
+    blocks.add((remaining % billionBase).toInt());
+    remaining = remaining ~/ billionBase;
+  }
+
+  final parts = <String>[];
+  for (var i = blocks.length - 1; i >= 0; i--) {
+    final block = blocks[i];
+    if (block == 0) continue;
+    final spokenBlock = readBillionBlock(
+      block,
+      hasHigherBlock: parts.isNotEmpty,
+    );
+    if (spokenBlock.isEmpty) continue;
+    final billionSuffix = i > 0 ? List.filled(i, 'tỷ').join(' ') : '';
+    parts.add(
+      billionSuffix.isEmpty ? spokenBlock : '$spokenBlock $billionSuffix',
+    );
+  }
+
+  final res = parts.join(' ').trim();
   if (res.isEmpty) {
     return '';
   }

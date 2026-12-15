@@ -60,7 +60,10 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
     );
   }
 
-  Future<String?> toggleOnlineStatus(bool online) async {
+  Future<String?> toggleOnlineStatus(
+    bool online, {
+    Future<bool> Function()? confirmLocation,
+  }) async {
     final previous = state.valueOrNull;
     if (previous == null || _changing || _disposed) return null;
     final generation = _generation, token = _cancel;
@@ -68,10 +71,19 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
     final repository = ref.read(providerDashboardRepositoryProvider);
     _changing = true;
     state = AsyncData(previous.copyWith(isUpdating: true));
+    var writeStarted = false;
     try {
       if (online) {
+        final blocker = await repository.getReceivingBlocker(
+          cancelToken: token,
+        );
+        if (!_current(generation)) return null;
+        if (blocker != null) return blocker;
+        if (confirmLocation != null && !await confirmLocation()) return null;
+        if (!_current(generation)) return null;
         final position = await locations.capture(requestPermission: true);
         if (!_current(generation)) return null;
+        writeStarted = true;
         await repository.goOnline((
           latitude: position.latitude,
           longitude: position.longitude,
@@ -89,6 +101,7 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
         );
         await locations.confirmedOnline(true, seed: position);
       } else {
+        writeStarted = true;
         await repository.goOffline(cancelToken: token);
         if (!_current(generation)) return null;
         state = AsyncData(
@@ -103,6 +116,18 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
       return null;
     } catch (error) {
       if (!_current(generation)) return null;
+      if (!writeStarted) return _message(error);
+      if (online && _isReceivingRejection(error)) {
+        // The online endpoint closes the session before returning a blocker.
+        unawaited(locations.confirmedOnline(false));
+        state = AsyncData(
+          (state.valueOrNull ?? previous).copyWith(
+            isOnline: false,
+            availabilityVerified: true,
+          ),
+        );
+        return _message(error);
+      }
       // A failed write is not proof of either online/offline. Read the server again.
       await locations.reconcileAvailability();
       if (_current(generation)) {
@@ -116,8 +141,30 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
       }
       return _message(error);
     } finally {
-      if (_current(generation)) _changing = false;
+      if (_current(generation)) {
+        _changing = false;
+        final current = state.valueOrNull;
+        if (current?.isUpdating == true) {
+          state = AsyncData(current!.copyWith(isUpdating: false));
+        }
+      }
     }
+  }
+
+  bool _isReceivingRejection(Object error) {
+    if (error is! DioException) return false;
+    final response = error.response;
+    final data = response?.data;
+    return const {400, 403, 409}.contains(response?.statusCode) &&
+        data is Map &&
+        const {
+          'PROVIDER_SAFETY_HOLD',
+          'PROVIDER_SUSPENDED',
+          'PROVIDER_SETUP_INCOMPLETE',
+          'PROVIDER_WORKING_HOURS_REQUIRED',
+          'PROVIDER_ACTIVE_SERVICE_REQUIRED',
+          'PROVIDER_WALLET_BALANCE_TOO_LOW',
+        }.contains(data['code']);
   }
 
   Future<void> refreshAvailability() async {
@@ -161,8 +208,7 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
     if (error is DioException) {
       return ExceptionHandler.extractMessage(
         error,
-        fallback:
-            'Chưa xác nhận được thao tác. Kiểm tra kết nối và tải lại trạng thái.',
+        fallback: 'Chưa xác nhận được thao tác. Kiểm tra kết nối và tải lại trạng thái.',
       );
     }
     return 'Chưa xác nhận được thao tác. Kiểm tra kết nối và tải lại trạng thái.';

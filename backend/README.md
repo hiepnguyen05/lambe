@@ -8,16 +8,16 @@ xác minh.
 Chat/AI cập nhật 30/10: mobile hỗ trợ gửi lại text/ảnh/thẻ dịch vụ bằng cùng
 clientMessageId; AI có API kiểm tra lại card và giá trước thao tác, refresh
 lịch sử theo batch, lọc dữ liệu trước Gemini và fallback khi nhà cung cấp lỗi.
-Xem [AI API](docs/ai-consultation-api.md) và
-[Chat contract](docs/customer-provider-chat-design.md). Cập nhật 13/11 thêm
+Xem [AI API](docs/api/ai-consultation-api.md) và
+[Chat contract](docs/api/customer-provider-chat-design.md). Cập nhật 13/11 thêm
 migration và API đánh giá câu trả lời AI.
 
 Hướng dẫn test bằng Docker/DB riêng, ma trận hai thiết bị và đánh giá Gemini
-opt-in: [Kiểm chứng chat/AI](docs/chat-ai-verification.md). Các số test ghi
+opt-in: [Kiểm chứng chat/AI](docs/quality/chat-ai-verification.md). Các số test ghi
 trong tài liệu là kết quả của đợt 30/10, không phải kiểm tra được chạy lại
 trong lần chỉ cập nhật tài liệu.
 
-Backup/restore thử và cảnh báo API: [Hướng dẫn vận hành](docs/operations-backup-monitoring.md).
+Backup/restore thử và cảnh báo API: [Hướng dẫn vận hành](docs/runbooks/operations-backup-monitoring.md).
 
 ## Stack
 
@@ -35,35 +35,15 @@ API đọc tổng hợp và leaf `ObservabilityMetricsModule`. Push/Orders/Remat
 import leaf module này; không phụ thuộc ngược vào dashboard hoặc internal
 authentication chỉ để ghi counter. Request context ở `common/http/request-context.ts`.
 DB vẫn giữ dữ liệu nghiệp vụ/hàng chờ, Redis giữ cache/vị trí/tín hiệu; không
-thêm tracing backend hoặc kho time series. [Contract](docs/observability-api.md)
-và [runbook](docs/quality-operations-runbook.md) mô tả giới hạn hiện tại.
+thêm tracing backend hoặc kho time series. [Contract](docs/api/observability-api.md)
+và [runbook](docs/quality/quality-operations-runbook.md) mô tả giới hạn hiện tại.
 
-Tài liệu API thành viên đối tác tổ chức (membership, lời mời, quyền owner/worker):
-[Provider Members API](docs/provider-members-api.md) và
-[KYC/lifecycle thành viên](docs/provider-member-verification-api.md). P5A.2 có
-KYC, kiểm duyệt từng ảnh, duyệt/bổ sung/từ chối, gia hạn và đình chỉ/khôi phục.
-[Năng lực thành viên P5B](docs/provider-member-capabilities-api.md) có cấp dịch vụ,
-lịch tuần/nghỉ phép, bán kính, online/GPS/heartbeat và tạm dừng nhận đơn chung.
-[Đặt lịch theo thành viên P5C](docs/organization-booking-api.md) nối Discovery,
-quote, lịch riêng, rematch và thực hiện đơn vào đúng worker. Nhiều worker của
-một tổ chức nhận được đơn cùng giờ; ví và giá vẫn thuộc tổ chức. Đơn cũ không
-gắn member được giữ nguyên theo cơ chế legacy. Quyền chat/review/feed theo
-member đang triển khai P5E; [chat theo đơn P5E.1](docs/organization-order-chat-api.md)
-đã có phòng riêng và thu hồi quyền theo lifecycle. [Tài chính và tiền thu hộ P5D](docs/organization-finance-api.md)
-có báo cáo owner theo kỳ/nhân viên/đơn và lịch sử thu hộ riêng của worker;
-không có ví/lương cá nhân hay xác nhận bàn giao tiền mặt nội bộ.
+Lambe chỉ tiếp nhận hồ sơ và đơn mới cho đối tác cá nhân. Dữ liệu tổ chức cũ
+được giữ để tra cứu đúng quyền trong [chat theo đơn](docs/api/organization-order-chat-api.md),
+[tài chính và tiền thu hộ](docs/api/organization-finance-api.md) và
+[đánh giá](docs/api/organization-member-reviews-api.md).
 
-[Đánh giá theo chuyên viên P5E.2](docs/organization-member-reviews-api.md) ghi
-một review cho cả đối tác và người thực hiện; có điểm riêng từng member,
-phân trang công khai và giữ snapshot của đơn cũ. Khi chưa có đánh giá, điểm
-là `null`; client cần hiển thị trạng thái chưa được đánh giá.
-
-[Feed theo nhân viên P5E.3](docs/organization-member-feed-api.md) cho worker
-đăng sản phẩm dưới tổ chức, kiểm tra chuyên môn, chờ owner duyệt và duyệt lại
-sau khi sửa. Cổng duyệt nội bộ độc lập với việc Lambe ẩn bài; Feed/AI/portfolio
-cùng lọc quyền công khai. Snapshot tác giả và bài cá nhân/legacy được giữ.
-
-[Thông báo vận hành P5E.4](docs/provider-operational-notifications-api.md) tách
+[Thông báo vận hành P5E.4](docs/api/provider-operational-notifications-api.md) tách
 inbox owner khỏi thông báo đơn của worker. Có cảnh báo ví thấp, thành viên
 khóa/nghỉ/tài khoản hạn chế và đối tác đình chỉ; push kiểm tra lại quyền trước
 khi gửi. REST/SSE mới dùng User Access Token của chủ hồ sơ đối tác:
@@ -118,7 +98,7 @@ Tạo file `.env` từ `.env.example`. `JWT_SECRET` và `INTERNAL_JWT_SECRET` ph
 hai giá trị ngẫu nhiên độc lập, mỗi giá trị dài ít nhất 32 ký tự.
 `INTERNAL_JWT_SECRET` không được trùng với `JWT_SECRET` để token
 người dùng và token nội bộ không thể dùng thay thế cho nhau. PostgreSQL local
-mặc định được kết nối tại `localhost:5432`.
+mặc định được kết nối tại `localhost:55433`.
 
 Đặt Firebase service account tại
 `secrets/firebase-service-account.json`. Thư mục này đã bị loại khỏi Git và
@@ -159,32 +139,46 @@ API mặc định chạy tại:
 http://localhost:5000/api
 ```
 
-## Docker Runtime
+## Docker Runtime (PostgreSQL và Redis local)
 
-PostgreSQL chạy trên Neon và Redis chạy trên Upstash. Docker Compose chỉ chạy
-backend NestJS, migration, monitor và OSRM (tùy chọn); không tạo PostgreSQL hay
-Redis container cho ứng dụng. Tham khảo [cấu hình Upstash](docs/upstash-redis.md).
+`docker-compose.yml` chạy PostgreSQL 18 và Redis 7 cùng API. Dữ liệu được giữ trong
+Docker volumes `lambe_postgres18_data` và `lambe_redis_data`; cổng host chỉ mở trên
+`127.0.0.1:55433` và `127.0.0.1:56380`. Container kết nối qua DNS `postgres`
+và `redis`, còn lệnh Prisma chạy trên host dùng URL `127.0.0.1` trong `.env`.
+`docker compose down` không xóa volumes; không dùng `down -v` khi muốn giữ dữ liệu.
 
-API dùng `DATABASE_URL` (Neon pooled), migration dùng `DIRECT_URL` (Neon direct).
-`REDIS_URL` phải là TCP TLS `rediss://` của Upstash. Cả ba URL nằm trong
-`backend/.env`; không đưa chúng vào lệnh hoặc log. Chỉ chạy migration khi đã
-xác nhận đúng Neon database đích.
+### Chuyển dữ liệu Neon sang Docker local
 
-```bash
-docker compose up -d --build
-docker compose ps
-docker compose logs -f lambe_server
+Trên máy có quyền chạy Docker CLI, tại thư mục `backend`:
+
+```powershell
+.\move-neon-to-local.ps1
 ```
 
-API mặc định: `http://localhost:5000/api`. Nếu cổng 5000 đã được dùng,
-đặt `LAMBE_API_HOST_PORT=5001` trong `backend/.env` trước khi khởi động
-Compose. Health: `http://localhost:5000/api/health` (hoặc cổng host đã chọn).
+Script giữ bản gốc `.env.neon-backup` (đã bị Git bỏ qua), dừng API và monitor
+trong lúc sao chép, tạo archive `pg_dump` trong Docker volume `lambe_neon_export`,
+khôi phục bằng `pg_restore` vào database local trống, kiểm tra Prisma migrations,
+sau đó đổi URL trong `.env` và chạy lại stack. Neon không bị sửa hoặc xóa. Nếu
+khôi phục lỗi, script giữ URL cloud và khởi động lại container API/monitor cũ;
+database local có thể đã được khôi phục dở và cần kiểm tra trước khi thử lại.
+Redis là cache/trạng thái ngắn hạn nên được tạo mới, không sao chép từ Upstash;
+phiên đăng nhập và dữ liệu nghiệp vụ lưu trong PostgreSQL vẫn được chuyển.
+Trong lúc API dừng, khách không thể tạo đơn mới; đảm bảo không có ứng dụng khác
+ghi vào Neon trong khoảng sao chép để tránh bỏ sót thay đổi.
 
-OSRM tùy chọn chạy qua `docker compose --profile routing up -d --build`;
-xem [theo dõi đơn hàng](docs/order-tracking.md) để chuẩn bị dữ liệu bản đồ.
-`docker compose down` chỉ dừng các service ứng dụng; dữ liệu Neon và Upstash
-ở ngoài Docker. `docker-compose.test.yml` là stack PostgreSQL/Redis tạm thời
-dành riêng cho kiểm thử có cô lập, không phải cấu hình runtime.
+Sau khi chuyển, kiểm tra:
+
+```powershell
+docker compose ps
+docker compose logs --tail=80 migrate lambe_server
+npm run prisma:status
+```
+
+Health: `http://localhost:5000/api/health`. Monitor cảnh báo là tùy chọn:
+`docker compose --profile monitoring up -d ops_monitor`. OSRM tùy chọn vẫn dùng
+`docker compose --profile routing up -d`. File `docker-compose.test.yml` tạo
+PostgreSQL/Redis tạm thời riêng cho test, không dùng volumes production local.
+
 ## Auth API
 
 ```text
@@ -572,7 +566,7 @@ nại và quy trình xóa Cloudinary trước. Các thử nghiệm tự động 
 database kiểm thử riêng và mock email/upload, không gửi SMS/email thật.
 
 Sau khi được duyệt, đối tác quản lý dịch vụ đang cung cấp và gửi đề xuất thêm/sửa
-dịch vụ qua API; xem [quản lý dịch vụ đối tác](docs/provider-service-management-api.md).
+dịch vụ qua API; xem [quản lý dịch vụ đối tác](docs/api/provider-service-management-api.md).
 
 ## Customer Addresses And Provider Discovery
 
@@ -780,11 +774,11 @@ cam kết chịu tải production. Giờ di chuyển là ước lượng bảo t
 API/traffic. Một hồ sơ thợ hiện chỉ có năng lực phục vụ một đơn cùng lúc.
 
 Contract, ví dụ request/response, giới hạn và cách chạy test PostgreSQL thật:
-[Booking API](docs/booking-api.md). Swagger tương ứng tại `/docs`.
+[Booking API](docs/api/booking-api.md). Swagger tương ứng tại `/docs`.
 Tích hợp SOS, mobile/admin contract và giới hạn vận hành:
-[Order Safety API](docs/order-safety-api.md).
+[Order Safety API](docs/api/order-safety-api.md).
 
-## Provider Wallet, MoMo And SePay Sandbox
+## Provider Wallet and SePay Sandbox
 
 The provider-wallet API is implemented for authenticated user accounts that
 already own an approved provider profile and wallet. Every `/me/provider/wallet`
@@ -793,13 +787,10 @@ route requires `Authorization: Bearer <user_access_token>`.
 ```text
 GET  /api/me/provider/wallet
 GET  /api/me/provider/wallet/transactions
-POST /api/me/provider/wallet/top-ups/momo
 POST /api/me/provider/wallet/top-ups/sepay
 GET  /api/me/provider/wallet/top-ups
 GET  /api/me/provider/wallet/top-ups/:id
 
-POST /api/payments/momo/ipn
-GET  /api/payments/momo/return
 
 POST /api/payments/sepay/ipn
 GET  /api/payments/sepay/checkout/:id
@@ -822,43 +813,16 @@ The wallet summary exposes `balanceAmount`, `heldAmount`, and
 `availableAmount = balanceAmount - heldAmount`; order eligibility must use the
 available amount.
 
-`POST top-ups/momo` nhận `{ "amount": 100000 }` trong khoảng 1.000 đến
-50.000.000 VND và trả `payUrl`, `deeplink`, `qrCodeUrl`. Số dư chỉ được cộng từ
-IPN có chữ ký HMAC-SHA256 hợp lệ và khớp toàn bộ partner/order/request/amount.
-Transaction khóa yêu cầu nạp và ví, sau đó tạo một giao dịch `TOP_UP` có
-idempotency key; callback lặp không cộng tiền lần hai. Redirect không được dùng
-để xác nhận thanh toán.
+SePay is the active wallet top-up integration. Existing MoMo top-ups remain
+available in wallet history for reconciliation. New SePay top-ups accept 1,000
+through 50,000,000 VND. The wallet summary reports whether SePay top-ups are
+available on the current deployment.
 
-Cấu hình sandbox:
-
-```env
-MOMO_ENABLED="true"
-MOMO_ENDPOINT="https://test-payment.momo.vn/v2/gateway/api/create"
-MOMO_PARTNER_CODE="..."
-MOMO_ACCESS_KEY="..."
-MOMO_SECRET_KEY="..."
-MOMO_IPN_URL="https://<ngrok-domain>/api/payments/momo/ipn"
-MOMO_REDIRECT_URL="https://<ngrok-domain>/api/payments/momo/return"
-```
-
-Chạy tunnel giới hạn route bằng policy đã lưu trong repo:
+To expose the SePay sandbox routes with the repository's ngrok policy:
 
 ```powershell
-ngrok http 5000 --traffic-policy-file .\ngrok-momo-policy.yml
+ngrok http 5000 --traffic-policy-file .\ngrok-sepay-policy.yml
 ```
-
-Policy chỉ công khai hai endpoint MoMo; các API còn lại trả `404`. Yêu cầu nạp
-chưa hoàn tất hết hạn sau 30 phút. Migration tương ứng:
-
-```text
-20261009160000_momo_wallet_top_ups
-```
-
-`MOMO_ENABLED=false` disables only payment creation and is the safe default
-until valid sandbox credentials are configured. It does not disable wallet
-summary or history endpoints. Sandbox still requires sandbox-specific Partner
-Code, Access Key, and Secret Key; ngrok only supplies public HTTPS callback
-URLs and does not replace those credentials.
 
 SePay uses the official `sepay-pg-node` SDK. Creating a SePay top-up returns a
 Lambe `payUrl`; opening it submits the signed one-time payment form to SePay.
@@ -931,7 +895,7 @@ Troubleshooting:
 ## Internal account operations
 
 Hợp đồng API, ma trận role, quy tắc redaction và bằng chứng kiểm thử chi tiết:
-[`docs/operations-api.md`](docs/operations-api.md).
+[`docs/api/operations-api.md`](docs/api/operations-api.md).
 
 After the database migration, an existing admin can manage staff using an
 internal Bearer access token. `MAIL_ENABLED=true` and working SMTP are required
@@ -973,85 +937,13 @@ responses omit them. `GET /api/admin/orders/:id/evidence/:evidenceId` is
 admin-only and returns a short-lived signed URL for private evidence after an
 audit entry is written. No public Cloudinary identifier is returned.
 
-## Beauty Feed
+## Beauty Feed retirement
 
-Module `social-feed` provides a public beauty portfolio feed and authenticated
-social actions. Public routes support cursor pagination, post detail, comments,
-and replies:
-
-```text
-GET /api/feed/posts
-GET /api/feed/posts/:id
-GET /api/feed/posts/:id/comments
-GET /api/feed/posts/:id/comments/:commentId/replies
-```
-
-Authenticated user routes use the normal Lambe user access token:
-
-```text
-GET    /api/me/feed/posts
-POST   /api/me/feed/posts
-PATCH  /api/me/feed/posts/:id
-DELETE /api/me/feed/posts/:id
-GET    /api/me/feed/following
-GET    /api/me/feed/saved
-GET    /api/me/feed/mine
-GET    /api/me/feed/posts/:id
-GET    /api/me/feed/posts/:id/manage
-POST   /api/me/feed/posts/:id/organization-review
-PUT    /api/me/feed/posts/:id/like
-DELETE /api/me/feed/posts/:id/like
-PUT    /api/me/feed/posts/:id/save
-DELETE /api/me/feed/posts/:id/save
-PUT    /api/me/feed/providers/:id/follow
-DELETE /api/me/feed/providers/:id/follow
-POST   /api/me/feed/posts/:id/comments
-DELETE /api/me/feed/posts/:id/comments/:commentId
-POST   /api/me/feed/posts/:id/reports
-```
-
-An active provider owner or a qualified active organization worker can create
-posts. Worker posts require owner approval; edits require approval again.
-Platform HIDDEN and organization PENDING/REJECTED are independent visibility
-gates shared by Feed, AI and provider portfolios. Creating a post uses
-`multipart/form-data`: `caption`, `providerServiceIds` as a JSON array,
-`includesCustomer`, `hasCustomerConsent`, and repeated `files`. A post accepts
-either 1-6 JPEG/PNG/WEBP images (5 MB each, 30 MB total) or one MP4 (30 MB,
-60 seconds). It must reference 1-5 active services owned by that provider. When
-customer imagery is present, consent must be explicitly confirmed. Cloudinary
-uploads strip EXIF/GPS metadata.
-
-The optional `memberId` chooses the caller's own organization membership;
-authorship/version are derived by the backend. `/me/feed/mine` is scoped to
-owner organization posts or the worker's own current membership/version.
-Use `/posts/:id/manage` for pending/hidden/private management. Owner decisions
-require the current `revisionNumber`; see [P5E.3 API contract](docs/organization-member-feed-api.md).
-
-Authenticated discovery `/api/me/feed/posts` uses the same public visibility
-and cursor rules, with batched viewer flags; its response is `private, no-store`.
-The public list intentionally has false viewer flags even when a token is sent.
-See [Beauty Feed integration](docs/beauty-feed-api.md) for mobile contracts and
-remaining device QA. This endpoint does not alter moderation or organization scope.
-
-Internal moderation uses the internal access token and requires `ADMIN` or
-`MODERATOR`:
-
-```text
-GET   /api/internal/feed/reports
-PATCH /api/internal/feed/posts/:id/status
-PATCH /api/internal/feed/reports/:id
-```
-
-Post states are `PUBLISHED`, `HIDDEN`, and `DELETED`. Provider deletion is soft;
-moderation actions are audited. Feed media currently uses public Cloudinary
-delivery URLs, so hiding a post stops API distribution but does not revoke a URL
-that was already shared. No extra feed-specific upload preset is required: the
-existing `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
-`CLOUDINARY_API_SECRET` configuration is used for signed backend uploads.
-
-The database schema is created by migration
-`20261023000000_social_feed`. Swagger contains the full request contracts under
-`Beauty Feed`, `Beauty Feed Moderation` and `Organization Feed Management`.
+Migration `20261214000000_retire_feed_cache_triggers` stops shared tables
+from adding Feed cache events. Migration `20261214143000_retire_feed_data`
+removes the Feed tables, types and columns. Apply the data migration after
+the backend stops serving Feed endpoints and the Feed media inventory has
+been cleared. Prisma retains the earlier migrations in its history.
 
 ## Scripts
 
@@ -1078,12 +970,12 @@ npm run admin:create -- --username admin --name "System Admin"
 Quality/operations P6 adds ADMIN-only `GET /api/admin/observability`, bounded
 HTTP/SSE/queue metrics, worker health and Redis reconnect recovery. The full
 response contract, field units, errors and frontend rules are in
-[Observability API](docs/observability-api.md). See the
-[operations runbook](docs/quality-operations-runbook.md),
-[verification report](docs/quality-verification-2026-10-30.md),
-[security evidence](docs/quality-security-evidence.md),
-[performance baseline](docs/quality-performance-baseline.md), and
-[OpenAPI compatibility checks](docs/quality-openapi-compatibility.md).
+[Observability API](docs/api/observability-api.md). See the
+[operations runbook](docs/quality/quality-operations-runbook.md),
+[verification report](docs/quality/quality-verification-2026-10-30.md),
+[security evidence](docs/quality/quality-security-evidence.md),
+[performance baseline](docs/quality/quality-performance-baseline.md), and
+[OpenAPI compatibility checks](docs/quality/quality-openapi-compatibility.md).
 P5 development remains paused. These checks do not move payment gateways out
 of sandbox or add payouts.
 

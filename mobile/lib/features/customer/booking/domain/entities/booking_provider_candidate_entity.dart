@@ -20,6 +20,8 @@ class BookingProviderCandidateEntity extends Equatable {
   final bool requiresProviderConfirmation;
   final String providerServiceId;
   final int priceAmount;
+  final int? minServicePriceAmount;
+  final List<String> categoryNames;
   final int durationMinutes;
   final double? rating;
   final int reviewCount;
@@ -45,6 +47,8 @@ class BookingProviderCandidateEntity extends Equatable {
     this.requiresProviderConfirmation = true,
     required this.providerServiceId,
     required this.priceAmount,
+    this.minServicePriceAmount,
+    this.categoryNames = const [],
     this.durationMinutes = 60,
     this.rating,
     this.reviewCount = 0,
@@ -121,6 +125,11 @@ class BookingProviderCandidateEntity extends Equatable {
           json['requiresProviderConfirmation'] ?? true,
       providerServiceId: providerServiceId,
       priceAmount: price,
+      minServicePriceAmount: (json['minServicePriceAmount'] as num?)?.toInt(),
+      categoryNames: (json['categoryNames'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
       durationMinutes: duration,
       rating: (ratingValue as num?)?.toDouble(),
       reviewCount:
@@ -152,6 +161,8 @@ class BookingProviderCandidateEntity extends Equatable {
     requiresProviderConfirmation,
     providerServiceId,
     priceAmount,
+    minServicePriceAmount,
+    categoryNames,
     durationMinutes,
     rating,
     reviewCount,

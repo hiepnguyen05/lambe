@@ -11,7 +11,6 @@ import {
   ProviderApplicationStatus,
   ProviderDocumentType,
   ProviderServiceSuggestionStatus,
-  ProviderType,
   ReviewStatus,
   UserRole,
 } from '@prisma/client';
@@ -138,7 +137,6 @@ export class ProviderApplicationReviewService {
           current.experienceYears,
           current.documents,
           true,
-          current.providerType === ProviderType.ORGANIZATION,
         );
       const updated = await transaction.providerApplicationService.updateMany({
         where: { id: itemId, applicationId },
@@ -197,7 +195,6 @@ export class ProviderApplicationReviewService {
               current.experienceYears,
               projectedDocuments,
               true,
-              current.providerType === ProviderType.ORGANIZATION,
             );
             eligibleServiceIds.push(item.id);
           } catch (error: unknown) {
@@ -434,32 +431,14 @@ export class ProviderApplicationReviewService {
     const verifiedServices = application.services.filter(
       (item) => item.status === ReviewStatus.VERIFIED,
     );
-    const displayName =
-      application.providerType === ProviderType.INDIVIDUAL
-        ? application.legalFullName
-        : application.organizationName;
+    const displayName = application.legalFullName;
     if (!displayName) {
       throw new BadRequestException('Hồ sơ thiếu tên hiển thị nhà cung cấp.');
     }
 
-    // Share the user lock with membership acceptance/application creation.
     await transaction.$queryRaw(Prisma.sql`
       SELECT "id" FROM "users" WHERE "id" = ${application.userId} FOR UPDATE
     `);
-    const membership = await transaction.providerMember.findFirst({
-      where: {
-        userId: application.userId,
-        canProvideServices: true,
-        status: { not: 'LEFT' },
-      },
-      select: { id: true },
-    });
-    if (membership) {
-      throw new ConflictException(
-        'Tài khoản đang có membership cung cấp dịch vụ.',
-      );
-    }
-
     const user = await transaction.user.findUnique({
       where: { id: application.userId },
       select: { avatarPublicId: true },
@@ -508,21 +487,6 @@ export class ProviderApplicationReviewService {
         biography: application.biography,
         experienceYears: application.experienceYears,
         wallet: { create: {} },
-        members: {
-          create: {
-            userId: application.userId,
-            role: 'OWNER',
-            status: 'ACTIVE',
-            canProvideServices:
-              application.providerType === ProviderType.INDIVIDUAL,
-            displayName:
-              application.legalFullName ??
-              application.representativeName ??
-              application.organizationName ??
-              'Chủ cơ sở',
-            avatarUrl: avatar.secureUrl,
-          },
-        },
         services: {
           create: verifiedServices.map((item) => ({
             serviceId: item.serviceId,
@@ -682,18 +646,13 @@ export class ProviderApplicationReviewService {
     userId: string;
     email: string | null;
     legalFullName: string | null;
-    organizationName: string | null;
-    providerType: ProviderType;
     revisionNumber: number;
   }) {
     return {
       applicationId: application.id,
       userId: application.userId,
       email: application.email,
-      displayName:
-        application.providerType === ProviderType.INDIVIDUAL
-          ? application.legalFullName
-          : application.organizationName,
+      displayName: application.legalFullName,
       revisionNumber: application.revisionNumber,
     };
   }

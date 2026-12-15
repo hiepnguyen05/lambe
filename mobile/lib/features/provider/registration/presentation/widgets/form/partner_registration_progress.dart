@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 
 enum PartnerRegistrationStep {
-  type('Loại hình'),
   info('Thông tin'),
   services('Dịch vụ'),
   identity('Danh tính'),

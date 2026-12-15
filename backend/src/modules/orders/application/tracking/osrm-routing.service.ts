@@ -21,6 +21,14 @@ export class OsrmRoutingService {
     destination: { latitude: number; longitude: number },
   ): Promise<number | null> {
     if (
+      !Number.isFinite(origin.latitude) ||
+      !Number.isFinite(origin.longitude) ||
+      !Number.isFinite(destination.latitude) ||
+      !Number.isFinite(destination.longitude)
+    ) {
+      return null;
+    }
+    if (
       origin.latitude === destination.latitude &&
       origin.longitude === destination.longitude
     ) {
@@ -37,6 +45,7 @@ export class OsrmRoutingService {
     const url = `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?overview=false&steps=false`;
     try {
       const response = await fetch(url, {
+        redirect: 'error',
         signal: AbortSignal.timeout(QUOTE_DISTANCE_TIMEOUT_MS),
       });
       if (!response.ok) return null;
@@ -57,12 +66,23 @@ export class OsrmRoutingService {
     origin: { latitude: number; longitude: number },
     destination: { latitude: number; longitude: number },
   ): Promise<TrackingRoute | null> {
+    if (
+      !Number.isFinite(origin.latitude) ||
+      !Number.isFinite(origin.longitude) ||
+      !Number.isFinite(destination.latitude) ||
+      !Number.isFinite(destination.longitude)
+    ) {
+      return null;
+    }
     const baseUrl = process.env.OSRM_URL;
     if (!baseUrl) return null;
     const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
     const url = `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`;
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      const response = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(2500),
+      });
       if (!response.ok) return null;
       const payload: unknown = await response.json();
       if (!isRouteResponse(payload)) return null;

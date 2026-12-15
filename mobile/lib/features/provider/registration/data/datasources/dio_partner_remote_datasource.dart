@@ -62,10 +62,18 @@ class DioPartnerRemoteDataSource implements PartnerRemoteDataSource {
   }
 
   @override
-  Future<void> uploadDocument(String id, String type, UploadPayload upload) {
-    final formData = FormData.fromMap({
-      'file': MultipartFile.fromBytes(upload.bytes, filename: upload.fileName),
-    });
+  Future<void> uploadDocument(
+    String id,
+    String type,
+    UploadPayload upload,
+  ) async {
+    final filePart = upload.filePath != null
+        ? await MultipartFile.fromFile(
+            upload.filePath!,
+            filename: upload.fileName,
+          )
+        : MultipartFile.fromBytes(upload.bytes, filename: upload.fileName);
+    final formData = FormData.fromMap({'file': filePart});
     return _voidRequest(
       () => _dio.post(ApiEndpoints.providerDocument(id, type), data: formData),
     );

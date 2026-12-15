@@ -25,7 +25,7 @@ class SelectProviderBottomBar extends StatelessWidget {
         16,
         12,
         16,
-        MediaQuery.of(context).padding.bottom + 12,
+        MediaQuery.paddingOf(context).bottom + 12,
       ),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -55,6 +55,8 @@ class SelectProviderBottomBar extends StatelessWidget {
                     ? CachedNetworkImage(
                         imageUrl: selectedCandidate!.avatarUrl!,
                         fit: BoxFit.cover,
+                        memCacheWidth: 126,
+                        memCacheHeight: 126,
                         placeholder: (_, __) => const Icon(
                           Icons.person_rounded,
                           size: 20,

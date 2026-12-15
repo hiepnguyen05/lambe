@@ -2,14 +2,23 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/network/dio_client.dart';
+import 'package:mobile/core/storage/secure_storage_service.dart';
 
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 
 import '../../data/datasources/provider_notifications_remote_datasource.dart';
+import '../../data/push_device_service.dart';
 import '../../data/repositories/notifications_repository_impl.dart';
 import '../../domain/entities/app_notification_entity.dart';
 import '../../domain/repositories/notifications_repository.dart';
+
+final pushDeviceServiceProvider = Provider<PushDeviceService>((ref) {
+  return PushDeviceService(
+    ref.watch(dioProvider),
+    ref.watch(secureStorageProvider),
+  );
+});
 
 final notificationsRepositoryProvider = Provider<NotificationsRepository>((
   ref,

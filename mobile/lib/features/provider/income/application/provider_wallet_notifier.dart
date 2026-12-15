@@ -40,16 +40,6 @@ class ProviderWalletNotifier extends StateNotifier<ProviderWalletState> {
     }
   }
 
-  Future<TopUpResponseEntity?> createMomoTopUp(double amount) async {
-    try {
-      final topUp = await _repository.createMomoTopUp(amount);
-      return topUp;
-    } catch (e) {
-      if (mounted) state = state.copyWith(error: 'Tạo mã MoMo thất bại: $e');
-      return null;
-    }
-  }
-
   Future<TopUpResponseEntity?> createSepayTopUp(double amount) async {
     try {
       final topUp = await _repository.createSepayTopUp(amount);

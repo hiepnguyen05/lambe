@@ -8,6 +8,7 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Res,
@@ -35,7 +36,10 @@ export class SePayWebhookController {
 
   @Get('checkout/:id')
   @ApiExcludeEndpoint()
-  async checkout(@Param('id') id: string, @Res() response: Response) {
+  async checkout(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() response: Response,
+  ) {
     const page = await this.wallet.getSePayCheckoutPage(id);
     response
       .status(HttpStatus.OK)

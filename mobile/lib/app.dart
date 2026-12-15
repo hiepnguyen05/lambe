@@ -26,15 +26,21 @@ class _LambeAppState extends ConsumerState<LambeApp> {
       theme: AppTheme.lightTheme,
       routerConfig: goRouter,
       scaffoldMessengerKey: _messengerKey,
-      builder: (context, child) => PushNotificationCoordinator(
-        router: goRouter,
-        messengerKey: _messengerKey,
-        child: OrderNotificationCoordinator(
-          router: goRouter,
-          messengerKey: _messengerKey,
-          child: child ?? const SizedBox.shrink(),
-        ),
-      ),
+      builder: (context, child) {
+        return MediaQuery.withClampedTextScaling(
+          minScaleFactor: 1.0,
+          maxScaleFactor: 1.3,
+          child: PushNotificationCoordinator(
+            router: goRouter,
+            messengerKey: _messengerKey,
+            child: OrderNotificationCoordinator(
+              router: goRouter,
+              messengerKey: _messengerKey,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/order_countdown.dart';
+import 'package:mobile/core/widgets/common/order_countdown.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ProviderOrderBottomBar extends StatelessWidget {
   final String status;
@@ -53,7 +53,7 @@ class ProviderOrderBottomBar extends StatelessWidget {
           16,
           12,
           16,
-          MediaQuery.of(context).padding.bottom + 12,
+          MediaQuery.paddingOf(context).bottom + 12,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -101,7 +101,7 @@ class ProviderOrderBottomBar extends StatelessWidget {
           16,
           12,
           16,
-          MediaQuery.of(context).padding.bottom + 12,
+          MediaQuery.paddingOf(context).bottom + 12,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -183,7 +183,7 @@ class ProviderOrderBottomBar extends StatelessWidget {
             : waiting
             ? departureAvailableAt == null || scheduledAt == null
                   ? 'Tải lại đơn để kiểm tra thời điểm được khởi hành.'
-                  : 'Có thể khởi hành từ ${DateFormat('HH:mm · dd/MM').format(departureAvailableAt!.toLocal())}'
+                  : 'Có thể khởi hành từ ${AppDateFormats.hmDotDm.format(departureAvailableAt!.toLocal())}'
             : null,
         primary: ElevatedButton.icon(
           onPressed: isActionLoading || waiting || expired
@@ -381,7 +381,7 @@ class ProviderOrderBottomBar extends StatelessWidget {
         16,
         10,
         16,
-        MediaQuery.of(context).padding.bottom + 12,
+        MediaQuery.paddingOf(context).bottom + 12,
       ),
       decoration: const BoxDecoration(
         color: Colors.white,

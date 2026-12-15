@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -49,10 +50,17 @@ class ProviderOrderCustomerSection extends StatelessWidget {
               height: 46,
               color: const Color(0xFFEFF6F5),
               child: avatarUrl != null && avatarUrl.startsWith('http')
-                  ? Image.network(
-                      avatarUrl,
+                  ? CachedNetworkImage(
+                      imageUrl: avatarUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(
+                      memCacheWidth: 138,
+                      memCacheHeight: 138,
+                      placeholder: (_, __) => const Icon(
+                        Icons.person_rounded,
+                        color: AppColors.primary,
+                        size: 24,
+                      ),
+                      errorWidget: (_, __, ___) => const Icon(
                         Icons.person_rounded,
                         color: AppColors.primary,
                         size: 24,

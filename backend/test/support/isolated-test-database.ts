@@ -75,7 +75,6 @@ function authorizedDevelopmentTarget(env: NodeJS.ProcessEnv): boolean {
     'FIREBASE_ENABLED',
     'CLOUDINARY_ENABLED',
     'MAIL_ENABLED',
-    'MOMO_ENABLED',
     'SEPAY_ENABLED',
     'GEMINI_ENABLED',
     'GEMINI_WEB_SEARCH_ENABLED',

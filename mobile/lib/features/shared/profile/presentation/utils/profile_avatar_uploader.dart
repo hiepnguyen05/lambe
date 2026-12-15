@@ -4,7 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'package:mobile/core/network/upload_payload.dart';
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 /// Mở bộ chọn ảnh từ thư viện, xem trước và tải lên ảnh đại diện tài khoản.
@@ -59,6 +59,7 @@ Future<void> pickAndUploadProfileAvatar(
                 imageBytes,
                 width: 140,
                 height: 140,
+                cacheWidth: 360,
                 fit: BoxFit.cover,
               ),
             ),

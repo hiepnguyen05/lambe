@@ -1,8 +1,8 @@
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
-final _amount = NumberFormat.decimalPattern('vi_VN');
-final _time = DateFormat('HH:mm · dd/MM/yyyy');
+final _time = AppDateFormats.hmDotDmy;
 String addOnMoney(int value, String currency) =>
-    '${_amount.format(value)} ${currency == 'VND' ? 'đ' : currency}';
+    '${CurrencyUtils.vndDecimal.format(value)} ${currency == 'VND' ? 'đ' : currency}';
 String addOnTime(DateTime value) =>
     _time.format(value.toUtc().add(const Duration(hours: 7)));

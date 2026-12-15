@@ -94,7 +94,6 @@ function createContext() {
   const transaction = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: applicationId }]),
     providerProfile,
-    providerMember: { findFirst: jest.fn().mockResolvedValue(null) },
     providerApplicationTermsAcceptance,
     service,
     providerApplication,
@@ -147,23 +146,11 @@ function createContext() {
     baseApplication,
     standardService,
     notifications,
-    providerMember: transaction.providerMember,
   };
 }
 
 describe('ProviderApplicationsService', () => {
   beforeEach(() => jest.clearAllMocks());
-
-  it('does not create a separate provider application while a serving membership is reserved', async () => {
-    const { serviceUnderTest, providerMember, prisma } = createContext();
-    providerMember.findFirst.mockResolvedValue({ id: 'reserved-member' });
-    await expect(
-      serviceUnderTest.create(userId, {
-        providerType: ProviderType.INDIVIDUAL,
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.providerApplication.create).not.toHaveBeenCalled();
-  });
 
   it('rejects a proposed price outside the admin range', async () => {
     const { applicationServices } = createContext();

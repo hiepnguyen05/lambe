@@ -1,4 +1,4 @@
-import type { ProviderProfileStatus } from '../../../hooks/useAdminProviders';
+import type { ProviderProfileStatus } from '../../../hooks/providers/useAdminProviders';
 
 const styles: Record<ProviderProfileStatus, string> = {
   ACTIVE: 'border-emerald-200 bg-emerald-50 text-emerald-700',

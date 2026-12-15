@@ -20,7 +20,9 @@ export class UploadImageService {
     actorId: string,
     request: RequestMetadata,
   ): Promise<UploadResult> {
-    const result = await this.storage.uploadImage(buffer, `lambe/${folder}`);
+    const result = await this.storage.uploadImage(buffer, `lambe/${folder}`, {
+      allowSvg: true,
+    });
 
     await this.auditService.record(
       {

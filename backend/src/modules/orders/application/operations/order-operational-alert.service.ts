@@ -111,16 +111,16 @@ export class OrderOperationalAlertService {
       >(Prisma.sql`
         WITH candidates("orderId", "type", "enteredAt", "dueAt") AS (
           SELECT "id", 'ACCEPTED_START_OVERDUE', GREATEST(COALESCE("acceptedAt", "updatedAt"), "updatedAt"), "expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
-          FROM "service_orders" WHERE "status" = 'ACCEPTED' AND "expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute' <= NOW()
+          FROM "service_orders" WHERE "status" = 'ACCEPTED' AND "expectedStartAt" <= NOW() - ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
           UNION ALL
           SELECT "id", 'EN_ROUTE_OVERDUE', COALESCE("enRouteAt", "updatedAt"), "expectedStartAt" + ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute'
-          FROM "service_orders" WHERE "status" = 'EN_ROUTE' AND "expectedStartAt" + ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute' <= NOW()
+          FROM "service_orders" WHERE "status" = 'EN_ROUTE' AND "expectedStartAt" <= NOW() - ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute'
           UNION ALL
           SELECT "id", 'ARRIVAL_START_OVERDUE', COALESCE("arrivedAt", "updatedAt"), COALESCE("arrivedAt", "updatedAt") + ${ARRIVED_OVERDUE_MINUTES} * INTERVAL '1 minute'
-          FROM "service_orders" WHERE "status" = 'ARRIVED' AND COALESCE("arrivedAt", "updatedAt") + ${ARRIVED_OVERDUE_MINUTES} * INTERVAL '1 minute' <= NOW()
+          FROM "service_orders" WHERE "status" = 'ARRIVED' AND COALESCE("arrivedAt", "updatedAt") <= NOW() - ${ARRIVED_OVERDUE_MINUTES} * INTERVAL '1 minute'
           UNION ALL
           SELECT "id", 'SERVICE_COMPLETION_OVERDUE', COALESCE("startedAt", "updatedAt"), "expectedEndAt" + INTERVAL '60 minutes'
-          FROM "service_orders" WHERE "status" = 'IN_PROGRESS' AND "expectedEndAt" + INTERVAL '60 minutes' <= NOW()
+          FROM "service_orders" WHERE "status" = 'IN_PROGRESS' AND "expectedEndAt" <= NOW() - INTERVAL '60 minutes'
           UNION ALL
           SELECT o."id", 'SAFETY_HOLD_STALE', COALESCE(i."createdAt", o."updatedAt"), COALESCE(i."createdAt", o."updatedAt") + INTERVAL '15 minutes'
           FROM "service_orders" o LEFT JOIN "order_safety_incidents" i ON i."orderId" = o."id"
@@ -169,7 +169,6 @@ export class OrderOperationalAlertService {
           select: {
             id: true,
             customerId: true,
-            assignedMemberUserId: true,
             provider: { select: { userId: true } },
           },
         });
@@ -196,7 +195,7 @@ export class OrderOperationalAlertService {
             },
           ],
         },
-        select: { id: true, orderId: true, type: true },
+        select: { id: true, orderId: true, type: true, detectedAt: true },
         orderBy: { detectedAt: 'desc' },
         take: 200,
       });
@@ -233,7 +232,7 @@ export class OrderOperationalAlertService {
               text: `Cảnh báo ${alert.type} cho đơn ${alert.orderId} chưa được nhận xử lý. Vui lòng kiểm tra trang vận hành.`,
               html: '',
             },
-            deduplicationKey: `order-alert:${alert.id}:escalation:${recipient.id}`,
+            deduplicationKey: `order-alert:${alert.id}:escalation:${Math.floor((Date.now() - alert.detectedAt.getTime()) / (6 * 60 * 60_000))}:${recipient.id}`,
           })),
         ),
       ];

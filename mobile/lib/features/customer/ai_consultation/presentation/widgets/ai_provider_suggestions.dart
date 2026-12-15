@@ -1,8 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/feedback/app_press_scale.dart';
 
 import '../../domain/entities/ai_consultation_entities.dart';
 
@@ -39,27 +40,23 @@ class AiProviderSuggestions extends StatelessWidget {
               .map(
                 (provider) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Material(
-                    color: AppColors.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: () => onProviderSelected(provider),
+                  child: AppPressScale(
+                    child: Material(
+                      color: AppColors.surface,
                       borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppColors.outlineVariant.withValues(alpha: 0.5),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.02),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
+                      child: InkWell(
+                        onTap: () => onProviderSelected(provider),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.outlineVariant.withValues(
+                                alpha: 0.28,
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
                         child: Row(
                           children: [
                             _ProviderAvatar(provider: provider),
@@ -134,10 +131,10 @@ class AiProviderSuggestions extends StatelessWidget {
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.secondaryContainer.withValues(
-                                  alpha: 0.5,
+                                color: AppColors.primaryFixed.withValues(
+                                  alpha: 0.35,
                                 ),
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -166,6 +163,7 @@ class AiProviderSuggestions extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ),
                 ),
               ),
         ],
@@ -175,7 +173,7 @@ class AiProviderSuggestions extends StatelessWidget {
 
   String _price(int amount) {
     if (amount <= 0) return 'Liên hệ';
-    return '${NumberFormat.decimalPattern('vi_VN').format(amount)} đ';
+    return '${CurrencyUtils.vndDecimal.format(amount)} đ';
   }
 
   String _priceSummary(AiSuggestedProviderEntity provider) {

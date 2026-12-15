@@ -29,6 +29,7 @@ describe('PushDevicesService', () => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       upsert: jest.fn().mockResolvedValue(device),
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
     };
     const prisma = {
       userPushDevice,

@@ -1,5 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { ServicesQueryService } from './services-query.service';
+import { ServiceCacheService } from './service-cache.service';
+import { serviceReviewSummaryCacheKey } from '../../../common/cache/marketplace-cache.constants';
 import {
   ServiceCategoryStatus,
   ServiceStatus,
@@ -167,6 +169,8 @@ describe('ServicesQueryService', () => {
     const cache = {
       getActive: jest.fn().mockResolvedValue(null),
       setActive: jest.fn().mockResolvedValue(undefined),
+      getReviewSummaries: jest.fn().mockResolvedValue(new Map()),
+      setReviewSummaries: jest.fn().mockResolvedValue(undefined),
     };
     const richService = new ServicesQueryService(
       prisma as never,
@@ -206,6 +210,134 @@ describe('ServicesQueryService', () => {
           customerName: 'Thu Hà',
         }),
       ],
+    });
+  });
+
+  describe('cached public review summaries', () => {
+    const reviewed = PUBLIC_SERVICE;
+    const unrated = {
+      ...PUBLIC_SERVICE,
+      id: 'unrated',
+      category: { slug: 'nail' },
+    };
+    const summary = { count: 4, averageRating: 4.75 };
+    const empty = { count: 0, averageRating: null };
+    const key = serviceReviewSummaryCacheKey;
+
+    function setup() {
+      const values = new Map<string, unknown>();
+      const cache = {
+        get: jest.fn().mockResolvedValue([reviewed, unrated]),
+        getMany: jest.fn((keys: string[]) =>
+          Promise.resolve(keys.map((id) => values.get(id) ?? null)),
+        ),
+        set: jest.fn((id: string, value: unknown) => {
+          values.set(id, value);
+          return Promise.resolve();
+        }),
+      };
+      const query = jest
+        .fn()
+        .mockResolvedValue([{ serviceId: reviewed.id, ...summary }]);
+      const findFirst = jest.fn().mockResolvedValue(reviewed);
+      const findManyReviews = jest.fn().mockResolvedValue([]);
+      const service = new ServicesQueryService(
+        {
+          $queryRaw: query,
+          service: { findFirst },
+          orderReview: { findMany: findManyReviews },
+        } as never,
+        new ServiceCacheService(cache as never),
+      );
+      return { values, cache, query, service, findFirst, findManyReviews };
+    }
+
+    it('queries cold entries once and reuses both results across filters', async () => {
+      const { service, cache, query } = setup();
+      const result = await service.findActive({});
+      expect(result.data).toMatchObject([
+        { id: reviewed.id, reviewSummary: summary },
+        { id: unrated.id, reviewSummary: empty },
+      ]);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(cache.set).toHaveBeenCalledWith(key(reviewed.id), summary, 90);
+      expect(cache.set).toHaveBeenCalledWith(key(unrated.id), empty, 90);
+
+      await expect(service.findActive({})).resolves.toEqual(result);
+      await expect(
+        service.findActive({ categorySlug: 'nail' }),
+      ).resolves.toMatchObject({
+        data: [{ id: unrated.id, reviewSummary: empty }],
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares the list summary with detail and reviews while checking visibility live', async () => {
+      const { service, query, findFirst, findManyReviews } = setup();
+      await service.findActive({});
+      await expect(
+        service.findActiveBySlug('cat-toc-nam'),
+      ).resolves.toMatchObject({
+        data: { reviewSummary: summary, reviews: [] },
+      });
+      await expect(
+        service.findReviewsBySlug('cat-toc-nam'),
+      ).resolves.toMatchObject({
+        data: { ...summary, reviews: [] },
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(findManyReviews).toHaveBeenCalledTimes(2);
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            slug: 'cat-toc-nam',
+            status: ServiceStatus.ACTIVE,
+            category: { status: ServiceCategoryStatus.ACTIVE },
+          },
+        }),
+      );
+      findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.findActiveBySlug('cat-toc-nam'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findManyReviews).toHaveBeenCalledTimes(2);
+    });
+
+    it('queries only missing or invalid entries in a partial hit', async () => {
+      const { values, query, service } = setup();
+      values.set(key(reviewed.id), summary);
+      values.set(key(unrated.id), { count: 0, averageRating: 5 });
+      query.mockResolvedValueOnce([]);
+
+      await expect(service.findActive({})).resolves.toMatchObject({
+        data: [
+          { id: reviewed.id, reviewSummary: summary },
+          { id: unrated.id, reviewSummary: empty },
+        ],
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({ values: [unrated.id] }),
+      );
+      expect(values.get(key(unrated.id))).toEqual(empty);
+    });
+
+    it('reads PostgreSQL if Redis fails and skips both stores for an empty filter', async () => {
+      const { cache, query, service } = setup();
+      cache.getMany.mockRejectedValueOnce(new Error('Redis unavailable'));
+      cache.set.mockRejectedValue(new Error('Redis unavailable'));
+      await expect(service.findActive({})).resolves.toMatchObject({
+        data: [{ reviewSummary: summary }, { reviewSummary: empty }],
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+      await expect(
+        service.findActive({ categorySlug: 'missing' }),
+      ).resolves.toEqual({
+        success: true,
+        data: [],
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(cache.getMany).toHaveBeenCalledTimes(1);
     });
   });
 });

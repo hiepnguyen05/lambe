@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../../domain/entities/partner_profile_entity.dart';
 import '../../domain/entities/partner_public_profile_entity.dart';
 import '../../domain/repositories/partner_profile_repository.dart';
@@ -16,5 +18,15 @@ class PartnerProfileRepositoryImpl implements PartnerProfileRepository {
   @override
   Future<PartnerPublicProfileEntity> getPublicProfile(String providerId) {
     return _remoteDataSource.getPublicProfile(providerId);
+  }
+
+  Future<PartnerPublicProfileEntity> getPublicProfileCancellable(
+    String providerId,
+    CancelToken cancelToken,
+  ) {
+    return _remoteDataSource.getPublicProfile(
+      providerId,
+      cancelToken: cancelToken,
+    );
   }
 }

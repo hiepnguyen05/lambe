@@ -64,19 +64,14 @@ key. A custom XYZ tile provider can be selected at build time:
 flutter run --dart-define=MAP_TILE_URL=https://tiles.example.com/{z}/{x}/{y}.png
 ```
 
-For a provider URL containing an `{apiKey}` placeholder, pass a client-safe,
-provider-restricted token separately:
+For a tile provider that requires a token, include the client-safe,
+provider-restricted token in the URL and set the provider's attribution:
 
 ```powershell
 flutter run `
-  --dart-define=MAP_TILE_URL=https://tiles.example.com/{z}/{x}/{y}.png?api_key={apiKey} `
-  --dart-define=CARTO_API_KEY=your_client_token `
+  --dart-define=MAP_TILE_URL="https://tiles.example.com/{z}/{x}/{y}.png?api_key=your_client_token" `
   --dart-define=MAP_ATTRIBUTION="Your map provider"
 ```
-
-`CARTO_API_KEY` by itself does not change the tile provider. This prevents a
-stale token from silently switching the app back to the retired CARTO raster
-endpoint.
 
 ## Customer/provider app mode
 
@@ -335,51 +330,6 @@ database applied all 58 migrations, was removed, and its absence was verified.
 Native gallery return is serialized with resume refresh and cannot upload a file
 after the old account/controller is disposed. A detected approval refreshes an
 already-open offering without instantiating unused profile/GPS data sources.
-
-## Beauty Feed (M5, 02/11/2026)
-
-The Explore tab now opens `features/shared/beauty_feed`; the service catalog
-remains at `/services`. `/feed` supports all/following/saved/mine and optional
-provider/catalog filters. Provider profile exposes Mine; public profiles expose
-the provider-filtered Feed. AI inspiration uses the same typed detail screen.
-
-Repositories parse nested cursor envelopes. Scoped controllers keep lists stable
-during refresh, reject stale results and cancel on account change. Reactions
-update immediately with per-field rollback/reconciliation. Comments/replies,
-soft-delete tombstones and reports use backend permissions. Publishing supports
-gallery images or one short MP4, streaming multipart, customer consent, managed
-moderation state and revision-checked edits. Unknown writes never auto replay.
-The composer uses the owned provider's offerings; organization/member selection
-and new organization management remain outside this paused P5 scope.
-
-Booking CTAs reread offering and catalog IDs and open the existing configuration
-and quote flow; Feed prices are not final order totals. Images decode at bounded
-width; lists are lazy and video has one explicit player, disposed when hidden,
-backgrounded or the account changes. No background Feed polling is added.
-
-Backend must expose `GET /api/me/feed/posts` for personalized viewer flags.
-Public `/api/feed/posts` deliberately returns false flags. No migration or new
-environment variable is needed. Existing Cloudinary Feed storage configuration
-is reused. Multipart auth refresh clones finalized FormData before retry.
-
-Native dependencies in the lockfile: `video_player 2.14.1`, `share_plus 12.0.2`.
-The share sheet uses `lambe://app/feed/posts/:id`, registered on Android/iOS.
-It needs an installed app; there is no HTTPS fallback. Mobile router still
-requires authentication/onboarding; a signed-out recipient may need to reopen
-the link afterwards. Device media/share/cold-start/iOS and hardware benchmarks
-remain open; an Android debug build does not establish release performance.
-
-API fields, routes and failure handling: [Beauty Feed API](../backend/docs/beauty-feed-api.md)
-and [UI integration, M5](../tailieuUI.md). P1–P4 and release QA remain separate.
-
-Validation: **483/483 mobile tests pass** (52 new M5 tests), analyzer clean,
-and Android debug APK builds. Backend checks: 8 unit/OpenAPI/media cases and
-2 isolated PostgreSQL HTTP cases pass (23 outside scope skipped), typechecks
-and scoped lint pass. The new endpoint is deployed in Docker: healthy,
-Swagger present and anonymous access returns 401. Test databases were removed.
-The build used a short process-local temporary directory to avoid the Windows
-Java loopback error; no global Java/Windows setting was changed. Built-in Kotlin
-plugin compatibility warnings remain for future Flutter upgrades.
 
 ## Provider GPS coordinator (P1a, 04/11/2026)
 

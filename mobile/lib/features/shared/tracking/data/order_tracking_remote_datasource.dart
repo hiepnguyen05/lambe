@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'package:mobile/core/constants/api_endpoints.dart';
 import 'package:mobile/core/network/api_response_parser.dart';
+import 'package:mobile/core/network/reconnect_backoff.dart';
 
 import '../domain/order_tracking_snapshot.dart';
 
@@ -66,6 +67,21 @@ class OrderTrackingRemoteDataSource {
     String orderId,
     CancelToken cancelToken,
   ) async* {
+    final backoff = ReconnectBackoff(
+      initialDelay: const Duration(seconds: 2),
+      maxDelay: const Duration(seconds: 30),
+    );
+    var snapshotAttemptedInOutage = false;
+
+    bool isTerminalStatus(int? status) =>
+        status == 401 || status == 403 || status == 404;
+
+    bool isConnectionFailure(DioException error) =>
+        error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.receiveTimeout;
+
     while (!cancelToken.isCancelled) {
       try {
         final response = await _dio.get<ResponseBody>(
@@ -88,6 +104,8 @@ class OrderTrackingRemoteDataSource {
               final data = jsonDecode(line.substring(6));
               if (data is Map<String, dynamic>) {
                 final snapshot = OrderTrackingSnapshot.fromJson(data);
+                backoff.reset();
+                snapshotAttemptedInOutage = false;
                 yield snapshot;
                 if (snapshot.status == 'INACTIVE') return;
               }
@@ -98,31 +116,39 @@ class OrderTrackingRemoteDataSource {
         }
       } on DioException catch (error) {
         if (cancelToken.isCancelled) return;
-        if (error.response?.statusCode == 401 ||
-            error.response?.statusCode == 404) {
+        if (isTerminalStatus(error.response?.statusCode)) {
           rethrow;
         }
-        try {
-          yield await getSnapshot(orderId);
-        } on DioException catch (fallbackError) {
-          if (fallbackError.response?.statusCode == 401 ||
-              fallbackError.response?.statusCode == 404) {
-            rethrow;
+        if (!snapshotAttemptedInOutage && !isConnectionFailure(error)) {
+          snapshotAttemptedInOutage = true;
+          try {
+            yield await getSnapshot(orderId);
+          } on DioException catch (fallbackError) {
+            if (isTerminalStatus(fallbackError.response?.statusCode)) {
+              rethrow;
+            }
+          } catch (fallbackError) {
+            debugPrint(
+              '[OrderTracking] Fallback snapshot after DioException failed: $fallbackError',
+            );
           }
-        } catch (fallbackError) {
-          debugPrint('[OrderTracking] Fallback snapshot after DioException failed: $fallbackError');
         }
       } catch (error) {
         if (cancelToken.isCancelled) return;
         debugPrint('[OrderTracking] Unexpected stream error: $error');
-        try {
-          yield await getSnapshot(orderId);
-        } catch (fallbackError) {
-          debugPrint('[OrderTracking] Fallback snapshot after error failed: $fallbackError');
+        if (!snapshotAttemptedInOutage) {
+          snapshotAttemptedInOutage = true;
+          try {
+            yield await getSnapshot(orderId);
+          } catch (fallbackError) {
+            debugPrint(
+              '[OrderTracking] Fallback snapshot after error failed: $fallbackError',
+            );
+          }
         }
       }
       if (!cancelToken.isCancelled) {
-        await Future<void>.delayed(const Duration(seconds: 2));
+        await Future<void>.delayed(backoff.nextDelay());
       }
     }
   }

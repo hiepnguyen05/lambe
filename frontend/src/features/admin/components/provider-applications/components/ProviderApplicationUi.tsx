@@ -9,7 +9,7 @@ import {
 import type {
   ProviderApplicationStatus,
   ReviewStatus,
-} from '../../../hooks/useProviderApplications';
+} from '../../../hooks/providers/useProviderApplications';
 
 const applicationStatusConfig: Record<
   ProviderApplicationStatus,

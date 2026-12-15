@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/core/routing/app_route_readiness.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/features/customer/orders/domain/entities/customer_order_entity.dart';
@@ -48,9 +48,26 @@ class _OrderNotificationCoordinatorState
   final Set<String> _announcedCancellationIds = {};
   final Set<String> _announcedAddOnIds = {};
   final Set<String> _announcedRescheduleIds = {};
+  final Map<String, int> _retryCounts = {};
+  static const int _maxPromptRetries = 3;
   final List<OrderNotification> _promptQueue = [];
   bool _isPrompting = false;
   bool _routeRefreshScheduled = false;
+  bool _sseHealthy = false;
+  DateTime? _lastPollAt;
+
+  void _rememberBounded(Set<String> target, String id, {int max = 400}) {
+    if (target.length >= max) {
+      target.remove(target.first);
+    }
+    target.add(id);
+  }
+
+  void _rememberAllBounded(Set<String> target, Iterable<String> ids) {
+    for (final id in ids) {
+      _rememberBounded(target, id);
+    }
+  }
 
   @override
   void initState() {
@@ -60,9 +77,14 @@ class _OrderNotificationCoordinatorState
     _userId = ref.read(authNotifierProvider).valueOrNull?.id;
     _timer = Timer.periodic(const Duration(seconds: 45), (_) {
       final userId = _userId;
-      if (_foreground && _canPoll && userId != null) {
-        _refreshNotifications(userId);
+      if (!_foreground || !_canPoll || userId == null) return;
+      // Khi SSE đang khỏe, chỉ poll dự phòng mỗi 90s thay vì 45s.
+      if (_sseHealthy &&
+          _lastPollAt != null &&
+          DateTime.now().difference(_lastPollAt!).inSeconds < 85) {
+        return;
       }
+      _refreshNotifications(userId);
     });
   }
 
@@ -80,7 +102,15 @@ class _OrderNotificationCoordinatorState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _routeRefreshScheduled = false;
       if (!mounted) return;
-      setState(() {});
+      final auth = ref.read(authNotifierProvider);
+      final nextCanPoll =
+          !auth.isLoading &&
+          auth.hasValue &&
+          auth.valueOrNull?.id != null &&
+          isAppContentReady(widget.router);
+      if (nextCanPoll != _canPoll) {
+        setState(() => _canPoll = nextCanPoll);
+      }
       _resumeQueuedPrompts();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -103,6 +133,16 @@ class _OrderNotificationCoordinatorState
     return true;
   }
 
+  void _recordTransientPromptError(String notificationId) {
+    final nextCount = (_retryCounts[notificationId] ?? 0) + 1;
+    if (nextCount <= _maxPromptRetries) {
+      _retryCounts[notificationId] = nextCount;
+      _syncedNotificationIds.remove(notificationId);
+    } else {
+      _retryCounts.remove(notificationId);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
@@ -117,6 +157,7 @@ class _OrderNotificationCoordinatorState
   void _refreshNotifications(String userId) {
     final provider = orderNotificationsProvider(userId);
     if (!ref.read(provider).isLoading) {
+      _lastPollAt = DateTime.now();
       ref.invalidate(provider);
     }
   }
@@ -131,13 +172,22 @@ class _OrderNotificationCoordinatorState
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(authNotifierProvider);
-    final userId = auth.valueOrNull?.id;
+    final auth = ref.watch(
+      authNotifierProvider.select(
+        (a) => (id: a.valueOrNull?.id, loading: a.isLoading, hasValue: a.hasValue),
+      ),
+    );
+    final userId = auth.id;
     _canPoll =
-        !auth.isLoading &&
+        !auth.loading &&
         auth.hasValue &&
         userId != null &&
         isAppContentReady(widget.router);
+    _sseHealthy = ref.read(orderNotificationSseConnectedProvider);
+
+    ref.listen<bool>(orderNotificationSseConnectedProvider, (_, connected) {
+      _sseHealthy = connected;
+    });
 
     ref.listen<String?>(authNotifierProvider.select((a) => a.valueOrNull?.id), (
       previousUserId,
@@ -149,6 +199,7 @@ class _OrderNotificationCoordinatorState
         _announcedCancellationIds.clear();
         _announcedAddOnIds.clear();
         _announcedRescheduleIds.clear();
+        _retryCounts.clear();
         _promptQueue.clear();
         _hasInitialSnapshot = false;
       }
@@ -173,7 +224,10 @@ class _OrderNotificationCoordinatorState
             .where((item) => !_syncedNotificationIds.contains(item.id))
             .toList();
         if (newItems.isNotEmpty) {
-          _syncedNotificationIds.addAll(newItems.map((item) => item.id));
+          _rememberAllBounded(
+            _syncedNotificationIds,
+            newItems.map((item) => item.id),
+          );
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!_canPresentFor(userId)) {
               _syncedNotificationIds.removeAll(newItems.map((item) => item.id));
@@ -301,14 +355,15 @@ class _OrderNotificationCoordinatorState
           .read(customerOrdersRepositoryProvider)
           .getMyOrderById(notification.orderId);
       if (_deferIfBlocked(notification, userId)) return;
+      _retryCounts.remove(notification.id);
       if (order.cancellationRequest?.status != 'PENDING_CUSTOMER') {
-        _announcedCancellationIds.add(notification.id);
+        _rememberBounded(_announcedCancellationIds, notification.id);
         return;
       }
       final targetContext =
           widget.router.routerDelegate.navigatorKey.currentContext ?? context;
       if (!targetContext.mounted) return;
-      _announcedCancellationIds.add(notification.id);
+      _rememberBounded(_announcedCancellationIds, notification.id);
       await AppDialog.warning(
         targetContext,
         title: 'Yêu cầu hủy đơn',
@@ -317,8 +372,7 @@ class _OrderNotificationCoordinatorState
         onPressed: () => widget.router.go(notification.destination),
       );
     } catch (_) {
-      // Allow the next poll cycle to retry fetching if this check failed due to network.
-      _syncedNotificationIds.remove(notification.id);
+      _recordTransientPromptError(notification.id);
     }
   }
 
@@ -337,21 +391,22 @@ class _OrderNotificationCoordinatorState
               .toList() ??
           const [];
       if (_deferIfBlocked(notification, userId)) return;
+      _retryCounts.remove(notification.id);
       if (pending.isEmpty) {
-        _announcedAddOnIds.add(notification.id);
+        _rememberBounded(_announcedAddOnIds, notification.id);
         return;
       }
       final proposal = pending.first;
       final announced = ref.read(announcedAddOnProposalIdsProvider);
       if (announced.contains(proposal.id) ||
           AddOnProposalDialog.activeProposalId == proposal.id) {
-        _announcedAddOnIds.add(notification.id);
+        _rememberBounded(_announcedAddOnIds, notification.id);
         return;
       }
       final targetContext =
           widget.router.routerDelegate.navigatorKey.currentContext ?? context;
       if (!targetContext.mounted) return;
-      _announcedAddOnIds.add(notification.id);
+      _rememberBounded(_announcedAddOnIds, notification.id);
       await AddOnProposalDialog.show(
         targetContext,
         ref,
@@ -359,13 +414,15 @@ class _OrderNotificationCoordinatorState
         currencyCode: order.currencyCode,
         proposal: proposal,
         onServerOrder: (json) {
-          if (ref.exists(customerOrderDetailNotifierProvider(order.id))) {
+          if (mounted &&
+              ref.exists(customerOrderDetailNotifierProvider(order.id))) {
             ref
                 .read(customerOrderDetailNotifierProvider(order.id).notifier)
                 .applyServerOrder(CustomerOrderEntity.fromJson(json));
           }
         },
         onAfterDecision: () async {
+          if (!mounted) return;
           await ref
               .read(orderNotificationsRemoteDataSourceProvider)
               .markRead(notification.id)
@@ -381,8 +438,7 @@ class _OrderNotificationCoordinatorState
         },
       );
     } catch (_) {
-      // Allow the next poll cycle to retry fetching if this check failed due to network.
-      _syncedNotificationIds.remove(notification.id);
+      _recordTransientPromptError(notification.id);
     }
   }
 
@@ -401,14 +457,15 @@ class _OrderNotificationCoordinatorState
           proposal.isPending(DateTime.now()) &&
           proposal.requestedBy == RescheduleRole.provider;
       if (_deferIfBlocked(notification, userId)) return;
+      _retryCounts.remove(notification.id);
       if (!isPendingFromProvider) {
-        _announcedRescheduleIds.add(notification.id);
+        _rememberBounded(_announcedRescheduleIds, notification.id);
         return;
       }
       final targetContext =
           widget.router.routerDelegate.navigatorKey.currentContext ?? context;
       if (!targetContext.mounted) return;
-      _announcedRescheduleIds.add(notification.id);
+      _rememberBounded(_announcedRescheduleIds, notification.id);
       await AppDialog.info(
         targetContext,
         title: 'Đề xuất đổi giờ mới',
@@ -416,18 +473,19 @@ class _OrderNotificationCoordinatorState
             'Chuyên viên đề xuất chuyển lịch sang ${rescheduleTimeLabel(proposal.startAt)} (giờ Việt Nam). Vui lòng xem và phản hồi.',
         buttonText: 'Xem đề xuất',
         onPressed: () {
-          unawaited(
-            ref
-                .read(orderNotificationsRemoteDataSourceProvider)
-                .markRead(notification.id)
-                .catchError((_) {}),
-          );
+          if (mounted) {
+            unawaited(
+              ref
+                  .read(orderNotificationsRemoteDataSourceProvider)
+                  .markRead(notification.id)
+                  .catchError((_) {}),
+            );
+          }
           widget.router.go(notification.destination);
         },
       );
     } catch (_) {
-      // Allow the next poll cycle to retry fetching if this check failed due to network.
-      _syncedNotificationIds.remove(notification.id);
+      _recordTransientPromptError(notification.id);
     }
   }
 }

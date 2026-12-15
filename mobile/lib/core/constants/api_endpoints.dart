@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:mobile/core/constants/map_constants.dart';
 
 class ApiEndpoints {
   ApiEndpoints._();
@@ -23,9 +24,15 @@ class ApiEndpoints {
         'API_BASE_URL must use HTTPS in release builds (got: $baseUrl).',
       );
     }
+    if (kReleaseMode && !MapConstants.tileUrlTemplate.startsWith('https://')) {
+      throw StateError(
+        'MAP_TILE_URL must use HTTPS in release builds (got: ${MapConstants.tileUrlTemplate}).',
+      );
+    }
   }
 
   static const Duration connectionTimeout = Duration(seconds: 15);
+  static const Duration sendTimeout = Duration(seconds: 30);
   static const Duration receiveTimeout = Duration(seconds: 15);
 
   // Auth Endpoints (Firebase-based)
@@ -55,7 +62,6 @@ class ApiEndpoints {
       '${aiConversationMessages(id)}/${Uri.encodeComponent(clientMessageId)}/recommendations';
   static String aiConversationActions(String id) =>
       '${aiConversation(id)}/actions';
-  static String feedPost(String id) => '/feed/posts/$id';
 
   // Categories & Services
   static const String categories = '/categories';
@@ -93,7 +99,6 @@ class ApiEndpoints {
   static const String providerWallet = '/me/provider/wallet';
   static const String providerWalletTransactions =
       '/me/provider/wallet/transactions';
-  static const String providerMomoTopup = '/me/provider/wallet/top-ups/momo';
   static const String providerSepayTopup = '/me/provider/wallet/top-ups/sepay';
   static String providerTopUpDetail(String id) =>
       '/me/provider/wallet/top-ups/$id';

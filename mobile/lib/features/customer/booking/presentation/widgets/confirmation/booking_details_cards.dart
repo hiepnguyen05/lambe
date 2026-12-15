@@ -52,7 +52,11 @@ class BookingDetailsCards extends StatelessWidget {
       icon: Icons.person_outline_rounded,
       trailing: TextButton.icon(
         onPressed: onChangeProvider,
-        icon: const Icon(Icons.sync_rounded, size: 14, color: Color(0xFF0F766E)),
+        icon: const Icon(
+          Icons.sync_rounded,
+          size: 14,
+          color: Color(0xFF0F766E),
+        ),
         label: const Text(
           'Đổi thợ',
           style: TextStyle(
@@ -78,6 +82,8 @@ class BookingDetailsCards extends StatelessWidget {
                   ? CachedNetworkImage(
                       imageUrl: avatarUrl!,
                       fit: BoxFit.cover,
+                      memCacheWidth: 138,
+                      memCacheHeight: 138,
                       errorWidget: (_, __, ___) => const _ProviderFallback(),
                     )
                   : const _ProviderFallback(),
@@ -179,11 +185,11 @@ class BookingDetailsCards extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: asap ? const Color(0xFFFFFBEB) : const Color(0xFFEFF6F5),
+              color: asap ? const Color(0xFFF8FAFC) : const Color(0xFFEFF6F5),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: asap
-                    ? const Color(0xFFFDE68A)
+                    ? const Color(0xFFE2E8F0)
                     : const Color(0xFF99F6E4).withValues(alpha: 0.6),
               ),
             ),
@@ -193,7 +199,7 @@ class BookingDetailsCards extends StatelessWidget {
                   asap ? Icons.bolt_rounded : Icons.calendar_month_rounded,
                   size: 16,
                   color: asap
-                      ? const Color(0xFFD97706)
+                      ? const Color(0xFF475569)
                       : const Color(0xFF0F766E),
                 ),
                 const SizedBox(width: 8),
@@ -204,9 +210,9 @@ class BookingDetailsCards extends StatelessWidget {
                         : 'Lịch hẹn: $scheduleText',
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: asap
-                          ? const Color(0xFF92400E)
+                          ? const Color(0xFF334155)
                           : const Color(0xFF0F766E),
                     ),
                   ),
@@ -327,10 +333,7 @@ class BookingDetailsCards extends StatelessWidget {
                 SizedBox(height: 2),
                 Text(
                   'Thanh toán trực tiếp cho chuyên viên sau khi làm xong',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Color(0xFF64748B),
-                  ),
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
                 ),
               ],
             ),
@@ -366,10 +369,7 @@ class BookingDetailsCards extends StatelessWidget {
         hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 9,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         isDense: true,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/error/app_failure.dart';
 import 'package:mobile/core/routing/app_mode.dart';
 import 'package:mobile/core/routing/app_mode_provider.dart';
-import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
 import 'package:mobile/features/shared/address/di/address_providers.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
@@ -60,7 +59,7 @@ class SplashNotifier extends StateNotifier<SplashState> {
 
   /// Thực thi toàn bộ chuỗi khởi tạo hệ thống (Auth -> Location -> Role Resolution)
   Future<void> bootstrap({
-    Duration minSplashDuration = const Duration(milliseconds: 400),
+    Duration minSplashDuration = const Duration(milliseconds: 150),
   }) async {
     state = const SplashState(
       step: SplashStep.initializing,
@@ -75,30 +74,17 @@ class SplashNotifier extends StateNotifier<SplashState> {
       UserEntity? user;
       bool isNetworkFailure = false;
 
-      // 1 & 2. Chạy song song xác thực phiên & lấy vị trí GPS thay vì đợi tuần tự
-      await Future.wait([
-        (() async {
-          try {
-            await _ref.read(authNotifierProvider.notifier).refreshSession();
-            user = _ref.read(authNotifierProvider).valueOrNull;
-            final authState = _ref.read(authNotifierProvider);
-            if (authState.hasError && authState.error is NetworkFailure) {
-              isNetworkFailure = true;
-            }
-          } catch (authError) {
-            debugPrint('⚠️ [SplashNotifier] Lỗi xác thực phiên: $authError');
-          }
-        })(),
-        (() async {
-          try {
-            await _ref
-                .read(userLocationProvider.notifier)
-                .fetchLocation(timeout: const Duration(seconds: 3));
-          } catch (locError) {
-            debugPrint('⚠️ [SplashNotifier] Lỗi lấy vị trí GPS: $locError');
-          }
-        })(),
-      ]);
+      // GPS được lấy tại màn cần vị trí; splash chỉ chờ xác thực phiên.
+      try {
+        await _ref.read(authNotifierProvider.notifier).refreshSession();
+        user = _ref.read(authNotifierProvider).valueOrNull;
+        final authState = _ref.read(authNotifierProvider);
+        if (authState.hasError && authState.error is NetworkFailure) {
+          isNetworkFailure = true;
+        }
+      } catch (authError) {
+        debugPrint('⚠️ [SplashNotifier] Lỗi xác thực phiên: $authError');
+      }
 
       final currentUser = user;
       if (!mounted) return;
@@ -110,9 +96,11 @@ class SplashNotifier extends StateNotifier<SplashState> {
       // Nếu là khách hàng, tải trước danh sách địa chỉ đã lưu trong nền
       if (currentUser != null && !currentUser.roles.contains('PROVIDER')) {
         try {
-          _ref.read(addressNotifierProvider.notifier).fetchAddresses();
+          _ref.read(addressNotifierProvider);
         } catch (addrError) {
-          debugPrint('⚠️ [SplashNotifier] Prefetching addresses failed: $addrError');
+          debugPrint(
+            '⚠️ [SplashNotifier] Prefetching addresses failed: $addrError',
+          );
         }
       }
 

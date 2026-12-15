@@ -68,8 +68,8 @@ Stream<Position> watchProviderPositions(bool high) =>
           ? AndroidSettings(
               accuracy: high ? LocationAccuracy.high : LocationAccuracy.medium,
               forceLocationManager: kDebugMode,
-              distanceFilter: 0,
-              intervalDuration: Duration(seconds: high ? 10 : 60),
+              distanceFilter: high ? 12 : 0,
+              intervalDuration: Duration(seconds: high ? 10 : 45),
               foregroundNotificationConfig: const ForegroundNotificationConfig(
                 notificationTitle: 'Lambe đang bật nhận đơn',
                 notificationText:
@@ -80,6 +80,6 @@ Stream<Position> watchProviderPositions(bool high) =>
             )
           : LocationSettings(
               accuracy: high ? LocationAccuracy.high : LocationAccuracy.medium,
-              distanceFilter: high ? 0 : 100,
+              distanceFilter: high ? 10 : 0,
             ),
     );

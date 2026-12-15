@@ -44,7 +44,8 @@ export class OrderSafetyService {
     private readonly calendar: BookingCalendarService,
     private readonly wallet: OrderWalletService,
     private readonly audit: AuditService,
-    @Optional() private readonly notificationRelay?: OrderNotificationRelayService,
+    @Optional()
+    private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
 
   async raise(
@@ -60,13 +61,12 @@ export class OrderSafetyService {
           id: orderId,
           OR: [{ customerId: userId }, providerOrderReadWhere(userId)],
         },
-        select: { providerId: true, assignedMemberId: true },
+        select: { providerId: true },
       });
       if (!owned) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
       await this.calendar.lockProvider(
         tx,
-        owned.providerId,
-        owned.assignedMemberId,
+        owned.providerId
       );
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
@@ -79,7 +79,6 @@ export class OrderSafetyService {
         select: {
           id: true,
           customerId: true,
-          assignedMemberUserId: true,
           provider: { select: { userId: true } },
           status: true,
         },

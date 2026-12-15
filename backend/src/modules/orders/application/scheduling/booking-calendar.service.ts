@@ -20,7 +20,6 @@ const blockSelect = {
   id: true,
   orderId: true,
   providerId: true,
-  memberId: true,
   startAt: true,
   endAt: true,
   addressLatitude: true,
@@ -37,9 +36,8 @@ export class BookingCalendarService {
   async lockProvider(
     tx: Prisma.TransactionClient,
     providerId: string,
-    memberId?: string | null,
   ) {
-    await lockBookingResource(tx, providerId, memberId);
+    await lockBookingResource(tx, providerId);
   }
 
   async releaseExpired(
@@ -93,20 +91,11 @@ export class BookingCalendarService {
     now = new Date(),
     tx: Prisma.TransactionClient = this.prisma,
     excludeOrderId?: string,
-    members?: ReadonlyMap<string, string>,
   ) {
     if (!providerIds.length) return new Map<string, BusyInterval[]>();
     const blocksPromise = tx.providerCalendarBlock.findMany({
       where: {
         providerId: { in: providerIds },
-        ...(members
-          ? {
-              OR: [
-                { memberId: { in: [...members.keys()] } },
-                { memberId: null },
-              ],
-            }
-          : {}),
         active: true,
         AND: [
           ...(excludeOrderId
@@ -146,14 +135,6 @@ export class BookingCalendarService {
         proposedEndAt: { gt: new Date(start.getTime() - DAY) },
         order: {
           providerId: { in: providerIds },
-          ...(members
-            ? {
-                OR: [
-                  { assignedMemberId: { in: [...members.keys()] } },
-                  { assignedMemberId: null },
-                ],
-              }
-            : {}),
           status: 'ACCEPTED',
           ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}),
         },
@@ -164,7 +145,6 @@ export class BookingCalendarService {
         order: {
           select: {
             providerId: true,
-            assignedMemberId: true,
             addressLatitude: true,
             addressLongitude: true,
           },
@@ -204,38 +184,22 @@ export class BookingCalendarService {
             ? { latitude: row.addressLatitude, longitude: row.addressLongitude }
             : undefined,
       };
-      const keys = members
-        ? row.memberId
-          ? [row.memberId]
-          : [...members]
-              .filter(([, p]) => p === row.providerId)
-              .map(([id]) => id)
-        : [row.providerId];
-      for (const key of keys) {
-        const list = grouped.get(key) ?? [];
-        list.push(block);
-        grouped.set(key, list);
-      }
+      const list = grouped.get(row.providerId) ?? [];
+      list.push(block);
+      grouped.set(row.providerId, list);
     }
     for (const proposal of proposals) {
       const providerId = proposal.order.providerId;
-      const keys = members
-        ? proposal.order.assignedMemberId
-          ? [proposal.order.assignedMemberId]
-          : [...members].filter(([, p]) => p === providerId).map(([id]) => id)
-        : [providerId];
-      for (const key of keys) {
-        const list = grouped.get(key) ?? [];
-        list.push({
-          startAt: proposal.proposedStartAt,
-          endAt: proposal.proposedEndAt,
-          point: {
-            latitude: proposal.order.addressLatitude,
-            longitude: proposal.order.addressLongitude,
-          },
-        });
-        grouped.set(key, list);
-      }
+      const list = grouped.get(providerId) ?? [];
+      list.push({
+        startAt: proposal.proposedStartAt,
+        endAt: proposal.proposedEndAt,
+        point: {
+          latitude: proposal.order.addressLatitude,
+          longitude: proposal.order.addressLongitude,
+        },
+      });
+      grouped.set(providerId, list);
     }
     return grouped;
   }
@@ -252,7 +216,6 @@ export class BookingCalendarService {
     providerId: string,
     orderId: string,
     expectedStartAt: Date,
-    memberId?: string | null,
   ) {
     if (
       expectedStartAt.getTime() - Date.now() >
@@ -266,9 +229,6 @@ export class BookingCalendarService {
     const other = await tx.serviceOrder.findFirst({
       where: {
         providerId,
-        ...(memberId
-          ? { OR: [{ assignedMemberId: memberId }, { assignedMemberId: null }] }
-          : {}),
         id: { not: orderId },
         status: { in: executingStatuses },
       },

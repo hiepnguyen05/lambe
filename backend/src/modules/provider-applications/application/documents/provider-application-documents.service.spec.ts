@@ -33,6 +33,7 @@ describe('ProviderApplicationDocumentsService', () => {
       findFirst: jest.fn().mockResolvedValue({
         id: applicationId,
         userId,
+        providerType: 'INDIVIDUAL',
         status: ProviderApplicationStatus.DRAFT,
         documents: [],
         checks: [],
@@ -224,6 +225,7 @@ describe('ProviderApplicationDocumentsService', () => {
       .mockResolvedValueOnce({
         id: applicationId,
         userId,
+        providerType: 'INDIVIDUAL',
         status: ProviderApplicationStatus.DRAFT,
         documents: [],
         checks: [],
@@ -231,6 +233,7 @@ describe('ProviderApplicationDocumentsService', () => {
       .mockResolvedValue({
         id: applicationId,
         userId,
+        providerType: 'INDIVIDUAL',
         status: ProviderApplicationStatus.PENDING_REVIEW,
         documents: [],
         checks: [],

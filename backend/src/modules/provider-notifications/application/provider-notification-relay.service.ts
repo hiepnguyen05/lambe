@@ -85,6 +85,10 @@ export class ProviderNotificationRelayService {
     });
     for (const row of rows)
       await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>(
+          Prisma.sql`SELECT "id" FROM "provider_operational_notifications" WHERE "id" = ${row.id} AND "streamSequence" IS NULL FOR UPDATE SKIP LOCKED`,
+        );
+        if (!locked.length) return;
         const provider = await tx.$queryRaw<{ id: string }[]>(
           Prisma.sql`SELECT id FROM provider_profiles WHERE id=${row.providerId} FOR SHARE SKIP LOCKED`,
         );

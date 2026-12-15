@@ -24,7 +24,6 @@ import {
   findAccessibleChat,
   lockChat,
   lockAccessibleChat,
-  assertChatOpen,
   chatRecipients,
   ensureChatConversation,
   presentChatMessage,
@@ -66,10 +65,9 @@ export class ChatService {
       );
       const existing = await tx.chatConversation.findUnique({
         where: {
-          customerId_providerId_scopeKey: {
+          customerId_providerId: {
             customerId,
             providerId: provider.id,
-            scopeKey: 'CONSULTATION',
           },
         },
         select: { id: true },
@@ -79,7 +77,6 @@ export class ChatService {
         const recent = await tx.chatConversation.count({
           where: {
             customerId,
-            bookingOrderId: null,
             createdAt: { gte: since },
           },
         });
@@ -122,7 +119,6 @@ export class ChatService {
     const payload = this.validateMessage(dto);
     const result = await this.prisma.$transaction(async (tx) => {
       const conversation = await lockAccessibleChat(tx, conversationId, userId);
-      assertChatOpen(conversation);
       await this.assertProviderActive(tx, conversation.providerId);
       await this.assertUnblocked(tx, conversationId);
       if (userId === conversation.provider.userId) {
@@ -134,6 +130,7 @@ export class ChatService {
         conversationId,
         userId,
         payload,
+        conversation,
       );
       return { conversationId, message: presentChatMessage(message) };
     });
@@ -194,6 +191,7 @@ export class ChatService {
     conversationId: string,
     userId: string,
     dto: SendChatMessageDto,
+    lockedConversation?: Awaited<ReturnType<typeof findAccessibleChat>>,
   ) {
     const hash = createHash('sha256')
       .update(
@@ -222,15 +220,18 @@ export class ChatService {
     }
     let payload: Prisma.InputJsonValue | undefined;
     if (dto.kind === ChatMessageKind.SERVICE_CARD) {
+      const providerId =
+        lockedConversation?.providerId ??
+        (
+          await tx.chatConversation.findUniqueOrThrow({
+            where: { id: conversationId },
+            select: { providerId: true },
+          })
+        ).providerId;
       const service = await tx.providerService.findFirst({
         where: {
           id: dto.providerServiceId,
-          providerId: (
-            await tx.chatConversation.findUniqueOrThrow({
-              where: { id: conversationId },
-              select: { providerId: true },
-            })
-          ).providerId,
+          providerId,
           status: ProviderServiceStatus.ACTIVE,
           service: {
             status: ServiceStatus.ACTIVE,
@@ -251,7 +252,9 @@ export class ChatService {
         durationMinutes: service.durationMinutes,
       };
     }
-    const current = await findAccessibleChat(tx, conversationId, userId);
+    const current =
+      lockedConversation ??
+      (await findAccessibleChat(tx, conversationId, userId));
     const seq = current.lastSequence + 1;
     const message = await tx.chatMessage.create({
       data: {

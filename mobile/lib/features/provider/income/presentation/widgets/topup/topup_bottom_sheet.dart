@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../../di/provider_income_providers.dart';
-import '../../screens/qr_payment_screen.dart';
 import '../../screens/sepay_payment_screen.dart';
-
-enum TopupPaymentMethod { sepay, momo }
 
 class TopupBottomSheet extends ConsumerStatefulWidget {
   final String initialAmount;
@@ -19,11 +17,7 @@ class TopupBottomSheet extends ConsumerStatefulWidget {
 }
 
 class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
-  // Tạm ẩn tính năng chuyển khoản ngân hàng SePay trên giao diện
-  static const bool _isSepayEnabled = false;
-
   late TextEditingController _controller;
-  TopupPaymentMethod _selectedMethod = TopupPaymentMethod.momo;
   bool _isLoading = false;
 
   @override
@@ -45,8 +39,18 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
   }
 
   void _confirmTopup() async {
-    final amountStr = _controller.text.replaceAll('.', '').replaceAll(',', '');
-    final amount = double.tryParse(amountStr);
+    final raw = _controller.text.trim();
+    // Chặn lỗi dán số thập phân (ví dụ "200000.00" -> bị nhân 100 thành 20.000.000đ).
+    if (RegExp(r'[.,]\d{1,2}$').hasMatch(raw)) {
+      AppDialog.warning(
+        context,
+        message: 'Vui lòng nhập số tiền nguyên (VNĐ), không chứa phần thập phân.',
+      );
+      return;
+    }
+    final amountStr = raw.replaceAll('.', '').replaceAll(',', '');
+    final amountInt = int.tryParse(amountStr);
+    final amount = amountInt?.toDouble();
 
     // Quy chuẩn tailieuUI: 1.000 đến 50.000.000 VND
     if (amount == null || amount < 1000 || amount > 50000000) {
@@ -63,50 +67,26 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
 
     final notifier = ref.read(providerWalletNotifierProvider.notifier);
 
-    if (_selectedMethod == TopupPaymentMethod.sepay) {
-      final topUp = await notifier.createSepayTopUp(amount);
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
+    final topUp = await notifier.createSepayTopUp(amount);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
 
-      if (topUp != null) {
-        Navigator.of(context).pop();
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => SepayPaymentScreen(
-              topUp: topUp,
-              amountFormatted: _controller.text,
-            ),
-          ),
-        );
-      } else {
-        _showErrorDialog();
-      }
-    } else {
-      final topUp = await notifier.createMomoTopUp(amount);
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-      });
-
-      if (topUp != null &&
-          (topUp.payUrl != null ||
-              topUp.qrCodeUrl != null ||
-              topUp.deeplink != null)) {
-        Navigator.of(context).pop();
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => QrPaymentScreen(
-              topUp: topUp,
-              amountFormatted: _controller.text,
-            ),
-          ),
-        );
-      } else {
-        _showErrorDialog();
-      }
+    if (topUp == null || topUp.payUrl?.isNotEmpty != true) {
+      _showErrorDialog();
+      return;
     }
+
+    final amountFormatted = _controller.text;
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute(
+        builder: (context) => SepayPaymentScreen(
+          topUp: topUp,
+          amountFormatted: amountFormatted,
+        ),
+      ),
+    );
   }
 
   void _showErrorDialog() {
@@ -121,45 +101,54 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: colorScheme.primary.withAlpha(25),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.account_balance_wallet_outlined,
-                      color: colorScheme.primary,
-                      size: 18,
-                    ),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(
+          left: 24,
+          right: 24,
+          top: 24,
+          bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: colorScheme.primary.withAlpha(25),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: colorScheme.primary,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Nạp tiền Ví nhận đơn',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Nạp tiền Ví nhận đơn',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ],
-              ),
+                ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close),
@@ -193,6 +182,9 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
                   child: TextField(
                     controller: _controller,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+                    ],
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: colorScheme.onSurface,
@@ -230,69 +222,6 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
           ),
           const SizedBox(height: 20),
 
-          // Chọn phương thức thanh toán
-          Text(
-            'CHỌN PHƯƠNG THỨC THANH TOÁN',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          if (_isSepayEnabled) ...[
-            // Phương thức 1: SePay VietQR (Ngân hàng)
-            _buildMethodCard(
-              context,
-              method: TopupPaymentMethod.sepay,
-              title: 'Chuyển khoản SePay',
-              subtitle: 'Quét mã VietQR chuyển tiền 24/7',
-              badge: 'Tự động',
-              leadingWidget: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.account_balance,
-                  color: Colors.blue.shade700,
-                  size: 20,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-
-          // Phương thức 2: MoMo
-          _buildMethodCard(
-            context,
-            method: TopupPaymentMethod.momo,
-            title: 'Ví điện tử MoMo',
-            subtitle: 'Quét mã MoMo hoặc mở ứng dụng MoMo',
-            badge: 'Phổ biến',
-            leadingWidget: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: const Color(0xFFA50064).withAlpha(20),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Center(
-                child: Text(
-                  'M',
-                  style: TextStyle(
-                    color: Color(0xFFA50064),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 20,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
           ElevatedButton.icon(
             onPressed: _isLoading ? null : _confirmTopup,
             icon: _isLoading
@@ -308,9 +237,7 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
             label: Text(
               _isLoading
                   ? 'Đang kết nối cổng thanh toán...'
-                  : (_selectedMethod == TopupPaymentMethod.sepay
-                        ? 'TIẾP TỤC VỚI SEPAY'
-                        : 'TIẾP TỤC VỚI MOMO'),
+                  : 'TIẾP TỤC VỚI SEPAY',
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: colorScheme.primary,
@@ -327,108 +254,6 @@ class _TopupBottomSheetState extends ConsumerState<TopupBottomSheet> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildMethodCard(
-    BuildContext context, {
-    required TopupPaymentMethod method,
-    required String title,
-    required String subtitle,
-    required String badge,
-    required Widget leadingWidget,
-  }) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isSelected = _selectedMethod == method;
-
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _selectedMethod = method;
-        });
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? colorScheme.primary.withAlpha(15)
-              : colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? colorScheme.primary
-                : colorScheme.outlineVariant.withAlpha(60),
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            leadingWidget,
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? colorScheme.primary.withAlpha(30)
-                              : colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          badge,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: isSelected
-                                ? colorScheme.primary
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(
-              isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-              color: isSelected
-                  ? colorScheme.primary
-                  : colorScheme.outlineVariant,
-              size: 20,
-            ),
-          ],
-        ),
       ),
     );
   }

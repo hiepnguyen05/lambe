@@ -1,0 +1,86 @@
+import 'package:dio/dio.dart';
+
+import 'package:mobile/core/constants/api_endpoints.dart';
+import 'package:mobile/core/network/api_response_parser.dart';
+import 'package:mobile/core/network/network_exceptions.dart';
+
+import '../../domain/entities/topup_response_entity.dart';
+import '../../domain/entities/wallet_entity.dart';
+import '../../domain/entities/wallet_transaction_entity.dart';
+import '../../domain/repositories/provider_wallet_repository.dart';
+
+class DioProviderWalletRepository implements ProviderWalletRepository {
+  final Dio _dio;
+
+  DioProviderWalletRepository(this._dio);
+
+  @override
+  Future<WalletEntity> getWalletBalance({CancelToken? cancelToken}) async {
+    try {
+      final response = await _dio.get(
+        ApiEndpoints.providerWallet,
+        cancelToken: cancelToken,
+      );
+      return WalletEntity.fromJson(ApiResponseParser.dataMap(response));
+    } on DioException catch (e) {
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải thông tin ví.',
+      );
+    }
+  }
+
+  @override
+  Future<List<WalletTransactionEntity>> getTransactions({
+    int limit = 50,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final response = await _dio.get(
+        ApiEndpoints.providerWalletTransactions,
+        queryParameters: {'limit': limit},
+        cancelToken: cancelToken,
+      );
+      return ApiResponseParser.dataList(response)
+          .map(
+            (json) =>
+                WalletTransactionEntity.fromJson(json as Map<String, dynamic>),
+          )
+          .toList();
+    } on DioException catch (e) {
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải lịch sử giao dịch ví.',
+      );
+    }
+  }
+
+  @override
+  Future<TopUpResponseEntity> createSepayTopUp(double amount) async {
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.providerSepayTopup,
+        data: {'amount': amount},
+      );
+      return TopUpResponseEntity.fromJson(ApiResponseParser.dataMap(response));
+    } on DioException catch (e) {
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tạo giao dịch nạp SePay.',
+      );
+    }
+  }
+
+  @override
+  Future<TopUpResponseEntity> getTopUpDetail(String id) async {
+    try {
+      final response = await _dio.get(ApiEndpoints.providerTopUpDetail(id));
+      return TopUpResponseEntity.fromJson(ApiResponseParser.dataMap(response));
+    } on DioException catch (e) {
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể kiểm tra trạng thái nạp tiền.',
+      );
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { WalletTopUpStatus, WalletTransactionType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
-export class CreateMomoTopUpDto {
+export class CreateWalletTopUpDto {
   @ApiProperty({ example: 100000, minimum: 1000, maximum: 50000000 })
   @Type(() => Number)
   @IsInt()

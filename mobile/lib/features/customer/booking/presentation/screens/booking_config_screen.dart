@@ -16,7 +16,6 @@ import '../widgets/config/booking_config_contact_section.dart';
 import '../widgets/config/booking_config_note_section.dart';
 import '../widgets/config/booking_config_service_card.dart';
 import '../widgets/config/booking_config_time_section.dart';
-import '../widgets/config/booking_specialist_picker.dart';
 
 class BookingConfigScreen extends ConsumerStatefulWidget {
   final ServiceItemEntity service;
@@ -153,11 +152,6 @@ class _BookingConfigScreenState extends ConsumerState<BookingConfigScreen> {
                 child: BookingConfigAddressSection(draft: draft),
               ),
               const SizedBox(height: 12),
-
-              // Khối chọn chuyên gia phục vụ (Đối tác tổ chức)
-              BookingSpecialistPicker(draft: draft),
-              if (draft.providerId != null && draft.providerId!.isNotEmpty)
-                const SizedBox(height: 12),
 
               // Khối thời gian (Đặt ngay ASAP hoặc Đặt lịch hẹn SCHEDULED)
               GuidanceAnchor(

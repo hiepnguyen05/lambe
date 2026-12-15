@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 
 import '../../domain/entities/booking_draft_entity.dart';
 import '../../domain/entities/booking_provider_candidate_entity.dart';
@@ -15,6 +14,7 @@ import '../widgets/provider/booking_provider_card.dart';
 import '../widgets/provider/provider_pre_chat_sheet.dart';
 import '../widgets/provider/select_provider_bottom_bar.dart';
 import '../widgets/provider/select_provider_filter_bar.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class SelectProviderScreen extends ConsumerStatefulWidget {
   const SelectProviderScreen({super.key});
@@ -25,6 +25,8 @@ class SelectProviderScreen extends ConsumerStatefulWidget {
 }
 
 class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
+  static final _slotFormat = AppDateFormats.hmDashDmy;
+
   BookingProviderCandidateEntity? _selectedCandidate;
 
   @override
@@ -60,11 +62,14 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
     final filterState = ref.watch(candidateFilterProvider);
 
     final allCandidates = candidatesAsync.valueOrNull ?? [];
+    final refreshedSelected = _selectedCandidate == null
+        ? null
+        : allCandidates
+              .where((c) => c.id == _selectedCandidate!.id && c.available)
+              .firstOrNull;
     final activeCandidate =
-        _selectedCandidate != null &&
-            allCandidates.any((c) => c.id == _selectedCandidate?.id)
-        ? _selectedCandidate
-        : allCandidates.where((c) => c.available).firstOrNull;
+        refreshedSelected ??
+        allCandidates.where((c) => c.available).firstOrNull;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -178,96 +183,106 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
 
                 return RefreshIndicator(
                   color: const Color(0xFF0F766E),
-                  onRefresh: () async {
-                    ref.invalidate(bookingCandidatesProvider);
-                  },
-                  child: ListView(
+                  onRefresh: () => ref
+                      .refresh(bookingCandidatesProvider.future)
+                      .then<void>((_) {}, onError: (_) {}),
+                  child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
                     ),
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
-                    children: [
+                    slivers: [
                       // Tiêu đề số lượng chuyên viên & nút Xem tất cả
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10, left: 2, right: 2),
-                        child: Row(
-                          children: [
-                            Text(
-                              '${candidates.length} chuyên viên phù hợp quanh bạn',
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF1E293B),
-                              ),
-                            ),
-                            const Spacer(),
-                            if (filterState.hasActiveFilters)
-                              TextButton.icon(
-                                onPressed: () => ref
-                                    .read(candidateFilterProvider.notifier)
-                                    .reset(),
-                                icon: const Icon(
-                                  Icons.refresh_rounded,
-                                  size: 14,
-                                  color: Color(0xFF0F766E),
-                                ),
-                                label: const Text(
-                                  'Xem tất cả',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF0F766E),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                        sliver: SliverToBoxAdapter(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${candidates.length} chuyên viên phù hợp quanh bạn',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF1E293B),
                                   ),
                                 ),
-                                style: TextButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: Size.zero,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                ),
                               ),
-                          ],
+                              if (filterState.hasActiveFilters)
+                                TextButton.icon(
+                                  onPressed: () => ref
+                                      .read(candidateFilterProvider.notifier)
+                                      .reset(),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 14,
+                                    color: Color(0xFF0F766E),
+                                  ),
+                                  label: const Text(
+                                    'Xem tất cả',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF0F766E),
+                                    ),
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
 
-                      // Danh sách thẻ chuyên viên
-                      ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: candidates.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final candidate = candidates[index];
-                          final isSelected =
-                              activeCandidate?.id == candidate.id;
+                      // Danh sách thẻ chuyên viên ảo hóa
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
+                        sliver: SliverList.separated(
+                          itemCount: candidates.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final candidate = candidates[index];
+                            final isSelected =
+                                activeCandidate?.id == candidate.id;
 
-                          return BookingProviderCard(
-                            candidate: candidate,
-                            isSelected: isSelected,
-                            onSelect: candidate.available
-                                ? () {
-                                    setState(() {
-                                      _selectedCandidate = candidate;
-                                    });
-                                  }
-                                : null,
-                            onChat: () =>
-                                ProviderPreChatSheet.show(context, candidate),
-                            onSelectSlot: draft.rematchSourceOrderId != null
-                                ? null
-                                : (slot) {
-                                    ref
-                                        .read(bookingDraftProvider.notifier)
-                                        .setScheduledAt(slot);
-                                    ref.invalidate(bookingCandidatesProvider);
-                                    AppDialog.info(
-                                      context,
-                                      title: 'Đã đổi khung giờ',
-                                      message:
-                                          'Đã chọn giờ gợi ý: ${DateFormat('HH:mm - dd/MM/yyyy').format(slot)}',
-                                    );
-                                  },
-                          );
-                        },
+                            return BookingProviderCard(
+                              key: ValueKey(candidate.id),
+                              candidate: candidate,
+                              isSelected: isSelected,
+                              onSelect: candidate.available
+                                  ? () {
+                                      setState(() {
+                                        _selectedCandidate = candidate;
+                                      });
+                                    }
+                                  : null,
+                              onChat: () => ProviderPreChatSheet.show(
+                                context,
+                                candidate,
+                              ),
+                              onSelectSlot: draft.rematchSourceOrderId != null
+                                  ? null
+                                  : (slot) {
+                                      ref
+                                          .read(bookingDraftProvider.notifier)
+                                          .setScheduledAt(slot);
+                                      ref.invalidate(bookingCandidatesProvider);
+                                      AppDialog.info(
+                                        context,
+                                        title: 'Đã đổi khung giờ',
+                                        message:
+                                            'Đã chọn giờ gợi ý: ${_slotFormat.format(slot)}',
+                                      );
+                                    },
+                            );
+                          },
+                        ),
                       ),
                     ],
                   ),
@@ -415,7 +430,7 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
     final timeText = isAsap
         ? 'Phục vụ ngay'
         : (draft.scheduledAt != null
-            ? DateFormat('HH:mm - dd/MM/yyyy').format(draft.scheduledAt!)
+            ? _slotFormat.format(draft.scheduledAt!)
             : 'Hẹn trước');
 
     return Container(
@@ -440,8 +455,9 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
             height: 38,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: const Color(0xFFEFF6F5),
+              color: const Color(0xFFF0FDFA),
               borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFCCFBF1)),
             ),
             child: Center(
               child: LambeIconWidget(
@@ -478,7 +494,7 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
                       isAsap ? Icons.bolt_rounded : Icons.access_time_rounded,
                       size: 13,
                       color: isAsap
-                          ? const Color(0xFFD97706)
+                          ? const Color(0xFF475569)
                           : const Color(0xFF0F766E),
                     ),
                     const SizedBox(width: 3),
@@ -487,9 +503,9 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
                         timeText,
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: isAsap
-                              ? const Color(0xFFD97706)
+                              ? const Color(0xFF475569)
                               : const Color(0xFF0F766E),
                         ),
                         maxLines: 1,

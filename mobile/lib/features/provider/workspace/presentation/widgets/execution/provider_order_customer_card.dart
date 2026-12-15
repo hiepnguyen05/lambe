@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -16,9 +17,6 @@ class ProviderOrderCustomerCard extends StatelessWidget {
     required this.onCall,
     this.onRecordContactAttempt,
   });
-
-  String _formatCurrency(num? amount) =>
-      amount == null ? '0đ' : CurrencyUtils.formatVnd(amount);
 
   void _openChat(
     BuildContext context,
@@ -86,16 +84,32 @@ class ProviderOrderCustomerCard extends StatelessWidget {
               CircleAvatar(
                 radius: 22,
                 backgroundColor: const Color(0xFFEFF4FF),
-                backgroundImage: avatarUrl != null && avatarUrl.isNotEmpty
-                    ? NetworkImage(avatarUrl)
-                    : null,
-                child: avatarUrl == null || avatarUrl.isEmpty
-                    ? const Icon(
+                child: avatarUrl != null && avatarUrl.isNotEmpty
+                    ? ClipOval(
+                        child: CachedNetworkImage(
+                          imageUrl: avatarUrl,
+                          width: 44,
+                          height: 44,
+                          memCacheWidth: 132,
+                          memCacheHeight: 132,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => const Icon(
+                            Icons.person,
+                            size: 24,
+                            color: AppColors.primary,
+                          ),
+                          errorWidget: (_, __, ___) => const Icon(
+                            Icons.person,
+                            size: 24,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      )
+                    : const Icon(
                         Icons.person,
                         size: 24,
                         color: AppColors.primary,
-                      )
-                    : null,
+                      ),
               ),
               const SizedBox(width: 12),
 
@@ -214,7 +228,7 @@ class ProviderOrderCustomerCard extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Text(
-                _formatCurrency(totalAmount),
+                CurrencyUtils.formatVnd(totalAmount),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,

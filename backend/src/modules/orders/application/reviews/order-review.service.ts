@@ -1,12 +1,20 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma, ServiceOrderStatus } from '@prisma/client';
+import { discoveryPublicProviderStatsCacheKey } from '../../../../common/cache/discovery-cache.keys';
+import { serviceReviewSummaryCacheKey } from '../../../../common/cache/marketplace-cache.constants';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import type { CreateOrderReviewDto } from '../../dto/order.dto';
 import type { ProviderReviewQueryDto } from '../../dto/provider-review-query.dto';
@@ -21,6 +29,7 @@ export class OrderReviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async create(
@@ -29,53 +38,60 @@ export class OrderReviewService {
     dto: CreateOrderReviewDto,
     metadata: RequestMetadata,
   ) {
-    const review = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} AND "customerId" = ${customerId} FOR UPDATE`,
-      );
-      const order = await tx.serviceOrder.findFirst({
-        where: { id: orderId, customerId },
-        select: {
-          providerId: true,
-          assignedMemberId: true,
-          assignedMemberVersion: true,
-          assignedMemberName: true,
-          assignedMemberAvatarUrl: true,
-          status: true,
-          review: { select: { id: true } },
-        },
-      });
-      if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-      if (order.status !== ServiceOrderStatus.COMPLETED)
-        throw new ConflictException('Chỉ có thể đánh giá đơn đã hoàn thành.');
-      if (order.review) throw new ConflictException('Đơn đã được đánh giá.');
-      const created = await tx.orderReview.create({
-        data: {
-          orderId,
-          customerId,
+    const { review, serviceId, providerId } = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw(
+          Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} AND "customerId" = ${customerId} FOR UPDATE`,
+        );
+        const order = await tx.serviceOrder.findFirst({
+          where: { id: orderId, customerId },
+          select: {
+            providerId: true,
+            providerService: { select: { serviceId: true } },
+            status: true,
+            review: { select: { id: true } },
+          },
+        });
+        if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
+        if (order.status !== ServiceOrderStatus.COMPLETED)
+          throw new ConflictException('Chỉ có thể đánh giá đơn đã hoàn thành.');
+        if (order.review) throw new ConflictException('Đơn đã được đánh giá.');
+        const created = await tx.orderReview.create({
+          data: {
+            orderId,
+            customerId,
+            providerId: order.providerId,
+            rating: dto.rating,
+            comment: dto.comment,
+          },
+          select: publicReviewSelect,
+        });
+        await this.audit.record(
+          {
+            actorUserId: customerId,
+            action: 'ORDER_REVIEW_CREATED',
+            resourceType: 'ServiceOrder',
+            resourceId: orderId,
+            result: 'SUCCESS',
+          },
+          metadata,
+          tx,
+        );
+        return {
+          review: created,
+          serviceId: order.providerService.serviceId,
           providerId: order.providerId,
-          memberId: order.assignedMemberId,
-          membershipVersion: order.assignedMemberVersion,
-          memberDisplayName: order.assignedMemberName,
-          memberAvatarUrl: order.assignedMemberAvatarUrl,
-          rating: dto.rating,
-          comment: dto.comment,
-        },
-        select: publicReviewSelect,
+        };
+      },
+    );
+    await this.cache
+      ?.deleteMany([
+        serviceReviewSummaryCacheKey(serviceId),
+        discoveryPublicProviderStatsCacheKey(providerId),
+      ])
+      .catch(() => {
+        // Redis is optional and the review transaction has already committed.
       });
-      await this.audit.record(
-        {
-          actorUserId: customerId,
-          action: 'ORDER_REVIEW_CREATED',
-          resourceType: 'ServiceOrder',
-          resourceId: orderId,
-          result: 'SUCCESS',
-        },
-        metadata,
-        tx,
-      );
-      return created;
-    });
     return { success: true, data: presentReview(review) };
   }
 
@@ -89,23 +105,6 @@ export class OrderReviewService {
     });
     if (!provider) throw new NotFoundException('Không tìm thấy thợ.');
     return this.findReviews({ providerId }, query);
-  }
-
-  async findForMember(
-    providerId: string,
-    memberId: string,
-    query: ProviderReviewQueryDto,
-  ) {
-    const member = await this.prisma.providerMember.findFirst({
-      where: {
-        id: memberId,
-        providerId,
-        provider: { providerType: 'ORGANIZATION' },
-      },
-      select: { id: true },
-    });
-    if (!member) throw new NotFoundException('Không tìm thấy chuyên viên.');
-    return this.findReviews({ providerId, memberId }, query);
   }
 
   async providerSummaries(providerIds: readonly string[]) {
@@ -125,28 +124,6 @@ export class OrderReviewService {
         count: group._count.id,
         averageRating: group._avg.rating,
       });
-    }
-    return summaries;
-  }
-
-  async memberSummaries(memberIds: readonly string[]) {
-    const uniqueIds = [...new Set(memberIds)];
-    const summaries = new Map<string, ReviewSummary>(
-      uniqueIds.map((id) => [id, { count: 0, averageRating: null }]),
-    );
-    if (uniqueIds.length === 0) return summaries;
-    const groups = await this.prisma.orderReview.groupBy({
-      by: ['memberId'],
-      where: { memberId: { in: uniqueIds } },
-      _count: { id: true },
-      _avg: { rating: true },
-    });
-    for (const group of groups) {
-      if (group.memberId)
-        summaries.set(group.memberId, {
-          count: group._count.id,
-          averageRating: group._avg.rating,
-        });
     }
     return summaries;
   }

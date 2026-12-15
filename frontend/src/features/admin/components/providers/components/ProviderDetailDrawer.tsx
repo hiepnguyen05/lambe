@@ -16,7 +16,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
-import type { AdminProviderDetail } from '../../../hooks/useAdminProviders';
+import type { AdminProviderDetail } from '../../../hooks/providers/useAdminProviders';
 import { ProviderStatusBadge } from './ProviderStatusBadge';
 
 interface ProviderDetailDrawerProps {

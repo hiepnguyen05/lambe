@@ -5,8 +5,6 @@ class TopUpResponseEntity {
   final String provider;
   final String orderId;
   final String? payUrl;
-  final String? deeplink;
-  final String? qrCodeUrl;
   final DateTime? expiresAt;
   final DateTime? paidAt;
   final String? resultMessage;
@@ -18,8 +16,6 @@ class TopUpResponseEntity {
     required this.provider,
     required this.orderId,
     this.payUrl,
-    this.deeplink,
-    this.qrCodeUrl,
     this.expiresAt,
     this.paidAt,
     this.resultMessage,
@@ -38,8 +34,6 @@ class TopUpResponseEntity {
       provider: json['provider'] as String? ?? '',
       orderId: json['orderId'] as String? ?? '',
       payUrl: json['payUrl'] as String?,
-      deeplink: json['deeplink'] as String?,
-      qrCodeUrl: json['qrCodeUrl'] as String?,
       expiresAt: json['expiresAt'] != null
           ? DateTime.tryParse(json['expiresAt'] as String)
           : null,

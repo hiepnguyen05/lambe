@@ -3,7 +3,7 @@ import { FileText, ImageOff, Images, LoaderCircle, RefreshCw } from 'lucide-reac
 import type {
   ProviderDocument,
   ProviderDocumentAccess,
-} from '../../../hooks/useProviderApplications';
+} from '../../../hooks/providers/useProviderApplications';
 
 interface DocumentGalleryThumbnailProps {
   documents: ProviderDocument[];

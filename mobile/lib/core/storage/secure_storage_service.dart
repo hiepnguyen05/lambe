@@ -17,6 +17,30 @@ class SecureStorageService {
 
   SecureStorageService(this._storage);
 
+  int _cacheEpoch = 0;
+  int _clearEpoch = 0;
+  String? _cachedAccessToken;
+  bool _hasCachedAccessToken = false;
+  String? _cachedRefreshToken;
+  bool _hasCachedRefreshToken = false;
+  String? _cachedUserId;
+  bool _hasCachedUserId = false;
+  List<String>? _cachedRoles;
+  final Map<String, String?> _cachedAppModes = {};
+
+  void _resetMemoryCache() {
+    _cacheEpoch++;
+    _clearEpoch++;
+    _cachedAccessToken = null;
+    _hasCachedAccessToken = false;
+    _cachedRefreshToken = null;
+    _hasCachedRefreshToken = false;
+    _cachedUserId = null;
+    _hasCachedUserId = false;
+    _cachedRoles = null;
+    _cachedAppModes.clear();
+  }
+
   static const String _keyAccessToken = 'access_token';
   static const String _keyRefreshToken = 'refresh_token';
   static const String _keyUserId = 'user_id';
@@ -24,31 +48,59 @@ class SecureStorageService {
   static const String _keyRoles = 'user_roles';
   static const String _keyInstallationId = 'push_installation_id';
   static const String _keyPushPermissionExplained = 'push_permission_explained';
+  static const String _keyPushDeviceRecordId = 'push_device_record_id';
 
   Future<void> saveAccessToken(String token) async {
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
     await _storage.write(key: _keyAccessToken, value: token);
+    if (clearEpoch == _clearEpoch) {
+      _cachedAccessToken = token;
+      _hasCachedAccessToken = true;
+    }
   }
 
   Future<String?> getAccessToken() async {
-    return await _storage.read(key: _keyAccessToken);
+    if (_hasCachedAccessToken) return _cachedAccessToken;
+    final epoch = _cacheEpoch;
+    final token = await _storage.read(key: _keyAccessToken);
+    if (epoch == _cacheEpoch) {
+      _cachedAccessToken = token;
+      _hasCachedAccessToken = true;
+    }
+    return token;
   }
 
   Future<void> saveRefreshToken(String token) async {
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
     await _storage.write(key: _keyRefreshToken, value: token);
+    if (clearEpoch == _clearEpoch) {
+      _cachedRefreshToken = token;
+      _hasCachedRefreshToken = true;
+    }
   }
 
   Future<String?> getRefreshToken() async {
-    return await _storage.read(key: _keyRefreshToken);
+    if (_hasCachedRefreshToken) return _cachedRefreshToken;
+    final epoch = _cacheEpoch;
+    final token = await _storage.read(key: _keyRefreshToken);
+    if (epoch == _cacheEpoch) {
+      _cachedRefreshToken = token;
+      _hasCachedRefreshToken = true;
+    }
+    return token;
   }
 
   Future<void> saveTokens({
     required String accessToken,
     String? refreshToken,
   }) async {
-    await saveAccessToken(accessToken);
-    if (refreshToken != null && refreshToken.isNotEmpty) {
-      await saveRefreshToken(refreshToken);
-    }
+    await Future.wait([
+      saveAccessToken(accessToken),
+      if (refreshToken != null && refreshToken.isNotEmpty)
+        saveRefreshToken(refreshToken),
+    ]);
   }
 
   Future<void> saveUserSession({
@@ -56,51 +108,100 @@ class SecureStorageService {
     required String phone,
     List<String>? roles,
   }) async {
-    await _storage.write(key: _keyUserId, value: userId);
-    await _storage.write(key: _keyPhone, value: phone);
-    if (roles != null) {
-      await saveUserRoles(roles);
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
+    await Future.wait([
+      _storage.write(key: _keyUserId, value: userId),
+      _storage.write(key: _keyPhone, value: phone),
+      if (roles != null)
+        _storage.write(key: _keyRoles, value: roles.join(',')),
+    ]);
+    if (clearEpoch == _clearEpoch) {
+      _cachedUserId = userId;
+      _hasCachedUserId = true;
+      if (roles != null) {
+        _cachedRoles = List<String>.unmodifiable(roles);
+      }
     }
   }
 
   Future<void> saveUserRoles(List<String> roles) async {
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
     await _storage.write(key: _keyRoles, value: roles.join(','));
+    if (clearEpoch == _clearEpoch) {
+      _cachedRoles = List<String>.unmodifiable(roles);
+    }
   }
 
   Future<List<String>> getUserRoles() async {
+    if (_cachedRoles != null) return _cachedRoles!;
+    final epoch = _cacheEpoch;
     final raw = await _storage.read(key: _keyRoles);
-    if (raw == null || raw.trim().isEmpty) return const [];
-    return raw
-        .split(',')
-        .map((r) => r.trim())
-        .where((r) => r.isNotEmpty)
-        .toList();
+    final parsed = (raw == null || raw.trim().isEmpty)
+        ? const <String>[]
+        : List<String>.unmodifiable(
+            raw.split(',').map((r) => r.trim()).where((r) => r.isNotEmpty),
+          );
+    if (epoch == _cacheEpoch) {
+      _cachedRoles = parsed;
+    }
+    return parsed;
   }
 
   Future<String?> getUserId() async {
-    return await _storage.read(key: _keyUserId);
+    if (_hasCachedUserId) return _cachedUserId;
+    final epoch = _cacheEpoch;
+    final userId = await _storage.read(key: _keyUserId);
+    if (epoch == _cacheEpoch) {
+      _cachedUserId = userId;
+      _hasCachedUserId = true;
+    }
+    return userId;
   }
 
-  Future<String?> getPhone() async {
-    return await _storage.read(key: _keyPhone);
-  }
+  Future<String?> getPhone() => _storage.read(key: _keyPhone);
 
   // Scoped to the account; clearAll also removes these session preferences.
-  Future<String?> getAppMode(String userId) =>
-      _storage.read(key: 'app_mode_$userId');
+  Future<String?> getAppMode(String userId) async {
+    if (_cachedAppModes.containsKey(userId)) return _cachedAppModes[userId];
+    final epoch = _cacheEpoch;
+    final mode = await _storage.read(key: 'app_mode_$userId');
+    if (epoch == _cacheEpoch) {
+      _cachedAppModes[userId] = mode;
+    }
+    return mode;
+  }
 
-  Future<void> saveAppMode(String userId, String mode) =>
-      _storage.write(key: 'app_mode_$userId', value: mode);
+  Future<void> saveAppMode(String userId, String mode) async {
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
+    await _storage.write(key: 'app_mode_$userId', value: mode);
+    if (clearEpoch == _clearEpoch) {
+      _cachedAppModes[userId] = mode;
+    }
+  }
 
-  Future<void> deleteAppMode(String userId) =>
-      _storage.delete(key: 'app_mode_$userId');
+  Future<void> deleteAppMode(String userId) async {
+    _cacheEpoch++;
+    final clearEpoch = _clearEpoch;
+    await _storage.delete(key: 'app_mode_$userId');
+    if (clearEpoch == _clearEpoch) {
+      _cachedAppModes.remove(userId);
+    }
+  }
 
   Future<void> clearAll() async {
-    final installationId = await _storage.read(key: _keyInstallationId);
-    final pushPermissionExplained = await _storage.read(
-      key: _keyPushPermissionExplained,
-    );
+    _resetMemoryCache();
+
+    final results = await Future.wait([
+      _storage.read(key: _keyInstallationId),
+      _storage.read(key: _keyPushPermissionExplained),
+    ]);
+    final installationId = results[0];
+    final pushPermissionExplained = results[1];
     await _storage.deleteAll();
+    _resetMemoryCache();
     if (installationId != null) {
       await _storage.write(key: _keyInstallationId, value: installationId);
     }
@@ -125,4 +226,13 @@ class SecureStorageService {
 
   Future<void> markPushPermissionExplained() =>
       _storage.write(key: _keyPushPermissionExplained, value: 'true');
+
+  Future<void> savePushDeviceRecordId(String id) =>
+      _storage.write(key: _keyPushDeviceRecordId, value: id);
+
+  Future<String?> getPushDeviceRecordId() =>
+      _storage.read(key: _keyPushDeviceRecordId);
+
+  Future<void> deletePushDeviceRecordId() =>
+      _storage.delete(key: _keyPushDeviceRecordId);
 }

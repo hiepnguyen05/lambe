@@ -19,12 +19,6 @@ class MapConstants {
     return osmTileUrl;
   }
 
-  /// URL placeholders for FlutterMap TileLayer (empty by default for OSM).
-  static const Map<String, String> tileAdditionalOptions = {};
-
-  /// OSM no longer recommends sharded subdomains for its public tile server.
-  static const List<String> tileSubdomains = [];
-
   static const String attribution = String.fromEnvironment(
     'MAP_ATTRIBUTION',
     defaultValue: '\u00A9 OpenStreetMap',

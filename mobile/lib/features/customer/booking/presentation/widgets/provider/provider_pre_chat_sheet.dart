@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
 import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dart';
 
 import '../../../domain/entities/booking_provider_candidate_entity.dart';
@@ -74,7 +75,7 @@ class _ProviderPreChatSheetState extends State<ProviderPreChatSheet> {
         left: 20,
         right: 20,
         top: 14,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -106,13 +107,10 @@ class _ProviderPreChatSheetState extends State<ProviderPreChatSheet> {
                     child:
                         widget.candidate.avatarUrl != null &&
                             widget.candidate.avatarUrl!.startsWith('http')
-                        ? Image.network(
-                            widget.candidate.avatarUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.person,
-                              color: Color(0xFF94A3B8),
-                            ),
+                        ? AppCachedImage.avatar(
+                            imageUrl: widget.candidate.avatarUrl,
+                            size: 50,
+                            borderRadius: BorderRadius.circular(14),
                           )
                         : const Icon(Icons.person, color: Color(0xFF94A3B8)),
                   ),

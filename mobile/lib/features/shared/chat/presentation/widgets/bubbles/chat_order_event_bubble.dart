@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import '../../../domain/entities/chat_message_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ChatOrderEventBubble extends StatelessWidget {
   final ChatMessageEntity message;
@@ -21,14 +21,14 @@ class ChatOrderEventBubble extends StatelessWidget {
     final shortOrderId = orderId.length > 8
         ? orderId.substring(0, 8).toUpperCase()
         : orderId.toUpperCase();
-    final timeStr = DateFormat('HH:mm, dd/MM').format(message.createdAt);
+    final timeStr = AppDateFormats.hmCommaDm.format(message.createdAt);
 
     return Center(
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
         padding: const EdgeInsets.all(14),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.85,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.85,
         ),
         decoration: BoxDecoration(
           color: AppColors.hotBadgeBg.withValues(alpha: 0.8),

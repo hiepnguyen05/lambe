@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 class ProviderCancellationBottomSheet extends StatefulWidget {
   final String status;
@@ -134,7 +134,7 @@ class _ProviderCancellationBottomSheetState
         20,
         16,
         20,
-        MediaQuery.of(context).viewInsets.bottom + 20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
       child: SingleChildScrollView(
         child: Column(

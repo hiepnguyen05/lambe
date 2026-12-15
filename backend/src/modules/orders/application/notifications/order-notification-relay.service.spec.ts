@@ -8,11 +8,19 @@ describe('OrderNotificationRelayService observability', () => {
   let log: jest.SpyInstance;
   let warn: jest.SpyInstance;
   function setup() {
+    const queryRaw = jest.fn().mockResolvedValue([]);
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
+      $queryRaw: queryRaw,
       orderNotification: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany,
       },
+      $transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $queryRaw: queryRaw,
+          orderNotification: { updateMany },
+        }),
+      ),
     };
     const cache = {
       getStatus: jest.fn().mockReturnValue('up'),
@@ -49,7 +57,7 @@ describe('OrderNotificationRelayService observability', () => {
       runs: 1,
       errors: 0,
     });
-    prisma.orderNotification.findMany.mockImplementation(async () => {
+    prisma.$queryRaw.mockImplementation(async () => {
       await Promise.resolve();
       expect(currentRequestId()).toMatch(/^[0-9a-f-]{36}$/);
       return [{ id: 'private-notice', userId: 'private-user' }];
@@ -72,7 +80,7 @@ describe('OrderNotificationRelayService observability', () => {
 
   it('sanitizes failed publication summaries and records worker errors', async () => {
     const { service, prisma, cache, metrics } = setup();
-    prisma.orderNotification.findMany.mockResolvedValue([
+    prisma.$queryRaw.mockResolvedValue([
       { id: 'private-notice', userId: 'private-user' },
     ]);
     cache.publishOrderNotification.mockRejectedValue(
@@ -103,7 +111,7 @@ describe('OrderNotificationRelayService observability', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(metrics.snapshot().workers['order-notice-relay'].runs).toBe(0);
     cache.getStatus.mockReturnValue('up');
-    prisma.orderNotification.findMany.mockResolvedValue([
+    prisma.$queryRaw.mockResolvedValue([
       { id: 'private-notice', userId: 'private-user' },
     ]);
     prisma.orderNotification.updateMany.mockRejectedValue(

@@ -5,6 +5,7 @@ import 'package:mobile/core/utils/currency_utils.dart';
 
 import '../../providers/booking_confirmation_providers.dart';
 import '../../../domain/entities/voucher_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class BookingVoucherSelectionBottomSheet extends ConsumerStatefulWidget {
   final String providerServiceId;
@@ -85,7 +86,10 @@ class _BookingVoucherSelectionBottomSheetState
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.82,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+      ),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
       ),
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -313,7 +317,7 @@ class _BookingVoucherSelectionBottomSheetState
             20,
             14,
             20,
-            MediaQuery.of(context).padding.bottom + 16,
+            MediaQuery.paddingOf(context).bottom + 16,
           ),
           itemCount: vouchers.length,
           itemBuilder: (ctx, index) {
@@ -435,7 +439,7 @@ class _BookingVoucherSelectionBottomSheetState
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'HSD: ${DateFormat('dd/MM/yyyy').format(v.endsAt)} • Tiết kiệm ~${currencyFormat.format(v.estimatedDiscountAmount)}',
+                                'HSD: ${AppDateFormats.dmy.format(v.endsAt)} • Tiết kiệm ~${currencyFormat.format(v.estimatedDiscountAmount)}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,

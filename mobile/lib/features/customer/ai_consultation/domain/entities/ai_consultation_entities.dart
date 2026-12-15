@@ -130,55 +130,6 @@ class AiCitationEntity extends Equatable {
   List<Object?> get props => [title, url];
 }
 
-class AiSuggestedPostEntity extends Equatable {
-  final String id;
-  final String providerId;
-  final String providerName;
-  final String serviceName;
-  final String mediaKind;
-  final String? thumbnailUrl;
-  final String mediaUrl;
-
-  const AiSuggestedPostEntity({
-    required this.id,
-    required this.providerId,
-    required this.providerName,
-    required this.serviceName,
-    required this.mediaKind,
-    required this.thumbnailUrl,
-    required this.mediaUrl,
-  });
-
-  factory AiSuggestedPostEntity.fromJson(Map<String, dynamic> json) {
-    final provider = json['provider'] is Map
-        ? Map<String, dynamic>.from(json['provider'] as Map)
-        : <String, dynamic>{};
-    final service = json['service'] is Map
-        ? Map<String, dynamic>.from(json['service'] as Map)
-        : <String, dynamic>{};
-    return AiSuggestedPostEntity(
-      id: json['id']?.toString() ?? '',
-      providerId: provider['id']?.toString() ?? '',
-      providerName: provider['displayName']?.toString() ?? '',
-      serviceName: service['name']?.toString() ?? '',
-      mediaKind: json['mediaKind']?.toString() ?? 'IMAGE',
-      thumbnailUrl: json['thumbnailUrl']?.toString(),
-      mediaUrl: json['mediaUrl']?.toString() ?? '',
-    );
-  }
-
-  @override
-  List<Object?> get props => [
-    id,
-    providerId,
-    providerName,
-    serviceName,
-    mediaKind,
-    thumbnailUrl,
-    mediaUrl,
-  ];
-}
-
 class AiNextActionEntity extends Equatable {
   final String type;
   final String label;
@@ -212,7 +163,6 @@ class AiConsultationReplyEntity extends Equatable {
   final bool suggestionsExpired;
   final List<AiSuggestedServiceEntity> suggestedServices;
   final List<AiSuggestedProviderEntity> suggestedProviders;
-  final List<AiSuggestedPostEntity> suggestedPosts;
   final List<AiNextActionEntity> nextActions;
   final List<AiCitationEntity> citations;
 
@@ -227,7 +177,6 @@ class AiConsultationReplyEntity extends Equatable {
     this.suggestionsExpired = false,
     this.suggestedServices = const [],
     this.suggestedProviders = const [],
-    this.suggestedPosts = const [],
     this.nextActions = const [],
     this.citations = const [],
   });
@@ -248,10 +197,8 @@ class AiConsultationReplyEntity extends Equatable {
       suggestedProviders: _maps(json['suggestedProviders'])
           .map(AiSuggestedProviderEntity.fromJson)
           .toList(growable: false),
-      suggestedPosts: _maps(json['suggestedPosts'])
-          .map(AiSuggestedPostEntity.fromJson)
-          .toList(growable: false),
       nextActions: _maps(json['nextActions'])
+          .where((action) => action['type'] != 'VIEW_INSPIRATION')
           .map(AiNextActionEntity.fromJson)
           .toList(growable: false),
       citations: _maps(json['citations'])
@@ -278,7 +225,6 @@ class AiConsultationReplyEntity extends Equatable {
     suggestionsExpired,
     suggestedServices,
     suggestedProviders,
-    suggestedPosts,
     nextActions,
     citations,
   ];

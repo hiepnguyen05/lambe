@@ -10,10 +10,6 @@ import { WalletTopUpStatus } from '@prisma/client';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
-import {
-  MomoPaymentGateway,
-  type MomoIpnPayload,
-} from '../../../infrastructure/payment/momo-payment.gateway';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import {
   SePayCheckoutFields,
@@ -21,7 +17,7 @@ import {
 } from '../../../infrastructure/payment/sepay-payment.gateway';
 import type { SePayIpnDto } from '../dto/sepay-ipn.dto';
 import type {
-  CreateMomoTopUpDto,
+  CreateWalletTopUpDto,
   WalletTopUpQueryDto,
   WalletTransactionQueryDto,
 } from '../dto/wallet.dto';
@@ -35,7 +31,6 @@ export class WalletService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly momo: MomoPaymentGateway,
     private readonly sepay: SePayPaymentGateway,
     private readonly settlement: WalletTopUpSettlementService,
     private readonly audit: AuditService,
@@ -51,6 +46,7 @@ export class WalletService {
         heldAmount: wallet.heldAmount,
         availableAmount: wallet.balanceAmount - wallet.heldAmount,
         currencyCode: wallet.currencyCode,
+        sepayTopUpAvailable: this.sepay.isEnabled(),
         updatedAt: wallet.updatedAt,
       },
     };
@@ -78,100 +74,6 @@ export class WalletService {
     return { success: true, data };
   }
 
-  async createMomoTopUp(
-    userId: string,
-    dto: CreateMomoTopUpDto,
-    request: RequestMetadata,
-  ) {
-    const wallet = await this.findWallet(userId);
-    const suffix = randomUUID().replaceAll('-', '');
-    const orderId = `LT${suffix}`;
-    const requestId = `LR${randomUUID().replaceAll('-', '')}`;
-    const orderInfo = `Nap vi Lambe ${dto.amount} VND`;
-    const expiresAt = new Date(Date.now() + TOP_UP_EXPIRY_MINUTES * 60_000);
-    const topUpId = randomUUID();
-    const extraData = Buffer.from(JSON.stringify({ topUpId }), 'utf8').toString(
-      'base64',
-    );
-    const created = await this.prisma.walletTopUpRequest.create({
-      data: {
-        id: topUpId,
-        walletId: wallet.id,
-        amount: dto.amount,
-        orderId,
-        requestId,
-        orderInfo,
-        extraData,
-        expiresAt,
-      },
-    });
-
-    let result;
-    try {
-      result = await this.momo.createPayment({
-        orderId,
-        requestId,
-        amount: dto.amount,
-        orderInfo,
-        extraData,
-      });
-    } catch (error) {
-      await this.audit.record(
-        {
-          actorUserId: userId,
-          action: 'MOMO_TOP_UP_GATEWAY_ERROR',
-          resourceType: 'WalletTopUpRequest',
-          resourceId: created.id,
-          result: 'FAILURE',
-        },
-        request,
-      );
-      throw error;
-    }
-
-    if (result.resultCode !== 0 || !result.payUrl) {
-      await this.prisma.walletTopUpRequest.update({
-        where: { id: created.id },
-        data: {
-          status: WalletTopUpStatus.FAILED,
-          resultCode: result.resultCode,
-          resultMessage: result.message,
-        },
-      });
-      throw new BadGatewayException(
-        `MoMo không thể tạo giao dịch: ${result.message}`,
-      );
-    }
-
-    const topUp = await this.prisma.walletTopUpRequest.update({
-      where: { id: created.id },
-      data: {
-        status: WalletTopUpStatus.PENDING_PAYMENT,
-        payUrl: result.payUrl,
-        deeplink: result.deeplink,
-        qrCodeUrl: result.qrCodeUrl,
-        resultCode: result.resultCode,
-        resultMessage: result.message,
-      },
-    });
-    await this.audit.record(
-      {
-        actorUserId: userId,
-        action: 'MOMO_TOP_UP_CREATED',
-        resourceType: 'WalletTopUpRequest',
-        resourceId: topUp.id,
-        result: 'SUCCESS',
-        metadata: { amount: topUp.amount, orderId: topUp.orderId },
-      },
-      request,
-    );
-    return {
-      success: true,
-      message: 'Đã tạo yêu cầu nạp tiền MoMo.',
-      data: this.presentTopUp(topUp),
-    };
-  }
-
   async getTopUps(userId: string, query: WalletTopUpQueryDto) {
     const wallet = await this.findWallet(userId);
     const topUps = await this.prisma.walletTopUpRequest.findMany({
@@ -187,7 +89,7 @@ export class WalletService {
 
   async createSePayTopUp(
     userId: string,
-    dto: CreateMomoTopUpDto,
+    dto: CreateWalletTopUpDto,
     request: RequestMetadata,
   ) {
     const wallet = await this.findWallet(userId);
@@ -196,31 +98,26 @@ export class WalletService {
     const requestId = `LSR${randomUUID().replaceAll('-', '')}`;
     const orderInfo = `Nap vi Lambe ${dto.amount} VND`;
     const expiresAt = new Date(Date.now() + TOP_UP_EXPIRY_MINUTES * 60_000);
-    const created = await this.prisma.walletTopUpRequest.create({
-      data: {
-        walletId: wallet.id,
-        amount: dto.amount,
-        provider: 'SEPAY',
-        orderId,
-        requestId,
-        orderInfo,
-        expiresAt,
-      },
-    });
-
+    const id = randomUUID();
     const checkout = this.sepay.createCheckout({
       invoiceNumber: orderId,
       amount: dto.amount,
       description: orderInfo,
       customerId: userId,
-      topUpId: created.id,
+      topUpId: id,
     });
-    const payUrl = this.sepay.checkoutPageUrl(created.id);
-    const topUp = await this.prisma.walletTopUpRequest.update({
-      where: { id: created.id },
+    const topUp = await this.prisma.walletTopUpRequest.create({
       data: {
+        id,
+        walletId: wallet.id,
+        amount: dto.amount,
+        provider: 'SEPAY',
         status: WalletTopUpStatus.PENDING_PAYMENT,
-        payUrl,
+        orderId,
+        requestId,
+        orderInfo,
+        expiresAt,
+        payUrl: this.sepay.checkoutPageUrl(id),
         checkoutData: checkout,
       },
     });
@@ -249,42 +146,6 @@ export class WalletService {
     });
     if (!topUp) throw new NotFoundException('Không tìm thấy yêu cầu nạp tiền.');
     return { success: true, data: this.presentTopUp(topUp) };
-  }
-
-  async processMomoIpn(payload: MomoIpnPayload): Promise<void> {
-    this.momo.assertValidIpn(payload);
-    const existing = await this.prisma.walletTopUpRequest.findUnique({
-      where: { orderId: payload.orderId },
-    });
-    if (!existing) {
-      this.logger.warn(`Ignored unknown MoMo orderId ${payload.orderId}`);
-      return;
-    }
-    if (
-      existing.requestId !== payload.requestId ||
-      existing.amount !== payload.amount ||
-      existing.orderInfo !== payload.orderInfo ||
-      existing.extraData !== payload.extraData
-    ) {
-      throw new BadRequestException('Dữ liệu IPN không khớp yêu cầu nạp tiền.');
-    }
-
-    if (payload.resultCode !== 0) {
-      await this.settlement.fail({
-        topUpId: existing.id,
-        provider: 'MOMO',
-        externalTransactionId:
-          payload.transId > 0 ? String(payload.transId) : undefined,
-        resultMessage: payload.message,
-      });
-      return;
-    }
-    await this.settlement.succeed({
-      topUpId: existing.id,
-      provider: 'MOMO',
-      externalTransactionId: String(payload.transId),
-      resultMessage: payload.message,
-    });
   }
 
   async processSePayIpn(
@@ -326,7 +187,6 @@ export class WalletService {
     if (payload.notification_type === 'TRANSACTION_VOID') {
       await this.settlement.fail({
         topUpId: existing.id,
-        provider: 'SEPAY',
         externalTransactionId: payload.transaction.transaction_id,
         resultMessage: 'SePay transaction voided.',
       });
@@ -342,7 +202,6 @@ export class WalletService {
     }
     await this.settlement.succeed({
       topUpId: existing.id,
-      provider: 'SEPAY',
       externalTransactionId: payload.transaction.transaction_id,
       resultMessage: 'SePay payment captured.',
     });
@@ -438,8 +297,6 @@ export class WalletService {
     provider: string;
     orderId: string;
     payUrl: string | null;
-    deeplink: string | null;
-    qrCodeUrl: string | null;
     momoTransId: string | null;
     sepayTransId: string | null;
     resultCode: number | null;
@@ -455,9 +312,7 @@ export class WalletService {
       status: topUp.status,
       provider: topUp.provider,
       orderId: topUp.orderId,
-      payUrl: topUp.payUrl,
-      deeplink: topUp.deeplink,
-      qrCodeUrl: topUp.qrCodeUrl,
+      payUrl: topUp.provider === 'SEPAY' ? topUp.payUrl : null,
       momoTransId: topUp.momoTransId,
       sepayTransId: topUp.sepayTransId,
       resultCode: topUp.resultCode,

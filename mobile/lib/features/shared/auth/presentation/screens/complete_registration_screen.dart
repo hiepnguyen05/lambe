@@ -3,8 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../di/auth_providers.dart';
+import '../utils/auth_error_formatter.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 class CompleteRegistrationScreen extends ConsumerStatefulWidget {
   final String registrationToken;
@@ -22,6 +23,12 @@ class CompleteRegistrationScreen extends ConsumerStatefulWidget {
 class _CompleteRegistrationScreenState
     extends ConsumerState<CompleteRegistrationScreen> {
   final TextEditingController _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   void _submit() {
     final name = _nameController.text.trim();
@@ -41,15 +48,14 @@ class _CompleteRegistrationScreenState
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
 
-    ref.listen<AsyncValue>(authNotifierProvider, (_, state) {
-      if (!state.isLoading && state.hasError) {
-        AppDialog.showErrorDialog(context, message: state.error.toString());
-      }
-      if (!state.isLoading && !state.hasError && state.value != null) {
-        // The router resolves onboarding and the account's saved app mode.
-        context.go('/auth');
-      }
-    });
+    ref.listen<AsyncValue>(
+      authNotifierProvider,
+      (_, state) => handleAuthListenerUpdate(
+        context,
+        state,
+        handleAuthFlowExceptions: false,
+      ),
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),

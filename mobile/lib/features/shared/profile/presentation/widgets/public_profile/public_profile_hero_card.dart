@@ -2,66 +2,31 @@ import 'package:flutter/material.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/share_utils.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
 
-class PublicProfileHeroCard extends StatefulWidget {
+class PublicProfileHeroCard extends StatelessWidget {
   final PartnerPublicProfileEntity profile;
   final VoidCallback? onChatTap;
-  final VoidCallback? onFollowTap;
-  final bool isFollowing;
 
   const PublicProfileHeroCard({
     super.key,
     required this.profile,
     this.onChatTap,
-    this.onFollowTap,
-    this.isFollowing = false,
   });
-
-  @override
-  State<PublicProfileHeroCard> createState() => _PublicProfileHeroCardState();
-}
-
-class _PublicProfileHeroCardState extends State<PublicProfileHeroCard> {
-  late bool _isFollowing;
-
-  @override
-  void initState() {
-    super.initState();
-    _isFollowing = widget.isFollowing;
-  }
-
-  @override
-  void didUpdateWidget(covariant PublicProfileHeroCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.isFollowing != widget.isFollowing) {
-      _isFollowing = widget.isFollowing;
-    }
-  }
 
   Future<void> _handleShare(BuildContext context) async {
     await shareAppLink(
       context,
-      title: 'Hồ sơ chuyên viên ${widget.profile.displayName} trên Lambe',
-      link: 'lambe://app/providers/${widget.profile.id}/public',
+      title: 'Hồ sơ chuyên viên ${profile.displayName} trên Lambe',
+      link: 'lambe://app/providers/${profile.id}/public',
       copiedMessage: 'Đã sao chép liên kết hồ sơ!',
     );
   }
 
-  void _handleToggleFollow() {
-    if (widget.onFollowTap != null) {
-      widget.onFollowTap!();
-      return;
-    }
-    setState(() {
-      _isFollowing = !_isFollowing;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    final profile = widget.profile;
     final specialtyText = profile.categories.isNotEmpty
         ? 'Chuyên viên ${profile.categories.join(' & ')} • ${profile.experienceYears} năm KN'
         : 'Chuyên viên đối tác Lambe • ${profile.experienceYears} năm KN';
@@ -126,11 +91,12 @@ class _PublicProfileHeroCardState extends State<PublicProfileHeroCard> {
                           child: ClipOval(
                             child: profile.avatarUrl != null &&
                                     profile.avatarUrl!.isNotEmpty
-                                ? Image.network(
-                                    profile.avatarUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        _buildAvatarFallback(profile.displayName),
+                                ? AppCachedImage.avatar(
+                                    imageUrl: profile.avatarUrl,
+                                    size: 72,
+                                    errorWidget: _buildAvatarFallback(
+                                      profile.displayName,
+                                    ),
                                   )
                                 : _buildAvatarFallback(profile.displayName),
                           ),
@@ -317,53 +283,6 @@ class _PublicProfileHeroCardState extends State<PublicProfileHeroCard> {
                 // Quick Action Buttons Row (Chuẩn logic theo HTML mẫu)
                 Row(
                   children: [
-                    // Nút Theo dõi (chiếm toàn bộ phần còn lại)
-                    Expanded(
-                      child: Material(
-                        color: _isFollowing
-                            ? AppColors.primary
-                            : AppColors.surfaceContainer,
-                        borderRadius: BorderRadius.circular(22),
-                        child: InkWell(
-                          onTap: _handleToggleFollow,
-                          borderRadius: BorderRadius.circular(22),
-                          child: Container(
-                            height: 44,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _isFollowing
-                                      ? Icons.check_circle_rounded
-                                      : Icons.person_add_rounded,
-                                  size: 18,
-                                  color: _isFollowing
-                                      ? Colors.white
-                                      : AppColors.onSurface,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _isFollowing ? 'Đang theo dõi' : '+ Theo dõi',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: _isFollowing
-                                        ? Colors.white
-                                        : AppColors.onSurface,
-                                    height: 1.2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
                     // Nút Nhắn tin tư vấn (nút tròn 44x44)
                     Container(
                       width: 44,
@@ -373,7 +292,7 @@ class _PublicProfileHeroCardState extends State<PublicProfileHeroCard> {
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
-                        onPressed: widget.onChatTap ??
+                        onPressed: onChatTap ??
                             () {
                               AppDialog.info(
                                 context,

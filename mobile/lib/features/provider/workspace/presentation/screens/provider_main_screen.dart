@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile/core/location/user_location_provider.dart';
 
+import '../../domain/entities/incoming_order_entity.dart';
+import '../widgets/incoming_order/incoming_order_modal.dart';
 import '../../di/provider_workspace_providers.dart';
 
 class ProviderMainScreen extends ConsumerStatefulWidget {
@@ -15,6 +19,87 @@ class ProviderMainScreen extends ConsumerStatefulWidget {
 }
 
 class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
+  DialogRoute<bool>? _dialog;
+  String? _visibleId;
+  bool _submitting = false;
+
+  void _syncDialog() {
+    if (!mounted) return;
+    final next = ref.read(providerIncomingOrdersProvider);
+    final dialog = _dialog;
+    if (dialog != null) {
+      if (!_submitting && next?.id != _visibleId && dialog.isActive) {
+        dialog.navigator?.removeRoute(dialog);
+      }
+      return;
+    }
+    if (next == null || ModalRoute.of(context)?.isCurrent != true) return;
+    final notifier = ref.read(providerIncomingOrdersProvider.notifier);
+    if (next.isExpired) {
+      notifier.dismissOrder(next.id);
+      return;
+    }
+    unawaited(_showOrder(next));
+  }
+
+  Future<void> _showOrder(IncomingOrderEntity order) async {
+    final notifier = ref.read(providerIncomingOrdersProvider.notifier);
+    final route = DialogRoute<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (_) => IncomingOrderModal(
+        order: order,
+        onAccept: () async {
+          _submitting = true;
+          try {
+            await notifier.acceptOrder(order.id);
+            if (mounted) ref.invalidate(providerDashboardProvider);
+          } finally {
+            _submitting = false;
+          }
+        },
+        onReject: () async {
+          _submitting = true;
+          try {
+            return await notifier.rejectOrder(order.id);
+          } finally {
+            _submitting = false;
+          }
+        },
+        onTimeout: () => notifier.dismissOrder(order.id),
+      ),
+    );
+    _dialog = route;
+    _visibleId = order.id;
+    final result = await Navigator.of(context, rootNavigator: true).push(route);
+    if (!mounted) return;
+    _dialog = null;
+    _visibleId = null;
+    if (result == true) {
+      context.push('/provider/orders/${order.id}');
+    } else if (ref.read(providerIncomingOrdersProvider)?.id == order.id) {
+      notifier.dismissOrder(order.id);
+    }
+    _scheduleDialog();
+  }
+
+  void _scheduleDialog() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncDialog());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    final route = _dialog;
+    if (route != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      });
+    }
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -34,6 +119,11 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(providerIncomingOrdersProvider, (_, _) => _scheduleDialog());
+    if (ModalRoute.isCurrentOf(context) == true &&
+        ref.read(providerIncomingOrdersProvider) != null) {
+      _scheduleDialog();
+    }
     ref.watch(resumeProviderTrackingProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -82,20 +172,13 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
                 _buildNavItem(
                   context: context,
                   index: 2,
-                  icon: Icons.explore_outlined,
-                  activeIcon: Icons.explore,
-                  label: 'Khám phá',
-                ),
-                _buildNavItem(
-                  context: context,
-                  index: 3,
                   icon: Icons.account_balance_wallet_outlined,
                   activeIcon: Icons.account_balance_wallet,
                   label: 'Thu nhập',
                 ),
                 _buildNavItem(
                   context: context,
-                  index: 4,
+                  index: 3,
                   icon: Icons.person_outline,
                   activeIcon: Icons.person,
                   label: 'Tài khoản',

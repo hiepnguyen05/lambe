@@ -2,8 +2,8 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { ROUTES } from './app/routes';
 import { AdminLayout } from './features/admin/components/layout/AdminLayout';
-import { AdminAuthProvider } from './features/admin/hooks/AdminAuthProvider';
-import { useAdminAuth } from './features/admin/hooks/useAdminAuth';
+import { AdminAuthProvider } from './features/admin/hooks/auth/AdminAuthProvider';
+import { useAdminAuth } from './features/admin/hooks/auth/useAdminAuth';
 import { DialogProvider } from './components/ui/DialogProvider';
 import { LoaderCircle } from 'lucide-react';
 import { canAccessFeature, type AdminFeature } from './features/admin/auth/admin-permissions';
@@ -38,14 +38,8 @@ const AdminProviderList = lazy(() =>
 const AdminOrderOperations = lazy(() =>
   import('./features/admin/components/orders/AdminOrderOperations').then((m) => ({ default: m.AdminOrderOperations }))
 );
-const AdminProviderMembers = lazy(() =>
-  import('./features/admin/components/provider-members/AdminProviderMembers').then((m) => ({ default: m.AdminProviderMembers }))
-);
 const AdminServiceChanges = lazy(() =>
   import('./features/admin/components/service-changes/AdminServiceChanges').then((m) => ({ default: m.AdminServiceChanges }))
-);
-const AdminFeedModeration = lazy(() =>
-  import('./features/admin/components/feed/AdminFeedModeration').then((m) => ({ default: m.AdminFeedModeration }))
 );
 const AdminVouchers = lazy(() =>
   import('./features/admin/components/vouchers/AdminVouchers').then((m) => ({ default: m.AdminVouchers }))
@@ -141,9 +135,7 @@ function AppContent() {
           <Route path={`${ROUTES.ADMIN.PROVIDER_APPLICATIONS}/:id`} element={<FeatureRoute feature="providerApplications"><AdminProviderApplicationDetail /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.PROVIDERS} element={<FeatureRoute feature="providers"><AdminProviderList /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.ORDERS} element={<FeatureRoute feature="orders"><AdminOrderOperations /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.PROVIDER_MEMBERS} element={<FeatureRoute feature={['memberOperations', 'memberKyc']}><AdminProviderMembers /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.SERVICE_CHANGES} element={<FeatureRoute feature="serviceChanges"><AdminServiceChanges /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.FEED_MODERATION} element={<FeatureRoute feature="feedModeration"><AdminFeedModeration /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.VOUCHERS} element={<FeatureRoute feature="vouchers"><AdminVouchers /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.INTERNAL_ACCOUNTS} element={<FeatureRoute feature="internalAdministration"><AdminInternalAdministration /></FeatureRoute>} />
           <Route path={ROUTES.ADMIN.AUDIT_LOGS} element={<FeatureRoute feature="internalAdministration"><AdminInternalAdministration initialTab="audit" /></FeatureRoute>} />

@@ -18,6 +18,7 @@ export function redactForGemini(text: string): string {
     )
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/(?:\+?84|0)(?:[\s.-]?\d){9,10}\b/g, '[so dien thoai]')
+    .replace(/\b(?:\d{4}[\s-]){2,3}\d{3,4}\b/g, '[so rieng tu]')
     .replace(/\b\d{6,19}\b/g, '[so rieng tu]')
     .replace(/-?\d{1,2}(?:\.\d+)?\s*[,;]\s*-?\d{1,3}\.\d+/g, '[toa do]')
     .replace(

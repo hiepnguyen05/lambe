@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../application/partner_services_validator.dart';
 import '../../di/partner_providers.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/utils/vietnamese_search_utils.dart';
+import 'package:mobile/core/widgets/common/app_search_bar.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../models/partner_service_form_model.dart';
 import '../widgets/services/partner_compact_service_card.dart';
@@ -28,6 +32,7 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
   String _searchQuery = '';
   String? _selectedCategory;
   final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -46,6 +51,7 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     for (final service in _masterServices) {
       service.dispose();
@@ -125,17 +131,6 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
     }
   }
 
-  String _removeDiacritics(String str) {
-    const withDia =
-        'áàảãạăắằẳẵặâấầẩẫậéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÉÈẺẼẸÊẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÚÙỦŨỤƯỨỪỬỮỰÝỲỶỸỴĐ';
-    const withoutDia =
-        'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyydAAAAAAAAAAAAAAAAAEEEEEEEEEEEIIIIIOOOOOOOOOOOOOOOOOUUUUUUUUUUUYYYYYD';
-    for (int i = 0; i < withDia.length; i++) {
-      str = str.replaceAll(withDia[i], withoutDia[i]);
-    }
-    return str;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(partnerNotifierProvider);
@@ -146,9 +141,13 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
 
     // Filter logic ONLY applies to unselected services
     if (_searchQuery.isNotEmpty) {
-      final normalizedQuery = _removeDiacritics(_searchQuery).toLowerCase();
+      final normalizedQuery = VietnameseSearchUtils.removeDiacritics(
+        _searchQuery,
+      ).toLowerCase();
       unselectedServices = unselectedServices.where((s) {
-        final normalizedName = _removeDiacritics(s.name).toLowerCase();
+        final normalizedName = VietnameseSearchUtils.removeDiacritics(
+          s.name,
+        ).toLowerCase();
         return normalizedName.contains(normalizedQuery);
       }).toList();
     }
@@ -217,28 +216,27 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
                   ),
                   const SizedBox(height: 12),
                   // Search Bar
-                  Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (val) => setState(() => _searchQuery = val),
-                      decoration: const InputDecoration(
-                        hintText: 'Tìm kiếm dịch vụ...',
-                        hintStyle: TextStyle(
-                          color: Color(0xFF9CA3AF),
-                          fontSize: 14,
-                        ),
-                        prefixIcon: Icon(
-                          Icons.search,
-                          color: Color(0xFF6B7280),
-                        ),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
+                  AppSearchBar(
+                    controller: _searchCtrl,
+                    hintText: 'Tìm kiếm dịch vụ...',
+                    onChanged: (val) {
+                      _searchDebounce?.cancel();
+                      _searchDebounce = Timer(
+                        const Duration(milliseconds: 120),
+                        () {
+                          if (mounted && _searchQuery != val) {
+                            setState(() => _searchQuery = val);
+                          }
+                        },
+                      );
+                    },
+                    onClear: () {
+                      _searchDebounce?.cancel();
+                      _searchCtrl.clear();
+                      if (_searchQuery.isNotEmpty) {
+                        setState(() => _searchQuery = '');
+                      }
+                    },
                   ),
                   const SizedBox(height: 16),
                   // Categories Filter Row
@@ -266,73 +264,96 @@ class _PartnerServicesScreenState extends ConsumerState<PartnerServicesScreen> {
               ),
             ),
 
-            // List Services
+            // List Services (virtualized via CustomScrollView + SliverList.builder)
             Expanded(
               child: _isLoadingData
                   ? const Center(child: CircularProgressIndicator())
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (unselectedServices.isNotEmpty) ...[
-                            const Text(
-                              'TẤT CẢ DỊCH VỤ',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF6B7280),
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            ...unselectedServices.map(
-                              (s) => PartnerServiceCard(
-                                service: s,
-                                onToggleExpand: () => setState(
-                                  () => s.isExpanded = !s.isExpanded,
+                  : CustomScrollView(
+                      slivers: [
+                        if (unselectedServices.isNotEmpty) ...[
+                          const SliverPadding(
+                            padding: EdgeInsets.fromLTRB(20, 20, 20, 12),
+                            sliver: SliverToBoxAdapter(
+                              child: Text(
+                                'TẤT CẢ DỊCH VỤ',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF6B7280),
+                                  fontSize: 13,
                                 ),
-                                onSave: () => setState(() {
-                                  s.isSaved = true;
-                                  s.isExpanded = false;
-                                }),
                               ),
                             ),
-                          ] else if (selectedServices.isEmpty) ...[
-                            const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(32.0),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            sliver: SliverList.builder(
+                              itemCount: unselectedServices.length,
+                              itemBuilder: (context, index) {
+                                final s = unselectedServices[index];
+                                return PartnerServiceCard(
+                                  key: ValueKey('unselected_${s.id}'),
+                                  service: s,
+                                  onToggleExpand: () => setState(
+                                    () => s.isExpanded = !s.isExpanded,
+                                  ),
+                                  onSave: () => setState(() {
+                                    s.isSaved = true;
+                                    s.isExpanded = false;
+                                  }),
+                                );
+                              },
+                            ),
+                          ),
+                        ] else if (selectedServices.isEmpty) ...[
+                          const SliverPadding(
+                            padding: EdgeInsets.all(52),
+                            sliver: SliverToBoxAdapter(
+                              child: Center(
                                 child: Text(
                                   'Không tìm thấy dịch vụ phù hợp',
                                   style: TextStyle(color: Color(0xFF6B7280)),
                                 ),
                               ),
                             ),
-                          ],
-
-                          if (selectedServices.isNotEmpty) ...[
-                            const SizedBox(height: 24),
-                            const Text(
-                              'DỊCH VỤ ĐÃ CHỌN',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF0F766E),
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            ...selectedServices.map(
-                              (s) => PartnerCompactSelectedCard(
-                                service: s,
-                                onEdit: () => setState(() {
-                                  s.isSaved = false;
-                                  s.isExpanded = true;
-                                }),
-                                onRemove: () => setState(s.reset),
-                              ),
-                            ),
-                          ],
+                          ),
                         ],
-                      ),
+                        if (selectedServices.isNotEmpty) ...[
+                          const SliverPadding(
+                            padding: EdgeInsets.fromLTRB(20, 24, 20, 12),
+                            sliver: SliverToBoxAdapter(
+                              child: Text(
+                                'DỊCH VỤ ĐÃ CHỌN',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0F766E),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                            sliver: SliverList.builder(
+                              itemCount: selectedServices.length,
+                              itemBuilder: (context, index) {
+                                final s = selectedServices[index];
+                                return PartnerCompactSelectedCard(
+                                  key: ValueKey('selected_${s.id}'),
+                                  service: s,
+                                  onEdit: () => setState(() {
+                                    s.isSaved = false;
+                                    s.isExpanded = true;
+                                  }),
+                                  onRemove: () => setState(s.reset),
+                                );
+                              },
+                            ),
+                          ),
+                        ] else
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: 20),
+                          ),
+                      ],
                     ),
             ),
 

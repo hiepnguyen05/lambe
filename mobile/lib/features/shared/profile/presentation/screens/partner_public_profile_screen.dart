@@ -1,10 +1,9 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/customer/catalog/presentation/providers/catalog_providers.dart';
 import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
 
@@ -12,14 +11,9 @@ import '../../di/partner_profile_providers.dart';
 import '../../domain/entities/partner_public_profile_entity.dart';
 import '../widgets/public_profile/public_profile_about_tab.dart';
 import '../widgets/public_profile/public_profile_hero_card.dart';
-import '../widgets/public_profile/public_profile_portfolio_tab.dart';
 import '../widgets/public_profile/public_profile_reviews_tab.dart';
 import '../widgets/public_profile/public_profile_tabs.dart';
-import '../widgets/public_profile/public_profile_team_tab.dart';
 
-import 'package:mobile/features/customer/booking/domain/entities/public_specialist_entity.dart';
-import 'package:mobile/features/customer/booking/presentation/providers/public_members_provider.dart';
-import 'package:mobile/features/shared/beauty_feed/di/feed_providers.dart';
 import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dart';
 
 class PartnerPublicProfileScreen extends ConsumerStatefulWidget {
@@ -36,51 +30,10 @@ class _PartnerPublicProfileScreenState
     extends ConsumerState<PartnerPublicProfileScreen> {
   int _selectedTabIndex = 0;
   bool _startingBooking = false;
-  bool? _localFollowing;
-  bool _togglingFollow = false;
-  final CancelToken _followCancelToken = CancelToken();
-
-  @override
-  void dispose() {
-    _followCancelToken.cancel();
-    super.dispose();
-  }
-
-  Future<void> _handleToggleFollow(
-    PartnerPublicProfileEntity profile,
-    bool currentlyFollowing,
-  ) async {
-    if (_togglingFollow) return;
-    final target = !currentlyFollowing;
-    setState(() {
-      _togglingFollow = true;
-      _localFollowing = target;
-    });
-    try {
-      await ref
-          .read(feedRepositoryProvider)
-          .react(profile.id, 'follow', target, _followCancelToken);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _localFollowing = currentlyFollowing;
-      });
-      AppDialog.error(
-        context,
-        message: 'Không thể cập nhật trạng thái theo dõi. Vui lòng thử lại.',
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _togglingFollow = false);
-      }
-    }
-  }
-
   Future<void> _handleSelectService(
     PartnerPublicProfileEntity profile,
-    PublicServiceItemEntity service, {
-    PublicSpecialistEntity? assignedMember,
-  }) async {
+    PublicServiceItemEntity service,
+  ) async {
     if (_startingBooking) return;
     setState(() => _startingBooking = true);
     try {
@@ -97,8 +50,6 @@ class _PartnerPublicProfileScreenState
           providerDisplayName: profile.displayName,
           providerAvatarUrl: profile.avatarUrl,
           priceAmount: service.priceAmount,
-          assignedMemberId: assignedMember?.id,
-          assignedMemberName: assignedMember?.displayName,
         ),
       );
     } catch (_) {
@@ -224,146 +175,89 @@ class _PartnerPublicProfileScreenState
   }
 
   Widget _buildContent(PartnerPublicProfileEntity profile) {
-    final feedFollow = ref.watch(feedSignalsProvider).follows[profile.id];
-    final isFollowing = _localFollowing ?? feedFollow ?? false;
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: SingleChildScrollView(
+        constraints: BoxConstraints(
+          maxWidth: screenWidth >= 600 ? 760 : 640,
+        ),
+        child: CustomScrollView(
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. Profile Header Hero Card
-              PublicProfileHeroCard(
-                profile: profile,
-                isFollowing: isFollowing,
-                onFollowTap: () => _handleToggleFollow(profile, isFollowing),
-                onChatTap: () {
-                  context.push(
-                    '/chat/room',
-                    extra: {
-                      'providerId': profile.id,
-                      'peer': ChatPeerEntity(
-                        id: profile.id,
-                        displayName: profile.displayName,
-                        avatarUrl: profile.avatarUrl,
-                      ),
-                    },
-                  );
-                },
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Profile Header Hero Card
+                    PublicProfileHeroCard(
+                      profile: profile,
+                      onChatTap: () {
+                        context.push(
+                          '/chat/room',
+                          extra: {
+                            'providerId': profile.id,
+                            'peer': ChatPeerEntity(
+                              id: profile.id,
+                              displayName: profile.displayName,
+                              avatarUrl: profile.avatarUrl,
+                            ),
+                          },
+                        );
+                      },
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    PublicProfileTabs(
+                      selectedIndex: _selectedTabIndex,
+                      servicesCount: profile.services.length,
+                      reviewsCount: profile.reviewCount,
+                      onTabSelected: (index) {
+                        setState(() => _selectedTabIndex = index);
+                      },
+                    ),
+
+                    const SizedBox(height: 14),
+                  ],
+                ),
               ),
+            ),
 
-              const SizedBox(height: 14),
-
-              // 2. Segmented Navigation Tabs (Giới thiệu | Nhật ký | Đánh giá | Đội ngũ)
-              Consumer(
-                builder: (context, ref, _) {
-                  final membersAsync = ref.watch(
-                    publicMembersProvider(profile.id),
-                  );
-                  final hasMembers =
-                      membersAsync.valueOrNull?.isNotEmpty == true;
-
-                  return PublicProfileTabs(
-                    selectedIndex: _selectedTabIndex,
-                    servicesCount: profile.services.length,
-                    portfolioCount: profile.portfolio.length,
-                    reviewsCount: profile.reviewCount,
-                    showTeamTab: hasMembers,
-                    onTabSelected: (index) {
-                      setState(() {
-                        _selectedTabIndex = index;
-                      });
-                    },
-                  );
-                },
-              ),
-
-              const SizedBox(height: 14),
-
-              // 3. Tab Body
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _buildSelectedTabBody(profile),
-              ),
-
-              const SizedBox(height: 32),
-            ],
-          ),
+            // 3. Tab Body (virtualized SliverList/SliverGrid)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 44),
+              sliver: _buildSelectedTabSliver(profile),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildSelectedTabBody(PartnerPublicProfileEntity profile) {
+  Widget _buildSelectedTabSliver(PartnerPublicProfileEntity profile) {
     switch (_selectedTabIndex) {
       case 0:
         return KeyedSubtree(
           key: const ValueKey('tab_about'),
           child: PublicProfileAboutTab(
             profile: profile,
+            asSliver: true,
             onSelectService: (service) =>
                 _handleSelectService(profile, service),
-            onViewAllPortfolio: () {
-              setState(() {
-                _selectedTabIndex = 1; // Chuyển sang Tab Nhật ký
-              });
-            },
             onViewAllReviews: () {
               setState(() {
-                _selectedTabIndex = 2; // Chuyển sang Tab Đánh giá
+                _selectedTabIndex = 1; // Chuyển sang Tab Đánh giá
               });
             },
           ),
         );
       case 1:
         return KeyedSubtree(
-          key: const ValueKey('tab_portfolio'),
-          child: PublicProfilePortfolioTab(profile: profile),
-        );
-      case 2:
-        return KeyedSubtree(
           key: const ValueKey('tab_reviews'),
-          child: PublicProfileReviewsTab(profile: profile),
-        );
-      case 3:
-        return KeyedSubtree(
-          key: const ValueKey('tab_team'),
-          child: PublicProfileTeamTab(
-            providerId: profile.id,
-            onSelectSpecialist: (specialist) {
-              if (specialist.services.isNotEmpty) {
-                final first = specialist.services.first;
-                final pubService = profile.services.firstWhere(
-                  (s) => s.id == first.providerServiceId,
-                  orElse: () => PublicServiceItemEntity(
-                    id: first.providerServiceId,
-                    serviceId: first.serviceId,
-                    name: first.name,
-                    slug: first.serviceId,
-                    categoryName: 'Dịch vụ',
-                    categorySlug: 'dich-vu',
-                    priceAmount: first.priceAmount,
-                    durationMinutes: first.durationMinutes,
-                  ),
-                );
-                _handleSelectService(
-                  profile,
-                  pubService,
-                  assignedMember: specialist,
-                );
-              } else if (profile.services.isNotEmpty) {
-                _handleSelectService(
-                  profile,
-                  profile.services.first,
-                  assignedMember: specialist,
-                );
-              }
-            },
-          ),
+          child: PublicProfileReviewsTab(profile: profile, asSliver: true),
         );
       default:
         return const SizedBox.shrink();

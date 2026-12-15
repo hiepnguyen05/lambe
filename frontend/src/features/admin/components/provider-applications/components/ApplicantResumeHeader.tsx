@@ -12,7 +12,7 @@ import {
 import type {
   ProviderApplicationDetail,
   ProviderDocumentAccess,
-} from '../../../hooks/useProviderApplications';
+} from '../../../hooks/providers/useProviderApplications';
 import { ApplicationStatusBadge } from './ProviderApplicationUi';
 import { formatDate } from './providerApplicationFormatters';
 

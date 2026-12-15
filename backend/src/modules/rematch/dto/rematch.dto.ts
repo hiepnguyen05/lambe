@@ -31,10 +31,6 @@ export class RematchCandidatesQueryDto {
 }
 
 export class RetryOrderDto {
-  @ApiPropertyOptional({ format: 'uuid' })
-  @IsUUID('4')
-  @IsOptional()
-  memberId?: string;
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4')
   providerServiceId: string;

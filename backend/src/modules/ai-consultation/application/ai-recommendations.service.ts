@@ -1,23 +1,11 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { CloudinaryService } from '../../../infrastructure/upload/cloudinary.service';
-import { feedMediaUrl } from '../../social-feed/application/feed-media-url';
-import { publicFeedWhere } from '../../social-feed/domain/feed-visibility.policy';
-import {
-  ProviderProfileStatus,
-  ProviderServiceStatus,
-  ServiceCategoryStatus,
-  ServiceStatus,
-  UserStatus,
-} from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { ServiceCategoryStatus, ServiceStatus } from '@prisma/client';
 import { normalizeName } from '../../../common/utils/text-normalizer';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 
 @Injectable()
 export class AiRecommendationsService {
-  constructor(
-    private readonly prisma: PrismaService,
-    @Optional() private readonly media?: CloudinaryService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async services(terms: string[], message: string) {
     const queries = [...terms, message]
@@ -68,84 +56,5 @@ export class AiRecommendationsService {
         void normalizedName;
         return service;
       });
-  }
-
-  async posts(serviceIds: string[], postIds?: string[]) {
-    if (!serviceIds.length) return [];
-    const rows = await this.prisma.feedPost.findMany({
-      where: {
-        ...publicFeedWhere,
-        recommendationStatus: 'ELIGIBLE',
-        ...(postIds ? { id: { in: postIds } } : {}),
-        provider: {
-          status: ProviderProfileStatus.ACTIVE,
-          user: { status: UserStatus.ACTIVE },
-        },
-        services: {
-          some: {
-            providerService: {
-              status: ProviderServiceStatus.ACTIVE,
-              serviceId: { in: serviceIds },
-              service: {
-                status: ServiceStatus.ACTIVE,
-                category: { status: ServiceCategoryStatus.ACTIVE },
-              },
-            },
-          },
-        },
-      },
-      select: {
-        id: true,
-        provider: { select: { id: true, displayName: true, avatarUrl: true } },
-        media: {
-          orderBy: { position: 'asc' },
-          take: 1,
-          select: {
-            kind: true,
-            secureUrl: true,
-            publicId: true,
-            format: true,
-            deliveryType: true,
-          },
-        },
-        services: {
-          where: {
-            providerService: {
-              status: ProviderServiceStatus.ACTIVE,
-              serviceId: { in: serviceIds },
-              service: {
-                status: ServiceStatus.ACTIVE,
-                category: { status: ServiceCategoryStatus.ACTIVE },
-              },
-            },
-          },
-          take: 1,
-          select: {
-            providerService: {
-              select: { service: { select: { id: true, name: true } } },
-            },
-          },
-        },
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: postIds ? Math.min(postIds.length, 300) : 6,
-    });
-    return rows.flatMap((post) => {
-      const media = post.media[0];
-      const service = post.services[0]?.providerService.service;
-      if (!media || !service || !media.secureUrl.startsWith('https://'))
-        return [];
-      return [
-        {
-          id: post.id,
-          provider: post.provider,
-          service,
-          mediaKind: media.kind,
-          thumbnailUrl:
-            media.kind === 'IMAGE' ? feedMediaUrl(media, this.media) : null,
-          mediaUrl: feedMediaUrl(media, this.media),
-        },
-      ];
-    });
   }
 }

@@ -36,30 +36,6 @@ export class MaintenanceService {
   }
 
   @Cron(CronExpression.EVERY_MINUTE, {
-    name: 'close-stale-member-sessions',
-    waitForCompletion: true,
-  })
-  async closeStaleMemberSessions(): Promise<void> {
-    const cutoff = new Date(
-      Date.now() -
-        this.config.get<number>('cache.providerLocationTtlSeconds', 120) * 1000,
-    );
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      WITH stale AS (
-        SELECT "id" FROM "provider_member_availability_sessions"
-        WHERE "endedAt" IS NULL AND "lastHeartbeatAt" <= ${cutoff}
-        ORDER BY "lastHeartbeatAt", "id" LIMIT 500 FOR UPDATE SKIP LOCKED
-      )
-      UPDATE "provider_member_availability_sessions" session
-      SET "endedAt" = CURRENT_TIMESTAMP, "endReason" = 'HEARTBEAT_EXPIRED'
-      FROM stale WHERE session."id" = stale."id" AND session."endedAt" IS NULL
-      RETURNING session."id"
-    `);
-    if (rows.length)
-      this.logger.log(`Closed ${rows.length} stale member sessions`);
-  }
-
-  @Cron(CronExpression.EVERY_MINUTE, {
     name: 'expire-pending-service-orders',
     waitForCompletion: true,
   })
@@ -144,7 +120,6 @@ export class MaintenanceService {
         select: {
           id: true,
           customerId: true,
-          assignedMemberUserId: true,
           provider: { select: { userId: true } },
         },
       });
@@ -189,7 +164,6 @@ export class MaintenanceService {
         select: {
           id: true,
           customerId: true,
-          assignedMemberUserId: true,
           provider: { select: { userId: true } },
         },
       });

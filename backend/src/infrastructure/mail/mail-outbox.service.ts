@@ -119,10 +119,7 @@ export class MailOutboxService {
       lockedUntil: message.lockedUntil,
     };
     try {
-      if (
-        message.deduplicationKey.startsWith('order-alert:') ||
-        message.deduplicationKey.startsWith('feed-cache-alert:')
-      ) {
+      if (message.deduplicationKey.startsWith('order-alert:')) {
         const accountId = message.deduplicationKey.split(':').at(-1);
         const account = await this.prisma.internalAccount.findFirst({
           where: {
@@ -151,36 +148,12 @@ export class MailOutboxService {
           return;
         }
       }
-      if (message.deduplicationKey.startsWith('feed-notice:')) {
-        const notice = await this.prisma.feedNotice.findFirst({
-          where: {
-            id: message.deduplicationKey.slice('feed-notice:'.length),
-            managed: true,
-            user: { status: 'ACTIVE' },
-            post: {
-              provider: {
-                user: { status: 'ACTIVE' },
-                sourceApplication: { email: message.recipient },
-              },
-            },
-          },
-          select: {
-            userId: true,
-            post: { select: { provider: { select: { userId: true } } } },
-          },
+      if (/^feed-(notice|cache-alert):/.test(message.deduplicationKey)) {
+        await this.prisma.mailOutbox.updateMany({
+          where: lease,
+          data: { failedAt: new Date(), lockedUntil: null, text: '', html: '' },
         });
-        if (!notice || notice.userId !== notice.post.provider.userId) {
-          await this.prisma.mailOutbox.updateMany({
-            where: lease,
-            data: {
-              failedAt: new Date(),
-              lockedUntil: null,
-              text: '',
-              html: '',
-            },
-          });
-          return;
-        }
+        return;
       }
       await this.mail.send({
         to: message.recipient,
@@ -200,6 +173,7 @@ export class MailOutboxService {
         data: {
           lockedUntil: null,
           failedAt: failed ? new Date() : null,
+          ...(failed ? { text: '', html: '' } : {}),
           availableAt: new Date(
             Date.now() +
               Math.min(3600, 60 * 2 ** (message.attempts - 1)) * 1000,

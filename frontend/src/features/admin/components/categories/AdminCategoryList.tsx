@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useAdminCategories } from '../../hooks/useAdminCategories';
-import type { AdminCategory } from '../../hooks/useAdminCategories';
+import { useAdminCategories } from '../../hooks/catalog/useAdminCategories';
+import type { AdminCategory } from '../../hooks/catalog/useAdminCategories';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useDialog } from '../../../../components/ui/dialog-context';
 import { Plus, Search, Edit2, CheckCircle2, Trash2, Lock, Unlock, X, ChevronUp, ChevronDown } from 'lucide-react';

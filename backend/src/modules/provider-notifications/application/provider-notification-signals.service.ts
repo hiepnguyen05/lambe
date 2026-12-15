@@ -10,11 +10,6 @@ export class ProviderNotificationSignalsService {
     private readonly config: ConfigService,
   ) {}
   async flush() {
-    await this.syncWallets();
-    await this.syncAccounts();
-  }
-
-  private async syncWallets() {
     const rows = await this.prisma.providerWalletSignal.findMany({
       select: { walletId: true, wallet: { select: { providerId: true } } },
       orderBy: [{ updatedAt: 'asc' }, { walletId: 'asc' }],
@@ -74,82 +69,5 @@ export class ProviderNotificationSignalsService {
           where: { walletId: row.walletId },
         });
       });
-  }
-
-  private async syncAccounts() {
-    const signals = await this.prisma.providerAccountSignal.findMany({
-      orderBy: [{ updatedAt: 'asc' }, { userId: 'asc' }],
-      take: 50,
-    });
-    for (const signal of signals) {
-      const candidates = await this.prisma.providerMember.findMany({
-        where: {
-          userId: signal.userId,
-          role: 'WORKER',
-          status: { not: 'LEFT' },
-        },
-        select: { providerId: true },
-      });
-      const ids = [...new Set(candidates.map((m) => m.providerId))].sort();
-      await this.prisma.$transaction(async (tx) => {
-        if (ids.length) {
-          const locked = await tx.$queryRaw<{ id: string }[]>(
-            Prisma.sql`SELECT id FROM provider_profiles WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE SKIP LOCKED`,
-          );
-          if (locked.length !== ids.length) return;
-        }
-        const claimed = await tx.$queryRaw<{ userId: string }[]>(
-          Prisma.sql`SELECT "userId" FROM provider_account_signals WHERE "userId"=${signal.userId} FOR UPDATE SKIP LOCKED`,
-        );
-        if (!claimed.length) return;
-        const user = await tx.user.findUnique({
-          where: { id: signal.userId },
-          select: { status: true },
-        });
-        const members = await tx.providerMember.findMany({
-          where: {
-            userId: signal.userId,
-            role: 'WORKER',
-            status: { not: 'LEFT' },
-            providerId: { in: ids },
-          },
-          include: { provider: { select: { userId: true } } },
-        });
-        for (const member of members) {
-          const open = await tx.providerOperationalNotification.findFirst({
-            where: {
-              providerId: member.providerId,
-              memberId: member.id,
-              membershipVersion: member.membershipVersion,
-              event: 'MEMBER_ACCOUNT_RESTRICTED',
-              resolvedAt: null,
-            },
-          });
-          if (
-            user &&
-            user.status !== 'ACTIVE' &&
-            member.status === 'ACTIVE' &&
-            !open
-          )
-            await tx.providerOperationalNotification.create({
-              data: {
-                providerId: member.providerId,
-                userId: member.provider.userId,
-                event: 'MEMBER_ACCOUNT_RESTRICTED',
-                memberId: member.id,
-                membershipVersion: member.membershipVersion,
-              },
-            });
-          if (user?.status === 'ACTIVE' && open)
-            await tx.providerOperationalNotification.update({
-              where: { id: open.id },
-              data: { resolvedAt: new Date(), publishedAt: null },
-            });
-        }
-        await tx.providerAccountSignal.delete({
-          where: { userId: signal.userId },
-        });
-      });
-    }
   }
 }

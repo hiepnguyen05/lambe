@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
-import 'package:mobile/core/widgets/order_status_badge.dart';
+import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/common/order_status_badge.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
-/// Dữ liệu hiển thị tối giản cho một thẻ đơn hàng dùng chung giữa Khách và Thợ.
+/// Dữ liệu hiển thị cho một thẻ đơn hàng dùng chung giữa Khách và Thợ.
 class SharedOrderCardItem {
   final String id;
   final String serviceName;
@@ -14,6 +16,10 @@ class SharedOrderCardItem {
   final int totalAmount;
   final String bookingType;
   final DateTime? scheduledAt;
+  final DateTime? createdAt;
+  final String? counterpartName;
+  final int? durationMinutes;
+  final String? paymentMethod;
   final String locationText;
   final int? reviewRating;
   final bool canReview;
@@ -29,6 +35,10 @@ class SharedOrderCardItem {
     required this.totalAmount,
     required this.bookingType,
     this.scheduledAt,
+    this.createdAt,
+    this.counterpartName,
+    this.durationMinutes,
+    this.paymentMethod,
     required this.locationText,
     this.reviewRating,
     this.canReview = false,
@@ -37,7 +47,7 @@ class SharedOrderCardItem {
   });
 }
 
-/// Thẻ đơn hàng tối giản dùng chung cho màn hình Lịch sử đơn hàng (Khách)
+/// Thẻ đơn hàng gọn gàng, giàu thông tin dùng chung cho màn hình Lịch sử đơn hàng (Khách)
 /// và Đơn đặt lịch (Chuyên viên).
 class SharedOrderCard extends StatelessWidget {
   static const _primary = Color(0xFF0F766E);
@@ -53,19 +63,47 @@ class SharedOrderCard extends StatelessWidget {
     required this.currencyFormatter,
   });
 
+  String _shortCode(String rawId) {
+    final cleaned = rawId.trim();
+    if (cleaned.isEmpty) return '';
+    return cleaned.length > 8
+        ? '#${cleaned.substring(0, 8).toUpperCase()}'
+        : '#${cleaned.toUpperCase()}';
+  }
+
+  String _paymentLabel(String? method) {
+    switch (method?.toUpperCase()) {
+      case 'CASH':
+        return 'Tiền mặt';
+      case 'BANK_TRANSFER':
+        return 'Chuyển khoản';
+      case 'WALLET':
+        return 'Ví điện tử';
+      case 'CARD':
+        return 'Thẻ';
+      default:
+        return '';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAsap = item.bookingType == 'ASAP';
     final timeText = isAsap
-        ? 'Đặt ngay'
+        ? (item.createdAt != null
+              ? 'Đặt ngay · ${AppDateFormats.hmBulletDmy.format(item.createdAt!)}'
+              : 'Đặt ngay')
         : (item.scheduledAt != null
-              ? DateFormat('HH:mm • dd/MM/yyyy').format(item.scheduledAt!)
+              ? AppDateFormats.hmBulletDmy.format(item.scheduledAt!)
               : 'Đã hẹn trước');
 
-    final showFooter =
-        item.locationText.isNotEmpty ||
-        item.canReview ||
-        item.reviewRating != null;
+    final shortCode = _shortCode(item.id);
+    final paymentText = _paymentLabel(item.paymentMethod);
+    final counterpart = item.counterpartName?.trim() ?? '';
+    final duration = (item.durationMinutes ?? 0) > 0
+        ? '${item.durationMinutes} phút'
+        : '';
+    final hasMetaLine = counterpart.isNotEmpty || duration.isNotEmpty;
 
     return Container(
       decoration: BoxDecoration(
@@ -87,11 +125,11 @@ class SharedOrderCard extends StatelessWidget {
           onTap: item.onTap,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. Thời gian & Trạng thái
+                // 1. Header: Thời gian + Mã đơn + Badge trạng thái
                 Row(
                   children: [
                     Icon(
@@ -101,20 +139,53 @@ class SharedOrderCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Expanded(
-                      child: Text(
-                        timeText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _muted,
-                        ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            flex: 3,
+                            fit: FlexFit.loose,
+                            child: Text(
+                              timeText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _muted,
+                              ),
+                            ),
+                          ),
+                          if (shortCode.isNotEmpty) ...[
+                            Container(
+                              width: 3,
+                              height: 3,
+                              margin: const EdgeInsets.symmetric(horizontal: 5),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFCBD5E1),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            Flexible(
+                              flex: 2,
+                              fit: FlexFit.loose,
+                              child: Text(
+                                shortCode,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150),
+                      constraints: const BoxConstraints(maxWidth: 140),
                       child: OrderStatusBadge(
                         status: item.status,
                         cancellationStatus: item.cancellationStatus,
@@ -123,105 +194,179 @@ class SharedOrderCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 9),
 
-                // 2. Ảnh/Icon dịch vụ + Tên dịch vụ + Giá tiền (không bị bóp hẹp)
+                // 2. Nội dung chính: Icon dịch vụ + Tên/Đối tác/Thời lượng + Giá/Thanh toán bên phải
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Container(
-                      width: 48,
-                      height: 48,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6F5),
+                        color: AppColors.categoryIconBg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFCCFBF1)),
+                        border: Border.all(color: AppColors.categoryIconBorder),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(11),
                         child: Center(
                           child: LambeIconWidget(
                             iconStr: item.serviceIconUrl,
-                            size: 24,
-                            imageSize: 48,
+                            size: 22,
+                            imageSize: 44,
                             imageFit: BoxFit.cover,
-                            color: _primary,
+                            color: AppColors.categoryIconFg,
                             fallbackIcon: Icons.spa_rounded,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             item.serviceName,
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 15,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w700,
                               color: _dark,
                               height: 1.25,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          if (hasMetaLine) ...[
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                if (counterpart.isNotEmpty) ...[
+                                  const Icon(
+                                    Icons.person_outline_rounded,
+                                    size: 13,
+                                    color: _muted,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Flexible(
+                                    child: Text(
+                                      counterpart,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: _muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (counterpart.isNotEmpty &&
+                                    duration.isNotEmpty)
+                                  Container(
+                                    width: 3,
+                                    height: 3,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 5,
+                                    ),
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFCBD5E1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                if (duration.isNotEmpty)
+                                  Text(
+                                    duration,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: _muted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          currencyFormatter.format(item.totalAmount),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: _primary,
+                          ),
+                        ),
+                        if (paymentText.isNotEmpty) ...[
+                          const SizedBox(height: 2),
                           Text(
-                            currencyFormatter.format(item.totalAmount),
+                            paymentText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: _primary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: _muted,
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
                   ],
                 ),
 
-                // 3. Địa điểm & Thao tác/trạng thái đánh giá gọn
-                if (showFooter) ...[
-                  const SizedBox(height: 10),
-                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                  const SizedBox(height: 9),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (item.locationText.isNotEmpty) ...[
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 14.5,
-                          color: _muted,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            item.locationText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: _muted,
-                            ),
+                // 3. Footer: Địa điểm & Đánh giá / Mũi tên chi tiết
+                const SizedBox(height: 9),
+                const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (item.locationText.isNotEmpty) ...[
+                      const Icon(
+                        Icons.location_on_outlined,
+                        size: 14,
+                        color: _muted,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          item.locationText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: _muted,
                           ),
                         ),
-                      ] else
-                        const Spacer(),
-                      if (item.canReview) ...[
-                        const SizedBox(width: 8),
-                        _CompactReviewAction(onTap: item.onOpenReview),
-                      ] else if (item.reviewRating != null) ...[
-                        const SizedBox(width: 8),
-                        _CompactReviewBadge(rating: item.reviewRating!),
-                      ],
+                      ),
+                    ] else
+                      const Spacer(),
+                    if (item.canReview) ...[
+                      const SizedBox(width: 8),
+                      _CompactReviewAction(onTap: item.onOpenReview),
+                    ] else if (item.reviewRating != null) ...[
+                      const SizedBox(width: 8),
+                      _CompactReviewBadge(rating: item.reviewRating!),
+                    ] else ...[
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: Color(0xFF94A3B8),
+                      ),
                     ],
-                  ),
-                ],
+                  ],
+                ),
               ],
             ),
           ),
@@ -239,13 +384,13 @@ class _CompactReviewAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFFF0FDFA),
+      color: AppColors.categoryIconBg,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: const Color(0xFF99F6E4)),
@@ -255,14 +400,14 @@ class _CompactReviewAction extends StatelessWidget {
             children: [
               Icon(
                 Icons.star_outline_rounded,
-                size: 14,
+                size: 13.5,
                 color: Color(0xFF0F766E),
               ),
               SizedBox(width: 4),
               Text(
                 'Đánh giá',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF0F766E),
                 ),
@@ -283,25 +428,25 @@ class _CompactReviewBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0FDFA),
+        color: AppColors.categoryIconBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFCCFBF1)),
+        border: Border.all(color: AppColors.categoryIconBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(
             Icons.star_rounded,
-            size: 13.5,
+            size: 13,
             color: Color(0xFF0F766E),
           ),
           const SizedBox(width: 3),
           Text(
             '$rating★',
             style: const TextStyle(
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: FontWeight.w700,
               color: Color(0xFF0F766E),
             ),

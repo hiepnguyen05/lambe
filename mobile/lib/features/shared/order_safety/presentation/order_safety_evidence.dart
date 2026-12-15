@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../application/order_safety_controller.dart';
 import '../domain/order_safety.dart';
@@ -45,26 +45,31 @@ class _OrderSafetyEvidenceState extends ConsumerState<OrderSafetyEvidence> {
       try {
         await showDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Bằng chứng của bạn'),
-            content: SizedBox(
-              width: 320,
-              height: 380,
-              child: Image(
-                image: image,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Text(
-                  'Ảnh chưa tải được hoặc liên kết đã hết hạn. Đóng và mở lại để lấy liên kết mới.',
+          builder: (dialogContext) {
+            final viewport = MediaQuery.sizeOf(dialogContext);
+            return AlertDialog(
+              title: const Text('Bằng chứng của bạn'),
+              content: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: (viewport.width * 0.8).clamp(200.0, 360.0),
+                  maxHeight: (viewport.height * 0.55).clamp(180.0, 380.0),
+                ),
+                child: Image(
+                  image: image,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Text(
+                    'Ảnh chưa tải được hoặc liên kết đã hết hạn. Đóng và mở lại để lấy liên kết mới.',
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Đóng'),
-              ),
-            ],
-          ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Đóng'),
+                ),
+              ],
+            );
+          },
         );
       } finally {
         await image.evict();

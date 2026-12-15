@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/core/widgets/common/app_search_bar.dart';
 
 class ServiceChoiceField extends StatelessWidget {
   final String label;
@@ -55,26 +56,29 @@ class _ChoiceSheetState extends State<_ChoiceSheet> {
     final items = widget.options
         .where((v) => v.$2.toLowerCase().contains(_query))
         .toList(growable: false);
+    final size = MediaQuery.sizeOf(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final availableHeight =
+        (size.height - bottomInset - 48).clamp(160.0, size.height * 0.65);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
         16,
         16,
-        MediaQuery.viewInsetsOf(context).bottom + 12,
+        bottomInset + 12,
       ),
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .65,
+        height: availableHeight,
         child: Column(
           children: [
             Text(widget.label, style: Theme.of(context).textTheme.titleLarge),
-            TextField(
-              decoration: const InputDecoration(
-                labelText: 'Tìm trong danh sách',
-                prefixIcon: Icon(Icons.search),
-              ),
+            const SizedBox(height: 12),
+            AppSearchBar(
+              hintText: 'Tìm trong danh sách',
               onChanged: (value) =>
                   setState(() => _query = value.trim().toLowerCase()),
             ),
+            const SizedBox(height: 8),
             Expanded(
               child: items.isEmpty
                   ? const Center(child: Text('Không có lựa chọn phù hợp.'))

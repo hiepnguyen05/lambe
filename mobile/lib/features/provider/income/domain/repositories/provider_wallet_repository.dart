@@ -7,12 +7,6 @@ abstract class ProviderWalletRepository {
 
   Future<List<WalletTransactionEntity>> getTransactions({int limit = 50});
 
-  /// Tạo yêu cầu nạp tiền qua MoMo
-  Future<TopUpResponseEntity> createMomoTopUp(
-    double amount, {
-    String? redirectUrl,
-  });
-
   /// Tạo yêu cầu nạp tiền qua SePay (VietQR / Ngân hàng)
   Future<TopUpResponseEntity> createSepayTopUp(double amount);
 

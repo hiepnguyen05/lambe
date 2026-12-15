@@ -309,6 +309,7 @@ describe('OrderBookingService performance & 30s SLA', () => {
     expect(notificationRelay.publishNow).toHaveBeenCalledWith(
       'provider-user-1',
       'notice-1',
+      'order-1',
     );
   });
 });

@@ -5,10 +5,11 @@ import {
   ServiceTargetAudience,
 } from '@prisma/client';
 import { DiscoveryCacheService } from './discovery-cache.service';
+import { discoveryPublicProviderStatsCacheKey } from '../../../common/cache/discovery-cache.keys';
 import { ProviderDiscoveryService } from './provider-discovery.service';
 import * as bookingCalendarPolicy from '../../orders/domain/booking-calendar.policy';
 
-function context() {
+function context(cache?: DiscoveryCacheService) {
   const provider = {
     id: 'provider-id',
     providerType: 'INDIVIDUAL',
@@ -84,9 +85,7 @@ function context() {
               Math.max(50_000, commission),
         ),
       } as never,
-      {
-        search: jest.fn().mockResolvedValue({ data: [], searchLimited: false }),
-      } as never,
+      cache,
     ),
     prisma,
     locations,
@@ -133,6 +132,77 @@ describe('ProviderDiscoveryService', () => {
     expect(response.data.online).toBe(false);
     expect(response.data).not.toHaveProperty('_count');
     expect(locations.isOnline).not.toHaveBeenCalled();
+  });
+
+  it('reuses public stats while reading price, visibility and availability live', async () => {
+    const values = new Map<string, unknown>();
+    const cache = {
+      get: jest.fn((key: string) => Promise.resolve(values.get(key) ?? null)),
+      set: jest.fn((key: string, value: unknown) => {
+        values.set(key, value);
+        return Promise.resolve();
+      }),
+    };
+    const { service, provider, prisma, locations } = context(
+      new DiscoveryCacheService(cache as never),
+    );
+    const serviceOrder = {
+      count: jest.fn().mockResolvedValue(2),
+      findMany: jest.fn().mockResolvedValue([]),
+    };
+    Object.assign(prisma, { serviceOrder });
+
+    const first = await service.findPublicProfile(provider.id);
+    expect(first.data.online).toBe(true);
+    expect(cache.set).toHaveBeenCalledWith(
+      discoveryPublicProviderStatsCacheKey(provider.id),
+      first.data.stats,
+      90,
+    );
+    provider._count.orders = 1;
+    provider.services[0].priceAmount = 195000;
+    const second = await service.findPublicProfile(provider.id);
+    expect(second.data).toMatchObject({
+      online: false,
+      stats: first.data.stats,
+      services: [{ priceAmount: 195000 }],
+    });
+    expect(locations.isOnline).toHaveBeenCalledTimes(1);
+    expect(serviceOrder.count).toHaveBeenCalledTimes(1);
+    expect(serviceOrder.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.orderReview.aggregate).toHaveBeenCalledTimes(1);
+    expect(prisma.orderReview.findMany).toHaveBeenCalledTimes(2);
+
+    prisma.providerProfile.findFirst.mockResolvedValueOnce(null);
+    await expect(service.findPublicProfile(provider.id)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(cache.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to live stats on Redis failure and skips caching incomplete order statistics', async () => {
+    const cache = {
+      get: jest.fn().mockRejectedValue(new Error('Redis unavailable')),
+      set: jest.fn(),
+    };
+    const { service, provider, prisma } = context(
+      new DiscoveryCacheService(cache as never),
+    );
+    Object.assign(prisma, {
+      serviceOrder: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest
+          .fn()
+          .mockRejectedValue(new Error('PostgreSQL unavailable')),
+      },
+    });
+    const result = await service.findPublicProfile(provider.id);
+    expect(result.data.stats).toMatchObject({
+      completedOrdersCount: 2,
+      acceptanceRate: null,
+      onTimeRate: null,
+    });
+    expect(cache.set).not.toHaveBeenCalled();
   });
 
   it('filters online providers outside their configured receiving radius', async () => {
@@ -309,9 +379,11 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
 
     const cacheStore = options?.cacheStore ?? {
       get: jest.fn().mockResolvedValue(null),
-      getMany: jest.fn().mockImplementation((keys: string[]) =>
-        Promise.resolve(keys.map(() => null)),
-      ),
+      getMany: jest
+        .fn()
+        .mockImplementation((keys: string[]) =>
+          Promise.resolve(keys.map(() => null)),
+        ),
       set: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
     };
@@ -323,7 +395,6 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
       { read: jest.fn().mockResolvedValue(new Map()) } as never,
       scheduled as never,
       { canReceiveNewOrder: jest.fn().mockReturnValue(true) } as never,
-      { search: jest.fn() } as never,
       discoveryCache,
     );
 
@@ -583,9 +654,6 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
         findAllInArea: jest.fn().mockResolvedValue([]),
       } as never,
       { canReceiveNewOrder: jest.fn().mockReturnValue(true) } as never,
-      {
-        search: jest.fn().mockResolvedValue({ data: [], searchLimited: false }),
-      } as never,
     );
 
     const searchResult = await service.search('user-id', {

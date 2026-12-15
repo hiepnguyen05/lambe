@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FileText, ImageOff, LoaderCircle, RefreshCw } from 'lucide-react';
-import type { ProviderDocumentAccess } from '../../../hooks/useProviderApplications';
+import type { ProviderDocumentAccess } from '../../../hooks/providers/useProviderApplications';
 
 interface DocumentThumbnailProps {
   access?: ProviderDocumentAccess;

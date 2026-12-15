@@ -15,6 +15,7 @@ import 'chat_attachment_service.dart';
 
 class ChatRoomState {
   static const _unchangedCursor = Object();
+  static const _unchangedError = Object();
   final String? conversationId;
   final String? providerId;
   final ChatPeerEntity? peer;
@@ -47,6 +48,11 @@ class ChatRoomState {
     return persisted.map((m) => m.sequence).reduce((a, b) => a > b ? a : b);
   }
 
+  int get nextPendingSequence {
+    if (messages.isEmpty) return 1;
+    return messages.map((m) => m.sequence).reduce((a, b) => a > b ? a : b) + 1;
+  }
+
   ChatRoomState copyWith({
     String? conversationId,
     String? providerId,
@@ -56,7 +62,7 @@ class ChatRoomState {
     bool? isLoadingOlder,
     Object? olderSequenceCursor = _unchangedCursor,
     bool? isSending,
-    String? errorMessage,
+    Object? errorMessage = _unchangedError,
     bool? isBlocked,
     int? lastReadSequence,
   }) {
@@ -71,7 +77,9 @@ class ChatRoomState {
           ? this.olderSequenceCursor
           : olderSequenceCursor as int?,
       isSending: isSending ?? this.isSending,
-      errorMessage: errorMessage,
+      errorMessage: identical(errorMessage, _unchangedError)
+          ? this.errorMessage
+          : errorMessage as String?,
       isBlocked: isBlocked ?? this.isBlocked,
       lastReadSequence: lastReadSequence ?? this.lastReadSequence,
     );
@@ -89,6 +97,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   CancelToken? _eventsCancel;
   Future<void>? _eventsTask;
   bool _isSyncing = false;
+  bool _isPaused = false;
 
   ChatRoomNotifier(
     this._dataSource, {
@@ -135,11 +144,13 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
   }
 
   void pauseUpdates() {
+    _isPaused = true;
     stopPolling();
     _eventsCancel?.cancel();
   }
 
   void resumeUpdates() {
+    _isPaused = false;
     if (state.isLoading) return;
     _startEvents();
     unawaited(syncNewerMessages());
@@ -363,6 +374,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         UploadPayload(
           bytes: Uint8List.fromList(image.bytes).asUnmodifiableView(),
           fileName: image.fileName,
+          filePath: image.filePath,
         ),
     ]);
     return _send(pending);
@@ -376,7 +388,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     final clientMessageId = UuidUtils.generateV4();
     return ChatMessageEntity(
       id: 'pending:$clientMessageId',
-      sequence: state.highestSequence + 1,
+      sequence: state.nextPendingSequence,
       kind: kind,
       text: text,
       providerServiceId: providerServiceId,
@@ -433,6 +445,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     final clientMessageId = pending.clientMessageId!;
     state = state.copyWith(
       isSending: true,
+      errorMessage: null,
       messages: [
         for (final message in state.messages)
           if (message.id != pending.id) message,
@@ -441,6 +454,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
     );
     try {
       ChatMessageEntity saved;
+      var startedConversation = false;
       if (state.conversationId == null) {
         final result = await _dataSource.startConversation(
           providerId: state.providerId!,
@@ -450,7 +464,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
         if (!mounted) return false;
         state = state.copyWith(conversationId: result.conversationId);
         saved = result.message;
-        _startEvents();
+        startedConversation = true;
       } else if (pending.kind == ChatMessageKind.image) {
         saved = await _dataSource.sendImages(
           conversationId: state.conversationId!,
@@ -472,7 +486,10 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
             ? saved.copyWith(clientMessageId: clientMessageId)
             : saved,
       ]);
-      state = state.copyWith(isSending: false);
+      state = state.copyWith(isSending: false, errorMessage: null);
+      if (startedConversation && !_isPaused) {
+        _startEvents();
+      }
       return true;
     } catch (error) {
       if (!mounted) return false;
@@ -482,7 +499,7 @@ class ChatRoomNotifier extends StateNotifier<ChatRoomState> {
       );
       if (delivered) {
         _pendingImages.remove(clientMessageId);
-        state = state.copyWith(isSending: false);
+        state = state.copyWith(isSending: false, errorMessage: null);
         return true;
       }
       state = state.copyWith(

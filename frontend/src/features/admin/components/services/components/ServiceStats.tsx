@@ -1,5 +1,5 @@
 import { Briefcase, CheckCircle, Clock, ShieldAlert } from 'lucide-react';
-import type { AdminService } from '../../../hooks/useAdminServices';
+import type { AdminService } from '../../../hooks/catalog/useAdminServices';
 
 interface ServiceStatsProps {
   totalCount: number;

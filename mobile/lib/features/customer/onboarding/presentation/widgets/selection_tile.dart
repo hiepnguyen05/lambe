@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 
 class SelectionTile extends StatelessWidget {
   final String title;

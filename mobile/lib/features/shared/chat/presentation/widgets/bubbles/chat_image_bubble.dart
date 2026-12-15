@@ -36,6 +36,7 @@ class ChatImageBubble extends StatelessWidget {
                   child: CachedNetworkImage(
                     imageUrl: attachment.url,
                     fit: BoxFit.contain,
+                    memCacheWidth: 1440,
                     errorWidget: (_, __, ___) => const _ImageError(),
                   ),
                 ),

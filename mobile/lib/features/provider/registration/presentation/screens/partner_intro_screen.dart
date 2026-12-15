@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/partner_providers.dart';
 import '../utils/partner_resume_utils.dart';
@@ -40,7 +40,9 @@ class _PartnerIntroScreenState extends ConsumerState<PartnerIntroScreen> {
     }
     if (application == null) {
       _revealIntro();
-      if (proceedWhenNoApplication) context.push('/partner/type');
+      if (proceedWhenNoApplication) {
+        await startIndividualPartnerRegistration(context, ref);
+      }
       return;
     }
     if (!application.isEditable) {

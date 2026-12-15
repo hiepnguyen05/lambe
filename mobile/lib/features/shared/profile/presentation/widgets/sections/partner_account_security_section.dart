@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 
+import 'package:mobile/core/utils/currency_utils.dart';
 import '../layout/partner_account_tile.dart';
 
 class PartnerAccountSecuritySection extends StatelessWidget {
@@ -26,8 +26,9 @@ class PartnerAccountSecuritySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final currencyFormatter = NumberFormat('#,###', 'vi_VN');
-    final formattedBalance = currencyFormatter.format(walletBalance.toInt());
+    final formattedBalance = CurrencyUtils.vndDecimal.format(
+      walletBalance.toInt(),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

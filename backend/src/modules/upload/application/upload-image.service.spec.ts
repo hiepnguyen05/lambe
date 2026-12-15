@@ -27,6 +27,7 @@ describe('UploadImageService', () => {
     expect(storage.uploadImage).toHaveBeenCalledWith(
       expect.any(Buffer),
       'lambe/categories',
+      { allowSvg: true },
     );
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({

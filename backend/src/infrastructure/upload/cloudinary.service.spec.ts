@@ -97,10 +97,53 @@ describe('CloudinaryService', () => {
         folder: 'lambe/general',
         resource_type: 'image',
         type: 'upload',
-        allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
+        allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+        transformation: [{ flags: 'strip_profile' }],
       }),
       expect.any(Function),
     );
+  });
+
+  it('allows SVG format without raster strip_profile transformation when allowSvg is enabled', async () => {
+    uploadStream.mockImplementation(
+      (
+        _options: unknown,
+        callback: (error: undefined, result: Record<string, unknown>) => void,
+      ) => {
+        callback(undefined, {
+          url: 'http://example.test/icon.svg',
+          secure_url: 'https://example.test/icon.svg',
+          public_id: 'lambe/categories/icon',
+          format: 'svg',
+          resource_type: 'image',
+        });
+        return new Writable({ write: (_chunk, _encoding, done) => done() });
+      },
+    );
+    const service = createService(true);
+    const svgBuffer = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>',
+      'utf8',
+    );
+
+    await expect(
+      service.uploadImage(svgBuffer, 'lambe/categories', { allowSvg: true }),
+    ).resolves.toMatchObject({
+      secureUrl: 'https://example.test/icon.svg',
+      format: 'svg',
+    });
+
+    const firstCall = uploadStream.mock.calls[0] as unknown[] | undefined;
+    const uploadOptions = firstCall?.[0] as Record<string, unknown>;
+    expect(uploadOptions).toEqual(
+      expect.objectContaining({
+        folder: 'lambe/categories',
+        resource_type: 'image',
+        type: 'upload',
+        allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
+      }),
+    );
+    expect(uploadOptions.transformation).toBeUndefined();
   });
 
   it('uploads KYC images as authenticated assets', async () => {
@@ -162,49 +205,6 @@ describe('CloudinaryService', () => {
         upload_preset: 'lambe-chat',
         type: 'authenticated',
         transformation: [{ flags: 'strip_profile' }],
-      }),
-      expect.any(Function),
-    );
-  });
-
-  it('strips metadata from public feed images and short videos on upload', async () => {
-    uploadStream.mockImplementation(
-      (
-        options: { resource_type: string },
-        callback: (error: undefined, result: Record<string, unknown>) => void,
-      ) => {
-        callback(undefined, {
-          url: 'http://example.test/feed',
-          secure_url: 'https://example.test/feed',
-          public_id: 'lambe/feed/media',
-          format: options.resource_type === 'video' ? 'mp4' : 'webp',
-          resource_type: options.resource_type,
-          duration: options.resource_type === 'video' ? 24 : undefined,
-        });
-        return new Writable({ write: (_chunk, _encoding, done) => done() });
-      },
-    );
-    const service = createService(true);
-
-    await expect(
-      service.uploadFeedImage(Buffer.from('image'), 'lambe/feed'),
-    ).resolves.toMatchObject({ resourceType: 'image' });
-    await expect(
-      service.uploadFeedVideo(Buffer.from('video'), 'lambe/feed'),
-    ).resolves.toMatchObject({ resourceType: 'video', durationSeconds: 24 });
-    expect(uploadStream).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        resource_type: 'image',
-        transformation: [{ flags: 'force_strip' }],
-      }),
-      expect.any(Function),
-    );
-    expect(uploadStream).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        resource_type: 'video',
-        transformation: [{ flags: 'force_strip' }],
       }),
       expect.any(Function),
     );
@@ -322,11 +322,6 @@ describe('CloudinaryService', () => {
         message: 'Image storage is temporarily unavailable',
       },
       {
-        run: () => service.uploadFeedVideo(Buffer.from('video'), privateId),
-        event: 'cloudinary.video.upload_failed',
-        message: 'Video storage is temporarily unavailable',
-      },
-      {
         run: () => service.publishPrivateImage(privateId, 'png', privateId),
         event: 'cloudinary.image.publication_failed',
         message: 'Image storage is temporarily unavailable',
@@ -335,11 +330,6 @@ describe('CloudinaryService', () => {
         run: () => service.deleteImage(privateId),
         event: 'cloudinary.image.delete_failed',
         message: 'Image storage is temporarily unavailable',
-      },
-      {
-        run: () => service.deleteFeedVideo(privateId),
-        event: 'cloudinary.video.delete_failed',
-        message: 'Video storage is temporarily unavailable',
       },
     ];
     for (const failure of failures) {

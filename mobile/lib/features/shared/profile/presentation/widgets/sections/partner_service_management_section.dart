@@ -9,14 +9,12 @@ class PartnerServiceManagementSection extends StatelessWidget {
   final PartnerProfileEntity profile;
   final VoidCallback? onServicesTap;
   final VoidCallback? onCertificatesTap;
-  final VoidCallback? onPortfolioTap;
 
   const PartnerServiceManagementSection({
     super.key,
     required this.profile,
     this.onServicesTap,
     this.onCertificatesTap,
-    this.onPortfolioTap,
   });
 
   @override
@@ -99,38 +97,6 @@ class PartnerServiceManagementSection extends StatelessWidget {
                     ? 'Chưa có dữ liệu chứng chỉ'
                     : '${profile.certificatesCount} chứng chỉ đã xác thực',
                 onTap: onCertificatesTap,
-              ),
-              const Divider(
-                height: 1,
-                indent: 56,
-                color: AppColors.surfaceContainer,
-              ),
-              PartnerAccountTile(
-                icon: Icons.photo_library_rounded,
-                iconBackgroundColor: AppColors.surfaceContainer,
-                iconColor: AppColors.tertiary,
-                title: 'Beauty Feed của tôi',
-                subtitle: 'Đăng tác phẩm và quản lý bài viết',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Mở',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.onSurfaceVariant,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_right,
-                      color: AppColors.outline,
-                      size: 18,
-                    ),
-                  ],
-                ),
-                onTap: onPortfolioTap,
               ),
             ],
           ),

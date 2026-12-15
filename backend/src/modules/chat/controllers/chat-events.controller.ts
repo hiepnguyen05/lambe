@@ -147,10 +147,12 @@ export class ChatEventsController {
 
     try {
       // Subscribe first; the database read below closes the subscribe/read gap.
+      let subscribed = false;
       try {
         unsubscribe = await this.cache.subscribeChatUpdates(params.id, () => {
           void refresh();
         });
+        subscribed = true;
       } catch {
         // PostgreSQL polling below remains available when Redis is down.
       }
@@ -165,7 +167,15 @@ export class ChatEventsController {
       ready = true;
       await refresh();
       if (closed || response.writableEnded) return;
-      poll = setInterval(() => void refresh(), 5_000);
+      if (!subscribed) {
+        poll = setInterval(() => void refresh(), 5_000);
+      } else {
+        poll = setInterval(() => {
+          if (!response.destroyed && !response.writableEnded) {
+            response.write(': ping\n\n');
+          }
+        }, 15_000);
+      }
       timeout = setTimeout(() => response.end(), STREAM_LIFETIME_MS);
     } catch (error) {
       cleanup();

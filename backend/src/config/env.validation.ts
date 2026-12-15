@@ -133,7 +133,6 @@ export function validateEnvironment(
   const cloudinaryEnabled = toStringValue(config.CLOUDINARY_ENABLED, 'false');
   const mailEnabled = toStringValue(config.MAIL_ENABLED, 'false');
   const firebaseEnabled = toStringValue(config.FIREBASE_ENABLED, 'false');
-  const momoEnabled = toStringValue(config.MOMO_ENABLED, 'false');
   const sepayEnabled = toStringValue(config.SEPAY_ENABLED, 'false');
   const geminiEnabled = toStringValue(config.GEMINI_ENABLED, 'false');
   const geminiSearchEnabled = toStringValue(
@@ -166,16 +165,9 @@ export function validateEnvironment(
 
   for (const [key, value] of [
     ['REDIS_ENABLED', redisEnabled],
-    ['FEED_CACHE_ENABLED', toStringValue(config.FEED_CACHE_ENABLED, 'false')],
-    ['FEED_SAFETY_ENABLED', toStringValue(config.FEED_SAFETY_ENABLED, 'true')],
-    [
-      'FEED_RECOMMENDATIONS_ENABLED',
-      toStringValue(config.FEED_RECOMMENDATIONS_ENABLED, 'false'),
-    ],
     ['CLOUDINARY_ENABLED', cloudinaryEnabled],
     ['MAIL_ENABLED', mailEnabled],
     ['FIREBASE_ENABLED', firebaseEnabled],
-    ['MOMO_ENABLED', momoEnabled],
     ['SEPAY_ENABLED', sepayEnabled],
     ['GEMINI_ENABLED', geminiEnabled],
     ['GEMINI_WEB_SEARCH_ENABLED', geminiSearchEnabled],
@@ -184,21 +176,7 @@ export function validateEnvironment(
       throw new Error(`${key} must be true or false`);
     }
   }
-  requirePositiveIntegerInRange(
-    config,
-    'FEED_CACHE_POST_TTL_SECONDS',
-    120,
-    3600,
-  );
-  requirePositiveIntegerInRange(config, 'FEED_CACHE_TIMEOUT_MS', 100, 1000);
   requirePositiveIntegerInRange(config, 'REDIS_COMMAND_TIMEOUT_MS', 1000, 5000);
-  requirePositiveIntegerInRange(config, 'FEED_CACHE_BATCH_SIZE', 50, 200);
-  requirePositiveIntegerInRange(
-    config,
-    'FEED_CACHE_WORKER_INTERVAL_MS',
-    5000,
-    60000,
-  );
   if (geminiEnabled === 'true') {
     requireValue(config, 'GEMINI_API_KEY');
     requireValue(config, 'GEMINI_MODEL');
@@ -296,18 +274,6 @@ export function validateEnvironment(
     }
   }
 
-  if (momoEnabled === 'true') {
-    const endpoint = requireHttpsUrl(config, 'MOMO_ENDPOINT');
-    if (!['test-payment.momo.vn', 'payment.momo.vn'].includes(endpoint.host)) {
-      throw new Error('MOMO_ENDPOINT must use an official MoMo payment host');
-    }
-    requireValue(config, 'MOMO_PARTNER_CODE');
-    requireValue(config, 'MOMO_ACCESS_KEY');
-    requireValue(config, 'MOMO_SECRET_KEY');
-    requireHttpsUrl(config, 'MOMO_IPN_URL');
-    requireHttpsUrl(config, 'MOMO_REDIRECT_URL');
-  }
-
   if (sepayEnabled === 'true') {
     const environment = requireValue(config, 'SEPAY_ENVIRONMENT');
     if (!['sandbox', 'production'].includes(environment)) {
@@ -371,7 +337,6 @@ export function validateEnvironment(
     CLOUDINARY_ENABLED: cloudinaryEnabled,
     MAIL_ENABLED: mailEnabled,
     FIREBASE_ENABLED: firebaseEnabled,
-    MOMO_ENABLED: momoEnabled,
     SEPAY_ENABLED: sepayEnabled,
     GEMINI_ENABLED: geminiEnabled,
     GEMINI_WEB_SEARCH_ENABLED: geminiSearchEnabled,

@@ -1,8 +1,5 @@
 import { Module } from '@nestjs/common';
 import { UploadModule } from '../upload/upload.module';
-import { ProviderMembersModule } from '../provider-members/provider-members.module';
-import { MemberDiscoveryService } from './application/member-discovery.service';
-import { PublicMembersController } from './controllers/public-members.controller';
 import { CacheModule } from '../../infrastructure/cache/cache.module';
 import { PostgresModule } from '../../infrastructure/persistence/postgres/postgres.module';
 import { AuthModule } from '../auth/auth.module';
@@ -19,14 +16,12 @@ import { ProviderDiscoveryController } from './controllers/provider-discovery.co
     CacheModule,
     AuthModule,
     OrdersModule,
-    ProviderMembersModule,
   ],
-  controllers: [ProviderDiscoveryController, PublicMembersController],
+  controllers: [ProviderDiscoveryController],
   providers: [
     ProviderDiscoveryService,
     DiscoveryCacheService,
     ScheduledProviderCandidatesService,
-    MemberDiscoveryService,
   ],
   exports: [ProviderDiscoveryService],
 })

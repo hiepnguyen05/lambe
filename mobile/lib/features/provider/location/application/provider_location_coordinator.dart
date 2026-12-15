@@ -268,43 +268,52 @@ class ProviderLocationCoordinator extends ChangeNotifier {
   }
 
   Future<void> _flush() async {
-    final point = _latest;
-    if (!_active || _sending || point == null || !_valid(point)) return;
+    if (!_active || _sending) return;
     final generation = _generation,
         id = _orderVerified ? _orderId : null,
         token = _cancel,
         at = now();
+    final point = _latest;
+    final validPoint = point != null && _valid(point) ? point : null;
     final elapsed = _trackingAttempt == null
         ? 999
         : at.difference(_trackingAttempt!).inSeconds;
-    final moved = _lastTrackingPosition == null
+    final moved = validPoint == null || _lastTrackingPosition == null
         ? double.infinity
         : Geolocator.distanceBetween(
             _lastTrackingPosition!.latitude,
             _lastTrackingPosition!.longitude,
-            point.latitude,
-            point.longitude,
+            validPoint.latitude,
+            validPoint.longitude,
           );
     final trackDue =
         id != null &&
+        validPoint != null &&
         (_trackingAcknowledgedAt == null ||
-            point.timestamp.isAfter(_trackingAcknowledgedAt!)) &&
+            validPoint.timestamp.isAfter(_trackingAcknowledgedAt!)) &&
         elapsed >= 5 &&
         (elapsed >= 10 || moved >= 25);
     final heartDue =
         _online &&
         (_heartbeatAttempt == null ||
             at.difference(_heartbeatAttempt!).inSeconds >= 60);
-    if (!trackDue && !heartDue) return;
+    final canCaptureForHeartbeat =
+        heartDue && validPoint == null && _foreground && _known;
+    if (!trackDue &&
+        !(heartDue && (validPoint != null || canCaptureForHeartbeat))) {
+      return;
+    }
     _sending = true;
+    Position? capturedPoint;
     try {
       if (trackDue) {
+        final trackPoint = validPoint;
         _trackingAttempt = at;
-        _lastTrackingPosition = point;
+        _lastTrackingPosition = trackPoint;
         try {
-          final value = await send(id, point, token);
+          final value = await send(id, trackPoint, token);
           if (!_disposed && generation == _generation) {
-            _trackingAcknowledgedAt = point.timestamp;
+            _trackingAcknowledgedAt = trackPoint.timestamp;
           }
           if (!_disposed && generation == _generation && value != null) {
             _tracking = value;
@@ -327,7 +336,19 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       }
       if (_disposed || generation != _generation) return;
       if (heartDue) {
-        final heartPoint = _latest;
+        var heartPoint = _latest != null && _valid(_latest!) ? _latest : null;
+        if (heartPoint == null && _foreground && _known) {
+          try {
+            final captured = await capture(requestPermission: false);
+            if (_disposed || generation != _generation) return;
+            if (_valid(captured)) {
+              capturedPoint = captured;
+              heartPoint = captured;
+            }
+          } catch (_) {
+            return;
+          }
+        }
         if (heartPoint == null || !_valid(heartPoint)) return;
         _heartbeatAttempt = now();
         try {
@@ -344,9 +365,10 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       }
     } finally {
       _sending = false;
+      final baseline = point ?? capturedPoint;
       if (_active &&
           _latest != null &&
-          _latest!.timestamp.isAfter(point.timestamp)) {
+          (baseline == null || _latest!.timestamp.isAfter(baseline.timestamp))) {
         unawaited(_flush());
       }
     }

@@ -139,7 +139,7 @@ export class ProviderServiceSuggestionsService {
     });
     if (!application)
       throw new NotFoundException('Không tìm thấy hồ sơ đăng ký.');
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
     assertProviderSectionsEditable(application, [
       ProviderApplicationSection.SERVICES,
     ]);

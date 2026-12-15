@@ -35,12 +35,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=production-dependencies /usr/src/app/package*.json ./
+COPY --from=production-dependencies --chown=node:node /usr/src/app/package*.json ./
 
 # Copy built code from builder
-COPY --from=production-dependencies /usr/src/app/dist ./dist
-COPY --from=production-dependencies /usr/src/app/node_modules ./node_modules
-COPY --from=builder /usr/src/app/scripts/monitor-health.mjs ./scripts/monitor-health.mjs
+COPY --from=production-dependencies --chown=node:node /usr/src/app/dist ./dist
+COPY --from=production-dependencies --chown=node:node /usr/src/app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /usr/src/app/scripts/ops/monitor-health.mjs ./scripts/ops/monitor-health.mjs
+
+USER node
 
 EXPOSE 5000
 

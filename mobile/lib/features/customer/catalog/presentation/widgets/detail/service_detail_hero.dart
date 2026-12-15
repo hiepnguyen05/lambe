@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -57,6 +55,7 @@ class ServiceDetailHero extends StatelessWidget {
               CachedNetworkImage(
                 imageUrl: effectiveImage,
                 fit: BoxFit.cover,
+                memCacheWidth: 1080,
                 placeholder: (_, __) => Container(
                   color: AppColors.surfaceContainerLow,
                   child: const Center(
@@ -108,7 +107,8 @@ class ServiceDetailHero extends StatelessWidget {
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryFixed, // bg-primary-fixed (#9CF2E8)
+                      color:
+                          AppColors.primaryFixed, // bg-primary-fixed (#9CF2E8)
                       borderRadius: BorderRadius.circular(100),
                       boxShadow: [
                         BoxShadow(
@@ -145,46 +145,42 @@ class ServiceDetailHero extends StatelessWidget {
               Positioned(
                 bottom: 14,
                 right: 14,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(100),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceContainerLowest.withValues(alpha: 0.90),
-                        borderRadius: BorderRadius.circular(100),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.schedule_rounded,
-                            size: 14,
-                            color: AppColors.primary, // text-primary
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            durationDisplay,
-                            style: const TextStyle(
-                              fontSize: 11, // font-label-sm
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.onSurface,
-                            ),
-                          ),
-                        ],
-                      ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainerLowest.withValues(
+                      alpha: 0.94,
                     ),
+                    borderRadius: BorderRadius.circular(100),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 14,
+                        color: AppColors.primary, // text-primary
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        durationDisplay,
+                        style: const TextStyle(
+                          fontSize: 11, // font-label-sm
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

@@ -32,7 +32,6 @@ import { assertWorkingHoursValid } from '../domain/provider-setup.policy';
 const providerSetupSelect = {
   id: true,
   providerType: true,
-  acceptingMemberOrders: true,
   displayName: true,
   avatarUrl: true,
   biography: true,
@@ -82,9 +81,12 @@ export class ProviderSetupService {
         'Chỉ nhà cung cấp đã được duyệt mới có thể thiết lập.',
       );
 
-    const reviewAgg = this.prisma.orderReview?.aggregate;
-    const orderCount = this.prisma.serviceOrder?.count;
-    if (typeof reviewAgg !== 'function' || typeof orderCount !== 'function') {
+    if (
+      typeof (this.prisma.orderReview as { aggregate?: unknown } | undefined)
+        ?.aggregate !== 'function' ||
+      typeof (this.prisma.serviceOrder as { count?: unknown } | undefined)
+        ?.count !== 'function'
+    ) {
       return { success: true, data: provider };
     }
 

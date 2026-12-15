@@ -13,7 +13,7 @@ import {
 import type {
   ProviderDocument,
   ProviderDocumentAccess,
-} from '../../../hooks/useProviderApplications';
+} from '../../../hooks/providers/useProviderApplications';
 import { ReviewStatusBadge } from './ProviderApplicationUi';
 import {
   documentLabels,

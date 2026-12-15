@@ -18,7 +18,6 @@ import firebaseConfig from './config/firebase.config';
 import internalAuthConfig from './config/internal-auth.config';
 import kycConfig from './config/kyc.config';
 import mailConfig from './config/mail.config';
-import momoConfig from './config/momo.config';
 import providerConfig from './config/provider.config';
 import securityConfig from './config/security.config';
 import sepayConfig from './config/sepay.config';
@@ -38,10 +37,8 @@ import { RematchModule } from './modules/rematch/rematch.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { ProviderApplicationsModule } from './modules/provider-applications/provider-applications.module';
 import { ProvidersModule } from './modules/providers/providers.module';
-import { ProviderMembersModule } from './modules/provider-members/provider-members.module';
 import { ServicesModule } from './modules/services/services.module';
 import { PushModule } from './modules/push/push.module';
-import { SocialFeedModule } from './modules/social-feed/social-feed.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { MaintenanceModule } from './infrastructure/maintenance/maintenance.module';
 import { CacheModule } from './infrastructure/cache/cache.module';
@@ -61,7 +58,6 @@ import { ObservabilityModule } from './infrastructure/observability/observabilit
         internalAuthConfig,
         kycConfig,
         mailConfig,
-        momoConfig,
         providerConfig,
         securityConfig,
         sepayConfig,
@@ -99,12 +95,10 @@ import { ObservabilityModule } from './infrastructure/observability/observabilit
     ServicesModule,
     PushModule,
     ProviderNotificationsModule,
-    SocialFeedModule,
     CustomerOnboardingModule,
     CustomersModule,
     ProviderApplicationsModule,
     ProvidersModule,
-    ProviderMembersModule,
     DiscoveryModule,
     OrdersModule,
     RematchModule,

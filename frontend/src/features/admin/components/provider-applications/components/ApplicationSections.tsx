@@ -48,7 +48,7 @@ import type {
   ProviderApplicationService,
   ProviderServiceSuggestion,
   ProviderDocumentAccess,
-} from "../../../hooks/useProviderApplications";
+} from "../../../hooks/providers/useProviderApplications";
 
 export function ApplicationInfoSection({
   application,

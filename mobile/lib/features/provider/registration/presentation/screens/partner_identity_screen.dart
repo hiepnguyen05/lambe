@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:mobile/core/network/upload_payload.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/partner_providers.dart';
 import '../widgets/form/partner_document_upload_box.dart';
@@ -25,7 +25,6 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
   File? _selfie;
   File? _idFront;
   File? _idBack;
-  File? _businessLicense;
 
   bool _hasExistingDocument(String type) =>
       ref
@@ -41,11 +40,22 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
   Future<void> _pickImage(String type) async {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 88,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 85,
     );
     if (picked == null || !mounted) return;
+    final file = File(picked.path);
+    final size = await file.length();
+    if (!mounted) return;
+    if (size > 5 * 1024 * 1024) {
+      AppDialog.showErrorDialog(
+        context,
+        message: 'Ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh nhẹ hơn.',
+      );
+      return;
+    }
     setState(() {
-      final file = File(picked.path);
       switch (type) {
         case 'PORTRAIT':
           _portrait = file;
@@ -55,8 +65,6 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
           _idFront = file;
         case 'ID_CARD_BACK':
           _idBack = file;
-        case 'BUSINESS_LICENSE':
-          _businessLicense = file;
       }
     });
   }
@@ -68,35 +76,25 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
         .uploadDocument(
           type,
           UploadPayload(
-            bytes: await file.readAsBytes(),
+            bytes: const [],
             fileName: file.uri.pathSegments.last,
+            filePath: file.path,
           ),
         );
   }
 
   Future<void> _submit() async {
     final application = ref.read(partnerNotifierProvider).valueOrNull;
-    if (application == null) return;
-    final isOrganization = application.providerType == 'ORGANIZATION';
+    if (application?.isEditable != true) return;
 
     if (!_hasDocument('PORTRAIT', _portrait)) {
       AppDialog.showErrorDialog(
         context,
-        message: isOrganization
-            ? 'Vui lòng tải ảnh đại diện của tổ chức.'
-            : 'Vui lòng tải ảnh chân dung của bạn.',
+        message: 'Vui lòng tải ảnh chân dung của bạn.',
       );
       return;
     }
-    if (isOrganization) {
-      if (!_hasDocument('BUSINESS_LICENSE', _businessLicense)) {
-        AppDialog.showErrorDialog(
-          context,
-          message: 'Vui lòng tải giấy đăng ký kinh doanh.',
-        );
-        return;
-      }
-    } else if (!_hasDocument('ID_CARD_FRONT', _idFront) ||
+    if (!_hasDocument('ID_CARD_FRONT', _idFront) ||
         !_hasDocument('ID_CARD_BACK', _idBack) ||
         !_hasDocument('IDENTITY_SELFIE', _selfie)) {
       AppDialog.showErrorDialog(
@@ -108,13 +106,9 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
 
     final uploads = <(String, File?)>[
       ('PORTRAIT', _portrait),
-      if (isOrganization)
-        ('BUSINESS_LICENSE', _businessLicense)
-      else ...[
-        ('ID_CARD_FRONT', _idFront),
-        ('ID_CARD_BACK', _idBack),
-        ('IDENTITY_SELFIE', _selfie),
-      ],
+      ('ID_CARD_FRONT', _idFront),
+      ('ID_CARD_BACK', _idBack),
+      ('IDENTITY_SELFIE', _selfie),
     ];
     for (final upload in uploads) {
       if (!await _upload(upload.$1, upload.$2)) {
@@ -127,20 +121,18 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
         return;
       }
     }
-    if (mounted) {
-      if (isOrganization) {
-        context.push('/partner/submit');
-      } else {
-        context.push('/partner/expertise');
-      }
-    }
+    if (mounted) context.push('/partner/expertise');
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(partnerNotifierProvider);
     final application = state.valueOrNull;
-    final isOrganization = application?.providerType == 'ORGANIZATION';
+    if (application?.isOrganization == true) {
+      return const Scaffold(
+        body: Center(child: Text('Lambe đã ngừng tiếp nhận hồ sơ tổ chức.')),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -190,41 +182,30 @@ class _PartnerIdentityScreenState extends ConsumerState<PartnerIdentityScreen> {
                     _PortraitPicker(
                       file: _portrait,
                       isUploaded: _hasExistingDocument('PORTRAIT'),
-                      label: isOrganization
-                          ? 'Ảnh đại diện tổ chức *'
-                          : 'Ảnh chân dung *',
+                      label: 'Ảnh chân dung *',
                       onTap: () => _pickImage('PORTRAIT'),
                     ),
                     const SizedBox(height: 28),
-                    if (isOrganization) ...[
-                      PartnerDocumentUploadBox(
-                        title: 'Giấy đăng ký kinh doanh *',
-                        file: _businessLicense,
-                        isUploaded: _hasExistingDocument('BUSINESS_LICENSE'),
-                        onTap: () => _pickImage('BUSINESS_LICENSE'),
-                      ),
-                    ] else ...[
-                      PartnerDocumentUploadBox(
-                        title: 'CCCD mặt trước *',
-                        file: _idFront,
-                        isUploaded: _hasExistingDocument('ID_CARD_FRONT'),
-                        onTap: () => _pickImage('ID_CARD_FRONT'),
-                      ),
-                      const SizedBox(height: 16),
-                      PartnerDocumentUploadBox(
-                        title: 'CCCD mặt sau *',
-                        file: _idBack,
-                        isUploaded: _hasExistingDocument('ID_CARD_BACK'),
-                        onTap: () => _pickImage('ID_CARD_BACK'),
-                      ),
-                      const SizedBox(height: 16),
-                      PartnerDocumentUploadBox(
-                        title: 'Selfie cầm CCCD *',
-                        file: _selfie,
-                        isUploaded: _hasExistingDocument('IDENTITY_SELFIE'),
-                        onTap: () => _pickImage('IDENTITY_SELFIE'),
-                      ),
-                    ],
+                    PartnerDocumentUploadBox(
+                      title: 'CCCD mặt trước *',
+                      file: _idFront,
+                      isUploaded: _hasExistingDocument('ID_CARD_FRONT'),
+                      onTap: () => _pickImage('ID_CARD_FRONT'),
+                    ),
+                    const SizedBox(height: 16),
+                    PartnerDocumentUploadBox(
+                      title: 'CCCD mặt sau *',
+                      file: _idBack,
+                      isUploaded: _hasExistingDocument('ID_CARD_BACK'),
+                      onTap: () => _pickImage('ID_CARD_BACK'),
+                    ),
+                    const SizedBox(height: 16),
+                    PartnerDocumentUploadBox(
+                      title: 'Selfie cầm CCCD *',
+                      file: _selfie,
+                      isUploaded: _hasExistingDocument('IDENTITY_SELFIE'),
+                      onTap: () => _pickImage('IDENTITY_SELFIE'),
+                    ),
                   ],
                 ),
               ),
@@ -278,7 +259,7 @@ class _PortraitPicker extends StatelessWidget {
             ),
             child: ClipOval(
               child: file != null
-                  ? Image.file(file!, fit: BoxFit.cover)
+                  ? Image.file(file!, fit: BoxFit.cover, cacheWidth: 400)
                   : ColoredBox(
                       color: const Color(0xFFF0FDFA),
                       child: Center(

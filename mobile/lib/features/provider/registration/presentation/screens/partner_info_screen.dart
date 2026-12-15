@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/partner_providers.dart';
 import '../../domain/entities/provider_application_entity.dart';
@@ -29,13 +29,6 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
   final _idNumberCtrl = TextEditingController();
   final _experienceCtrl = TextEditingController();
 
-  // ORGANIZATION
-  final _orgNameCtrl = TextEditingController();
-  final _taxCodeCtrl = TextEditingController();
-  final _businessRegCtrl = TextEditingController();
-  final _orgAddressCtrl = TextEditingController();
-  final _repNameCtrl = TextEditingController();
-
   // COMMON
   final _emailCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
@@ -50,11 +43,6 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
     _fullNameCtrl,
     _idNumberCtrl,
     _experienceCtrl,
-    _orgNameCtrl,
-    _taxCodeCtrl,
-    _businessRegCtrl,
-    _orgAddressCtrl,
-    _repNameCtrl,
     _emailCtrl,
     _bioCtrl,
   ];
@@ -113,7 +101,7 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
         .read(partnerNotifierProvider.notifier)
         .loadInfoDraft();
     if (!mounted) return;
-    if (draft != null) _applyUpdate(draft, application.providerType);
+    if (draft != null) _applyUpdate(draft);
     _canSaveDraft = true;
     setState(() {});
   }
@@ -121,14 +109,6 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
   void _applyApplication(ProviderApplicationEntity application) {
     _emailCtrl.text = application.email ?? '';
     _bioCtrl.text = application.biography ?? '';
-    if (application.providerType == 'ORGANIZATION') {
-      _orgNameCtrl.text = application.organizationName ?? '';
-      _taxCodeCtrl.text = application.taxCode ?? '';
-      _businessRegCtrl.text = application.businessRegistrationNumber ?? '';
-      _orgAddressCtrl.text = application.registeredAddress ?? '';
-      _repNameCtrl.text = application.representativeName ?? '';
-      return;
-    }
     _fullNameCtrl.text = application.legalFullName ?? '';
     _idNumberCtrl.text =
         application.nationalIdNumber ?? application.nationalIdMasked ?? '';
@@ -139,17 +119,9 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
     _setBirthDate(application.birthDate);
   }
 
-  void _applyUpdate(ProviderApplicationUpdate update, String providerType) {
+  void _applyUpdate(ProviderApplicationUpdate update) {
     _emailCtrl.text = update.email;
     _bioCtrl.text = update.biography;
-    if (providerType == 'ORGANIZATION') {
-      _orgNameCtrl.text = update.organizationName ?? '';
-      _taxCodeCtrl.text = update.taxCode ?? '';
-      _businessRegCtrl.text = update.businessRegistrationNumber ?? '';
-      _orgAddressCtrl.text = update.registeredAddress ?? '';
-      _repNameCtrl.text = update.representativeName ?? '';
-      return;
-    }
     _fullNameCtrl.text = update.legalFullName ?? '';
     _idNumberCtrl.text = update.nationalIdNumber ?? _idNumberCtrl.text;
     _experienceCtrl.text = (update.experienceYears ?? '').toString();
@@ -205,23 +177,17 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
   ProviderApplicationUpdate _currentUpdate(
     ProviderApplicationEntity application,
   ) {
-    final isOrg = application.providerType == 'ORGANIZATION';
     final nationalId = _idNumberCtrl.text.trim();
     return ProviderApplicationUpdate(
       email: _emailCtrl.text.trim(),
       biography: _bioCtrl.text.trim(),
-      organizationName: isOrg ? _orgNameCtrl.text.trim() : null,
-      taxCode: isOrg ? _taxCodeCtrl.text.trim() : null,
-      businessRegistrationNumber: isOrg ? _businessRegCtrl.text.trim() : null,
-      registeredAddress: isOrg ? _orgAddressCtrl.text.trim() : null,
-      representativeName: isOrg ? _repNameCtrl.text.trim() : null,
-      legalFullName: isOrg ? null : _fullNameCtrl.text.trim(),
-      birthDate: isOrg ? null : _birthDate,
-      gender: isOrg ? null : _gender,
-      nationalIdNumber: isOrg || nationalId == application.nationalIdMasked
+      legalFullName: _fullNameCtrl.text.trim(),
+      birthDate: _birthDate,
+      gender: _gender,
+      nationalIdNumber: nationalId == application.nationalIdMasked
           ? null
           : nationalId,
-      experienceYears: isOrg ? null : int.tryParse(_experienceCtrl.text.trim()),
+      experienceYears: int.tryParse(_experienceCtrl.text.trim()),
     );
   }
 
@@ -268,7 +234,11 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    final isOrg = app!.providerType == 'ORGANIZATION';
+    if (app?.isOrganization == true) {
+      return const Scaffold(
+        body: Center(child: Text('Lambe đã ngừng tiếp nhận hồ sơ tổ chức.')),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -304,7 +274,7 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        isOrg ? 'Thông tin tổ chức' : 'Thông tin cá nhân',
+                        'Thông tin cá nhân',
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w900,
@@ -318,32 +288,22 @@ class _PartnerInfoScreenState extends ConsumerState<PartnerInfoScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      if (isOrg)
-                        PartnerOrganizationFormSection(
-                          orgNameCtrl: _orgNameCtrl,
-                          taxCodeCtrl: _taxCodeCtrl,
-                          businessRegCtrl: _businessRegCtrl,
-                          orgAddressCtrl: _orgAddressCtrl,
-                          repNameCtrl: _repNameCtrl,
-                          hasSubmitted: _hasSubmitted,
-                        )
-                      else
-                        PartnerIndividualFormSection(
-                          fullNameCtrl: _fullNameCtrl,
-                          idNumberCtrl: _idNumberCtrl,
-                          experienceCtrl: _experienceCtrl,
-                          birthDateDisplayCtrl: _birthDateDisplayCtrl,
-                          gender: _gender,
-                          nationalIdMasked: app.nationalIdMasked,
-                          hasSubmitted: _hasSubmitted,
-                          onPickBirthDate: _pickBirthDate,
-                          onGenderChanged: (val) {
-                            if (val != null) {
-                              setState(() => _gender = val);
-                              _scheduleDraftSave();
-                            }
-                          },
-                        ),
+                      PartnerIndividualFormSection(
+                        fullNameCtrl: _fullNameCtrl,
+                        idNumberCtrl: _idNumberCtrl,
+                        experienceCtrl: _experienceCtrl,
+                        birthDateDisplayCtrl: _birthDateDisplayCtrl,
+                        gender: _gender,
+                        nationalIdMasked: app?.nationalIdMasked,
+                        hasSubmitted: _hasSubmitted,
+                        onPickBirthDate: _pickBirthDate,
+                        onGenderChanged: (val) {
+                          if (val != null) {
+                            setState(() => _gender = val);
+                            _scheduleDraftSave();
+                          }
+                        },
+                      ),
 
                       const Divider(height: 48, color: Color(0xFFE5E7EB)),
 

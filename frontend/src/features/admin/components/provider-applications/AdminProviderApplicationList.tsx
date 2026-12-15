@@ -16,8 +16,8 @@ import {
   Search,
   User,
 } from "lucide-react";
-import type { ProviderApplicationStatus } from "../../hooks/useProviderApplications";
-import { useProviderApplications } from "../../hooks/useProviderApplications";
+import type { ProviderApplicationStatus } from "../../hooks/providers/useProviderApplications";
+import { useProviderApplications } from "../../hooks/providers/useProviderApplications";
 import {
   ApplicationStatusBadge,
   InlineError,
@@ -168,7 +168,6 @@ export function AdminProviderApplicationList() {
             >
               <option value="all">Mọi loại hình</option>
               <option value="INDIVIDUAL">Cá nhân</option>
-              <option value="ORGANIZATION">Tổ chức</option>
             </select>
           </div>
         </div>

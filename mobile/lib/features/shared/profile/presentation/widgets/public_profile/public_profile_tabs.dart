@@ -6,18 +6,14 @@ class PublicProfileTabs extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onTabSelected;
   final int? servicesCount;
-  final int? portfolioCount;
   final int? reviewsCount;
-  final bool showTeamTab;
 
   const PublicProfileTabs({
     super.key,
     required this.selectedIndex,
     required this.onTabSelected,
     this.servicesCount,
-    this.portfolioCount,
     this.reviewsCount,
-    this.showTeamTab = false,
   });
 
   @override
@@ -45,24 +41,10 @@ class PublicProfileTabs extends StatelessWidget {
           Expanded(
             child: _buildTabItem(
               index: 1,
-              title: 'Nhật ký',
-              count: portfolioCount,
-            ),
-          ),
-          Expanded(
-            child: _buildTabItem(
-              index: 2,
               title: 'Đánh giá',
               count: reviewsCount,
             ),
           ),
-          if (showTeamTab)
-            Expanded(
-              child: _buildTabItem(
-                index: 3,
-                title: 'Đội ngũ',
-              ),
-            ),
         ],
       ),
     );

@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/utils/currency_utils.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/provider_workspace_providers.dart';
 import '../../domain/entities/provider_voucher_entity.dart';
 import '../widgets/vouchers/create_provider_voucher_bottom_sheet.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ProviderVouchersScreen extends ConsumerWidget {
+  static final _dateFormat = AppDateFormats.dmy;
+
   const ProviderVouchersScreen({super.key});
 
   void _confirmDisable(
@@ -63,7 +65,6 @@ class ProviderVouchersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(providerVouchersNotifierProvider);
     final currency = CurrencyUtils.vndCurrency;
-    final dateFormat = DateFormat('dd/MM/yyyy');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -98,223 +99,213 @@ class ProviderVouchersScreen extends ConsumerWidget {
               )
             : state.vouchers.isEmpty
             ? _buildEmptyState(context)
-            : ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                children: [
-                  // Banner giải thích quyền lợi
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFBBF7D0)),
-                    ),
-                    child: const Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.stars_rounded,
-                          color: Color(0xFF16A34A),
-                          size: 20,
+            : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 94),
+                itemCount: state.vouchers.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDF4),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFBBF7D0)),
                         ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Mã ưu đãi giúp bạn thu hút khách hàng mới và tri ân khách quen. Bạn có thể chủ động ngừng mã bất cứ lúc nào.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: Color(0xFF166534),
-                              height: 1.35,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Danh sách voucher
-                  ...state.vouchers.map((voucher) {
-                    final isOngoing = voucher.isOngoing;
-                    final isDisabled = voucher.isDisabled;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isOngoing
-                              ? const Color(0xFF99F6E4)
-                              : const Color(0xFFE2E8F0),
-                          width: isOngoing ? 1.4 : 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F172A)
-                                .withValues(alpha: 0.03),
-                            blurRadius: 10,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
+                        child: const Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFEFF6F5),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: const Color(0xFF99F6E4),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            voucher.code,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w800,
-                                              color: Color(0xFF0F766E),
-                                              letterSpacing: 0.5,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          InkWell(
-                                            onTap: () {
-                                              Clipboard.setData(
-                                                ClipboardData(
-                                                  text: voucher.code,
-                                                ),
-                                              );
-                                              AppDialog.success(
-                                                context,
-                                                message:
-                                                    'Đã sao chép mã ${voucher.code}',
-                                              );
-                                            },
-                                            child: const Icon(
-                                              Icons.copy_rounded,
-                                              size: 14,
-                                              color: Color(0xFF0F766E),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                _buildStatusBadge(voucher),
-                              ],
+                            Icon(
+                              Icons.stars_rounded,
+                              color: Color(0xFF16A34A),
+                              size: 20,
                             ),
-                            const SizedBox(height: 10),
-                            Text(
-                              voucher.discountDescription,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F172A),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Mã ưu đãi giúp bạn thu hút khách hàng mới và tri ân khách quen. Bạn có thể chủ động ngừng mã bất cứ lúc nào.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Color(0xFF166534),
+                                  height: 1.35,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.shopping_bag_outlined,
-                                  size: 14,
-                                  color: Color(0xFF64748B),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Đơn tối thiểu: ${currency.format(voucher.minOrderAmount)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ),
-                                const Text(
-                                  ' • ',
-                                  style: TextStyle(color: Color(0xFFCBD5E1)),
-                                ),
-                                Text(
-                                  'Tối đa: ${voucher.usageLimit} lượt',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.access_time_rounded,
-                                  size: 14,
-                                  color: Color(0xFF64748B),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Hiệu lực: ${dateFormat.format(voucher.startsAt)} - ${dateFormat.format(voucher.endsAt)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Color(0xFF64748B),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (isOngoing && !isDisabled) ...[
-                              const SizedBox(height: 12),
-                              const Divider(
-                                height: 1,
-                                color: Color(0xFFE2E8F0),
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton.icon(
-                                  onPressed: () =>
-                                      _confirmDisable(context, ref, voucher),
-                                  icon: const Icon(
-                                    Icons.pause_circle_outline_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text(
-                                    'Ngừng áp dụng',
-                                    style: TextStyle(fontSize: 12.5),
-                                  ),
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: const Color(0xFFDC2626),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
                     );
-                  }),
-                  const SizedBox(height: 80),
-                ],
+                  }
+                  final voucher = state.vouchers[index - 1];
+                  final isOngoing = voucher.isOngoing;
+                  final isDisabled = voucher.isDisabled;
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: isOngoing
+                            ? const Color(0xFF99F6E4)
+                            : const Color(0xFFE2E8F0),
+                        width: isOngoing ? 1.4 : 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0F172A)
+                              .withValues(alpha: 0.03),
+                          blurRadius: 10,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6F5),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFF99F6E4),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      voucher.code,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF0F766E),
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    InkWell(
+                                      onTap: () {
+                                        Clipboard.setData(
+                                          ClipboardData(
+                                            text: voucher.code,
+                                          ),
+                                        );
+                                        AppDialog.success(
+                                          context,
+                                          message:
+                                              'Đã sao chép mã ${voucher.code}',
+                                        );
+                                      },
+                                      child: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 14,
+                                        color: Color(0xFF0F766E),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _buildStatusBadge(voucher),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            voucher.discountDescription,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.shopping_bag_outlined,
+                                size: 14,
+                                color: Color(0xFF64748B),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Đơn tối thiểu: ${currency.format(voucher.minOrderAmount)} • Tối đa: ${voucher.usageLimit} lượt',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.access_time_rounded,
+                                size: 14,
+                                color: Color(0xFF64748B),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'Hiệu lực: ${_dateFormat.format(voucher.startsAt)} - ${_dateFormat.format(voucher.endsAt)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isOngoing && !isDisabled) ...[
+                            const SizedBox(height: 12),
+                            const Divider(
+                              height: 1,
+                              color: Color(0xFFE2E8F0),
+                            ),
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    _confirmDisable(context, ref, voucher),
+                                icon: const Icon(
+                                  Icons.pause_circle_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  'Ngừng áp dụng',
+                                  style: TextStyle(fontSize: 12.5),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFDC2626),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
       ),
       floatingActionButton: FloatingActionButton.extended(

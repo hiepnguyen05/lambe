@@ -13,6 +13,7 @@ interface AccessTokenPayload {
   sub: string;
   phone: string;
   sessionId: string;
+  exp?: number;
   purpose: 'access';
 }
 
@@ -71,6 +72,14 @@ export class JwtAuthGuard implements CanActivate {
         userId: payload.sub,
         phone: payload.phone,
         sessionId: payload.sessionId,
+        ...(payload.exp
+          ? {
+              authExpiresAt: Math.min(
+                session.expiresAt.getTime(),
+                payload.exp * 1000,
+              ),
+            }
+          : {}),
       };
       return true;
     } catch {

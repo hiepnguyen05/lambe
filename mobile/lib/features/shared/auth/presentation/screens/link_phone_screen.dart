@@ -1,13 +1,10 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../di/auth_providers.dart';
+import '../utils/auth_error_formatter.dart';
 import '../widgets/phone_input_field.dart';
-
-import 'package:mobile/core/widgets/app_dialog.dart';
 
 class LinkPhoneScreen extends ConsumerStatefulWidget {
   const LinkPhoneScreen({super.key});
@@ -19,22 +16,6 @@ class LinkPhoneScreen extends ConsumerStatefulWidget {
 class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
   String _phone = '';
 
-  String _extractFirebaseErrorMessage(Object? error) {
-    final errStr = error.toString();
-    if (errStr.contains('invalid-phone-number') ||
-        errStr.contains('17042') ||
-        errStr.contains('format of the phone number')) {
-      return 'Số điện thoại không hợp lệ, vui lòng kiểm tra lại.';
-    }
-    if (errStr.contains('too-many-requests')) {
-      return 'Bạn đã gửi yêu cầu quá nhiều lần. Vui lòng thử lại sau.';
-    }
-    if (errStr.contains('credential-already-in-use')) {
-      return 'Số điện thoại này đã được liên kết với một tài khoản khác.';
-    }
-    return 'Có lỗi xảy ra, vui lòng thử lại: ${errStr.split("]").last.trim()}';
-  }
-
   void _handleLinkPhone() {
     if (_phone.length >= 9) {
       ref
@@ -43,6 +24,7 @@ class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
             _phone,
             isLinking: true,
             onCodeSent: () {
+              if (!mounted) return;
               context.push(
                 '/auth/otp',
                 extra: {'phone': _phone, 'isLinking': true},
@@ -56,18 +38,14 @@ class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
 
-    ref.listen<AsyncValue>(authNotifierProvider, (_, state) {
-      if (!state.isLoading && state.hasError) {
-        AppDialog.showErrorDialog(
-          context,
-          message: _extractFirebaseErrorMessage(state.error),
-        );
-      }
-      if (!state.isLoading && !state.hasError && state.value != null) {
-        // The router resolves onboarding and the account's saved app mode.
-        context.go('/auth');
-      }
-    });
+    ref.listen<AsyncValue>(
+      authNotifierProvider,
+      (_, state) => handleAuthListenerUpdate(
+        context,
+        state,
+        handleAuthFlowExceptions: false,
+      ),
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -95,10 +73,12 @@ class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
               ),
             ),
           ),
+          // Nền gradient mờ nhẹ thay BackdropFilter(sigma:50)
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
-              child: const SizedBox(),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8F9FF).withValues(alpha: 0.7),
+              ),
             ),
           ),
 
@@ -115,7 +95,7 @@ class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
                     const Text(
                       'Liên kết số điện thoại',
                       style: TextStyle(
-                        fontFamily: 'Plus Jakarta Sans',
+                        fontFamily: 'PlusJakartaSans',
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                         color: Color(0xFF0B1C30),
@@ -126,7 +106,7 @@ class _LinkPhoneScreenState extends ConsumerState<LinkPhoneScreen> {
                     const Text(
                       'Để đảm bảo chuyên viên có thể liên lạc với bạn khi đặt dịch vụ, vui lòng cung cấp số điện thoại để liên kết với tài khoản này.',
                       style: TextStyle(
-                        fontFamily: 'Plus Jakarta Sans',
+                        fontFamily: 'PlusJakartaSans',
                         fontSize: 15,
                         height: 1.5,
                         color: Color(0xFF4B5563),

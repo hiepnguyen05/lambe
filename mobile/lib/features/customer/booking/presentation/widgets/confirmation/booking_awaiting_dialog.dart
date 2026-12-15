@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/order_countdown.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/common/order_countdown.dart';
 import 'package:mobile/features/customer/orders/presentation/providers/customer_orders_providers.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 

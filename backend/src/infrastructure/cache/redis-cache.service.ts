@@ -15,10 +15,6 @@ import {
   type CacheDomain,
   type RedisCommandGroup,
 } from '../observability/observability-metrics.service';
-import type {
-  MemberLocationStore,
-  MemberPosition,
-} from '../location/member-location.store';
 import type { CacheStatus, CacheStore } from './cache-store';
 import type {
   ProviderLocationPoint,
@@ -41,7 +37,6 @@ export class RedisCacheService
   implements
     CacheStore,
     ProviderLocationStore,
-    MemberLocationStore,
     OnModuleInit,
     OnModuleDestroy
 {
@@ -62,6 +57,7 @@ export class RedisCacheService
   private readonly providerLocationTtlSeconds: number;
   private readonly commandTimeoutMs: number;
   private readonly lastFailureLogAt = new Map<string, number>();
+  private lastProviderCleanupAt = 0;
 
   constructor(
     private readonly configService: ConfigService,
@@ -209,15 +205,13 @@ export class RedisCacheService
     key: string,
     outcome: 'hits' | 'misses' | 'errors',
   ) {
-    const domain: CacheDomain = key.startsWith('lambe:feed:v1:post:')
-      ? 'feedPosts'
-      : key.startsWith('lambe:discovery:v1:')
-        ? 'discovery'
-        : key === MARKETPLACE_CACHE_KEYS.activeCategories
-          ? 'categories'
-          : key === MARKETPLACE_CACHE_KEYS.activeServices
-            ? 'services'
-            : 'other';
+    const domain: CacheDomain = key.startsWith('lambe:discovery:v1:')
+      ? 'discovery'
+      : key === MARKETPLACE_CACHE_KEYS.activeCategories
+        ? 'categories'
+        : key === MARKETPLACE_CACHE_KEYS.activeServices
+          ? 'services'
+          : 'other';
     this.metrics?.recordCacheLookup(domain, outcome);
   }
 
@@ -339,6 +333,12 @@ export class RedisCacheService
         if (!this.shuttingDown) {
           this.metrics?.recordRedisConnection('subscriber', 'errors');
           this.logOperationFailure('subscription');
+        }
+      });
+      // Catch up active streams after Redis has restored its subscriptions.
+      this.trackingSubscriber.on('ready', () => {
+        for (const entry of this.trackingListeners.values()) {
+          for (const callback of entry.callbacks) callback();
         }
       });
       this.trackingSubscriber.on('reconnecting', () => {
@@ -507,10 +507,13 @@ export class RedisCacheService
     limit: number,
   ): Promise<ProviderLocationPoint[]> {
     const client = this.requireRealtimeClient();
-    // Atomic cleanup avoids deleting a location refreshed concurrently by a heartbeat.
-    await this.observeCommand('tracking', () =>
-      client.eval(
-        `
+    const now = Date.now();
+    if (now - this.lastProviderCleanupAt >= 15_000) {
+      this.lastProviderCleanupAt = now;
+      // Atomic cleanup avoids deleting a location refreshed concurrently by a heartbeat.
+      await this.observeCommand('tracking', () =>
+        client.eval(
+          `
       local ids = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 1000)
       for _, id in ipairs(ids) do
         redis.call('ZREM', KEYS[1], id)
@@ -519,14 +522,13 @@ export class RedisCacheService
       end
       return #ids
     `,
-        {
-          keys: [PROVIDER_GEO_KEY, PROVIDER_HEARTBEAT_KEY],
-          arguments: [
-            String(Date.now() - this.providerLocationTtlSeconds * 1000),
-          ],
-        },
-      ),
-    );
+          {
+            keys: [PROVIDER_GEO_KEY, PROVIDER_HEARTBEAT_KEY],
+            arguments: [String(now - this.providerLocationTtlSeconds * 1000)],
+          },
+        ),
+      );
+    }
     const candidates = await this.observeCommand('tracking', () =>
       client.geoSearchWith(
         PROVIDER_GEO_KEY,
@@ -563,171 +565,6 @@ export class RedisCacheService
       );
     }
     return this.client;
-  }
-
-  async saveMemberPosition(position: MemberPosition): Promise<boolean> {
-    const result = await this.evaluateMemberLocation(
-      `
-      local version = tonumber(redis.call('HGET', KEYS[3], 'version') or '-1')
-      local session = redis.call('HGET', KEYS[3], 'session')
-      local captured = tonumber(redis.call('HGET', KEYS[3], 'captured') or '-1')
-      if version > tonumber(ARGV[2]) then return 0 end
-      if version == tonumber(ARGV[2]) and (session ~= ARGV[3] or captured > tonumber(ARGV[6])) then return 0 end
-      if tonumber(ARGV[6]) < tonumber(ARGV[7]) - 60000 or tonumber(ARGV[6]) > tonumber(ARGV[7]) + 15000 then return 0 end
-      redis.call('GEOADD', KEYS[1], ARGV[4], ARGV[5], ARGV[1])
-      redis.call('ZADD', KEYS[2], ARGV[7], ARGV[1])
-      redis.call('HSET', KEYS[3], 'version', ARGV[2], 'session', ARGV[3], 'captured', ARGV[6])
-      redis.call('EXPIRE', KEYS[3], ARGV[8])
-      local stale = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', tonumber(ARGV[7]) - tonumber(ARGV[9]), 'LIMIT', 0, 100)
-      for _, id in ipairs(stale) do redis.call('ZREM', KEYS[1], id); redis.call('ZREM', KEYS[2], id) end
-      return 1
-    `,
-      {
-        keys: [
-          'lambe:members:online:geo',
-          'lambe:members:online:heartbeat',
-          `lambe:members:online:session:${position.memberId}`,
-        ],
-        arguments: [
-          position.memberId,
-          String(position.version),
-          position.sessionId,
-          String(position.longitude),
-          String(position.latitude),
-          String(position.capturedAtMs),
-          String(Date.now()),
-          String(this.providerLocationTtlSeconds + 120),
-          String(this.providerLocationTtlSeconds * 1000),
-        ],
-      },
-    );
-    return result === 1;
-  }
-
-  async findNearbyMembers(
-    latitude: number,
-    longitude: number,
-    radiusKm: number,
-    limit: number,
-  ) {
-    const client = this.requireRealtimeClient();
-    await this.evaluateMemberLocation(
-      `
-      local ids = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 1000)
-      for _, id in ipairs(ids) do redis.call('ZREM', KEYS[1], id); redis.call('ZREM', KEYS[2], id) end
-      return #ids
-    `,
-      {
-        keys: ['lambe:members:online:geo', 'lambe:members:online:heartbeat'],
-        arguments: [
-          String(Date.now() - this.providerLocationTtlSeconds * 1000),
-        ],
-      },
-    );
-    const candidates = await this.observeCommand('tracking', () =>
-      client.geoSearchWith(
-        'lambe:members:online:geo',
-        { latitude, longitude },
-        { radius: radiusKm, unit: 'km' },
-        ['WITHDIST'],
-        { SORT: 'ASC', COUNT: Math.min(limit * 3, 900) },
-      ),
-    );
-    if (!candidates.length) return [];
-    const ids = candidates.map((c) => String(c.member));
-    const batch = client.multi();
-    for (const id of ids)
-      batch.hGet(`lambe:members:online:session:${id}`, 'session');
-    const [scores, sessions] = await Promise.all([
-      this.observeCommand('tracking', () =>
-        client.zmScore('lambe:members:online:heartbeat', ids),
-      ),
-      this.observeCommand('tracking', () => batch.exec()),
-    ]);
-    const cutoff = Date.now() - this.providerLocationTtlSeconds * 1000;
-    return candidates
-      .flatMap((c, i) =>
-        scores[i] !== null &&
-        scores[i] > cutoff &&
-        typeof sessions[i] === 'string' &&
-        sessions[i]
-          ? [
-              {
-                memberId: ids[i],
-                distanceKm: Number(c.distance ?? 0),
-                sessionId: String(sessions[i]),
-              },
-            ]
-          : [],
-      )
-      .slice(0, limit);
-  }
-
-  async removeMemberPosition(memberId: string, version: number): Promise<void> {
-    await this.evaluateMemberLocation(
-      `
-      local previous = tonumber(redis.call('HGET', KEYS[3], 'version') or '-1')
-      if previous > tonumber(ARGV[2]) then return 0 end
-      redis.call('ZREM', KEYS[1], ARGV[1]); redis.call('ZREM', KEYS[2], ARGV[1])
-      redis.call('HSET', KEYS[3], 'version', ARGV[2], 'session', '', 'captured', '-1')
-      redis.call('EXPIRE', KEYS[3], ARGV[3]); return 1
-    `,
-      {
-        keys: [
-          'lambe:members:online:geo',
-          'lambe:members:online:heartbeat',
-          `lambe:members:online:session:${memberId}`,
-        ],
-        arguments: [
-          memberId,
-          String(version),
-          String(this.providerLocationTtlSeconds + 120),
-        ],
-      },
-    );
-  }
-
-  async getMemberPosition(
-    memberId: string,
-    sessionId: string,
-  ): Promise<{ latitude: number; longitude: number } | null> {
-    const result: unknown = await this.evaluateMemberLocation(
-      `
-      if redis.call('HGET', KEYS[3], 'session') ~= ARGV[2] then return nil end
-      local heartbeat = tonumber(redis.call('ZSCORE', KEYS[2], ARGV[1]) or '-1')
-      if heartbeat <= tonumber(ARGV[3]) then return nil end
-      return redis.call('GEOPOS', KEYS[1], ARGV[1])[1]
-    `,
-      {
-        keys: [
-          'lambe:members:online:geo',
-          'lambe:members:online:heartbeat',
-          `lambe:members:online:session:${memberId}`,
-        ],
-        arguments: [
-          memberId,
-          sessionId,
-          String(Date.now() - this.providerLocationTtlSeconds * 1000),
-        ],
-      },
-    );
-    if (!Array.isArray(result) || result.length !== 2) return null;
-    return { longitude: Number(result[0]), latitude: Number(result[1]) };
-  }
-
-  private async evaluateMemberLocation(
-    script: string,
-    options: { keys: string[]; arguments: string[] },
-  ): Promise<unknown> {
-    try {
-      return await this.observeCommand('tracking', () =>
-        this.requireRealtimeClient().eval(script, options),
-      );
-    } catch {
-      throw new ServiceUnavailableException(
-        'Dịch vụ vị trí thành viên tạm thời không khả dụng.',
-      );
-    }
   }
 
   async getPosition(

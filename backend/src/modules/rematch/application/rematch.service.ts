@@ -34,15 +34,9 @@ export class RematchService {
     const source = await this.loadSource(customerId, orderId);
     const tried = await this.prisma.serviceOrder.findMany({
       where: { bookingGroupId: source.bookingGroupId },
-      select: { providerId: true, assignedMemberId: true },
+      select: { providerId: true },
     });
-    const triedIds = new Set(
-      tried.map((order) =>
-        order.assignedMemberId
-          ? `${order.providerId}:${order.assignedMemberId}`
-          : order.providerId,
-      ),
-    );
+    const triedIds = new Set(tried.map((order) => order.providerId));
     const result = await this.discovery.search(
       customerId,
       {
@@ -87,7 +81,6 @@ export class RematchService {
     const order: CreateOrderDto = {
       ...this.orderDraft(source),
       providerServiceId: dto.providerServiceId,
-      memberId: dto.memberId,
       quoteToken: dto.quoteToken,
       voucherCode: dto.voucherCode,
     };

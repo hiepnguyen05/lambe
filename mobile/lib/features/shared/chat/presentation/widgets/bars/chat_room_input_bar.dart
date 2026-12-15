@@ -4,7 +4,6 @@ import 'package:mobile/core/theme/app_colors.dart';
 
 class ChatRoomInputBar extends StatelessWidget {
   final TextEditingController controller;
-  final bool canSend;
   final bool isSending;
   final VoidCallback onPickImage;
   final VoidCallback onSendMessage;
@@ -12,7 +11,6 @@ class ChatRoomInputBar extends StatelessWidget {
   const ChatRoomInputBar({
     super.key,
     required this.controller,
-    required this.canSend,
     required this.isSending,
     required this.onPickImage,
     required this.onSendMessage,
@@ -113,37 +111,45 @@ class ChatRoomInputBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              SizedBox(
-                width: 40,
-                height: 40,
-                child: Material(
-                  color: canSend ? AppColors.primary : AppColors.surfaceContainerHigh,
-                  shape: const CircleBorder(),
-                  elevation: canSend ? 2 : 0,
-                  shadowColor: AppColors.primary.withValues(alpha: 0.35),
-                  child: InkWell(
-                    onTap: canSend && !isSending ? onSendMessage : null,
-                    customBorder: const CircleBorder(),
-                    child: Center(
-                      child: isSending
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.onPrimary,
-                              ),
-                            )
-                          : Icon(
-                              Icons.arrow_upward_rounded,
-                              size: 20,
-                              color: canSend
-                                  ? AppColors.onPrimary
-                                  : AppColors.textMuted,
-                            ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) {
+                  final canSend = value.text.trim().isNotEmpty;
+                  return SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Material(
+                      color: canSend
+                          ? AppColors.primary
+                          : AppColors.surfaceContainerHigh,
+                      shape: const CircleBorder(),
+                      elevation: canSend ? 2 : 0,
+                      shadowColor: AppColors.primary.withValues(alpha: 0.35),
+                      child: InkWell(
+                        onTap: canSend && !isSending ? onSendMessage : null,
+                        customBorder: const CircleBorder(),
+                        child: Center(
+                          child: isSending
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.onPrimary,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.arrow_upward_rounded,
+                                  size: 20,
+                                  color: canSend
+                                      ? AppColors.onPrimary
+                                      : AppColors.textMuted,
+                                ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
           ),

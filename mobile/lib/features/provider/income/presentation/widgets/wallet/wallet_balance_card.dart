@@ -68,17 +68,25 @@ class WalletBalanceCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Card Top: Label & Info Tooltip
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // Card Top: Label & Info Tooltip + Status badge (wraps cleanly on narrow screens)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          'Số dư Ví nhận đơn',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
+                        Flexible(
+                          child: Text(
+                            'Số dư Ví nhận đơn',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -100,6 +108,7 @@ class WalletBalanceCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
                               width: 6,
@@ -110,13 +119,17 @@ class WalletBalanceCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              'ĐỦ ĐIỀU KIỆN NHẬN ĐƠN',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.primary,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 10,
-                                letterSpacing: 0.5,
+                            Flexible(
+                              child: Text(
+                                'ĐỦ ĐIỀU KIỆN NHẬN ĐƠN',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 10,
+                                  letterSpacing: 0.5,
+                                ),
                               ),
                             ),
                           ],
@@ -133,6 +146,7 @@ class WalletBalanceCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
                               width: 6,
@@ -143,13 +157,17 @@ class WalletBalanceCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              'CẦN NẠP THÊM',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.error,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 10,
-                                letterSpacing: 0.5,
+                            Flexible(
+                              child: Text(
+                                'CẦN NẠP THÊM',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.error,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 10,
+                                  letterSpacing: 0.5,
+                                ),
                               ),
                             ),
                           ],
@@ -179,12 +197,16 @@ class WalletBalanceCard extends StatelessWidget {
                             ),
                           )
                         else
-                          Text(
-                            _formatCurrency(wallet?.availableAmount ?? 0.0),
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurface,
-                              letterSpacing: -1,
+                          Flexible(
+                            child: Text(
+                              CurrencyUtils.vndDecimal.format((wallet?.availableAmount ?? 0.0).toInt()),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.displaySmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: colorScheme.onSurface,
+                                letterSpacing: -1,
+                              ),
                             ),
                           ),
                         const SizedBox(width: 6),
@@ -232,42 +254,43 @@ class WalletBalanceCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                if (wallet?.sepayTopUpAvailable == true) ...[
+                  const SizedBox(height: 24),
 
-                // Quick Deposit Shortcuts & Main CTA
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildQuickChip('100.000', 100000, context),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildQuickChip('200.000', 200000, context),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildQuickChip('500.000', 500000, context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: onTopupTap,
-                  icon: const Icon(Icons.add_circle_outline, size: 20),
-                  label: const Text('NẠP TIỀN VÀO VÍ'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    textStyle: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    elevation: 0,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildQuickChip('100.000', 100000, context),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildQuickChip('200.000', 200000, context),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildQuickChip('500.000', 500000, context),
+                      ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: onTopupTap,
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                    label: const Text('NẠP TIỀN VÀO VÍ'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: colorScheme.onPrimary,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      textStyle: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      elevation: 0,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -282,23 +305,25 @@ class WalletBalanceCard extends StatelessWidget {
       onTap: () => onQuickTopupSelect(amount),
       borderRadius: BorderRadius.circular(4),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         decoration: BoxDecoration(
           color: colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(4),
         ),
         alignment: Alignment.center,
-        child: Text(
-          '+$label đ',
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '+$label đ',
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
     );
   }
 
-  String _formatCurrency(double amount) =>
-      CurrencyUtils.vndDecimal.format(amount.toInt());
 }

@@ -25,12 +25,9 @@ describe('validateEnvironment', () => {
 
   it.each([
     'REDIS_ENABLED',
-    'FEED_CACHE_ENABLED',
-    'FEED_RECOMMENDATIONS_ENABLED',
     'CLOUDINARY_ENABLED',
     'MAIL_ENABLED',
     'FIREBASE_ENABLED',
-    'MOMO_ENABLED',
     'SEPAY_ENABLED',
     'GEMINI_ENABLED',
     'GEMINI_WEB_SEARCH_ENABLED',
@@ -38,17 +35,6 @@ describe('validateEnvironment', () => {
     expect(() =>
       validateEnvironment({ ...validEnvironment, [key]: 'yes' }),
     ).toThrow(`${key} must be true or false`);
-  });
-
-  it.each([
-    ['FEED_CACHE_POST_TTL_SECONDS', '0'],
-    ['FEED_CACHE_POST_TTL_SECONDS', '3601'],
-    ['FEED_CACHE_TIMEOUT_MS', 'NaN'],
-    ['FEED_CACHE_TIMEOUT_MS', '1001'],
-  ])('rejects an invalid %s value', (key, value) => {
-    expect(() =>
-      validateEnvironment({ ...validEnvironment, [key]: value }),
-    ).toThrow(key);
   });
 
   it.each(['0', '-1', '1.5', 'not-a-number'])(
@@ -204,33 +190,6 @@ describe('validateEnvironment', () => {
     ).toMatchObject({ FIREBASE_ENABLED: 'true' });
   });
 
-  it('requires official MoMo credentials and public HTTPS callbacks when enabled', () => {
-    expect(() =>
-      validateEnvironment({ ...validEnvironment, MOMO_ENABLED: 'true' }),
-    ).toThrow('Missing required environment variable: MOMO_ENDPOINT');
-
-    expect(() =>
-      validateEnvironment({
-        ...validEnvironment,
-        MOMO_ENABLED: 'true',
-        MOMO_ENDPOINT: 'https://evil.example/api/create',
-      }),
-    ).toThrow('MOMO_ENDPOINT must use an official MoMo payment host');
-
-    expect(
-      validateEnvironment({
-        ...validEnvironment,
-        MOMO_ENABLED: 'true',
-        MOMO_ENDPOINT: 'https://test-payment.momo.vn/v2/gateway/api/create',
-        MOMO_PARTNER_CODE: 'partner',
-        MOMO_ACCESS_KEY: 'access',
-        MOMO_SECRET_KEY: 'secret',
-        MOMO_IPN_URL: 'https://lambe.ngrok-free.app/api/payments/momo/ipn',
-        MOMO_REDIRECT_URL:
-          'https://lambe.ngrok-free.app/api/payments/momo/return',
-      }),
-    ).toMatchObject({ MOMO_ENABLED: 'true' });
-  });
 
   it('requires SePay sandbox credentials and public HTTPS endpoints when enabled', () => {
     expect(() =>

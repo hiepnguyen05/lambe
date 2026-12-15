@@ -4,16 +4,11 @@ import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.da
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/features/provider/members/presentation/providers/worker_workspace_notifier.dart';
-import 'package:mobile/features/provider/members/presentation/widgets/worker_workspace_view.dart';
 import 'package:mobile/features/shared/profile/di/partner_profile_providers.dart';
 
 import '../../di/provider_workspace_providers.dart';
 import '../../application/provider_upcoming_appointments_provider.dart';
-import '../../domain/entities/incoming_order_entity.dart';
-import '../widgets/incoming_order/incoming_order_modal.dart';
 import '../widgets/online_status_card.dart';
-import '../widgets/organization_workspace_view.dart';
 import '../widgets/provider_home_app_bar.dart';
 import '../widgets/service_radius_card.dart';
 import '../widgets/today_earnings_card.dart';
@@ -27,104 +22,14 @@ class ProviderHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _ProviderHomeScreenState extends ConsumerState<ProviderHomeScreen> {
-  bool _isModalShowing = false;
-
-  void _listenForIncomingOrders() {
-    ref.listen<IncomingOrderEntity?>(providerIncomingOrdersProvider, (
-      prev,
-      next,
-    ) {
-      if (next != null && !_isModalShowing && mounted) {
-        _isModalShowing = true;
-        IncomingOrderModal.show(
-          context,
-          order: next,
-          onAccept: () async {
-            await ref
-                .read(providerIncomingOrdersProvider.notifier)
-                .acceptOrder(next.id);
-            ref.invalidate(providerDashboardProvider);
-          },
-          onReject: () {
-            return ref
-                .read(providerIncomingOrdersProvider.notifier)
-                .rejectOrder(next.id);
-          },
-          onTimeout: () {
-            ref
-                .read(providerIncomingOrdersProvider.notifier)
-                .dismissOrder(next.id);
-          },
-        ).then((accepted) {
-          _isModalShowing = false;
-          if (!mounted) return;
-
-          if (accepted == true) {
-            context.push('/provider/orders/${next.id}');
-          }
-        });
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    // Lắng nghe đơn hàng thật từ Backend
-    _listenForIncomingOrders();
-
-    final isOrgEnabled = ref.watch(isOrganizationFeatureEnabledProvider);
-    final workerWorkspace = ref.watch(workerWorkspaceProvider);
-    final isWorker = isOrgEnabled && workerWorkspace.isWorkerInOrganization;
-    final isOrganization = ref.watch(isOrganizationProvider);
-    final incoming = ref.watch(providerIncomingOrdersProvider);
-    final audienceReady =
-        !isOrgEnabled ||
-        (!workerWorkspace.isLoading &&
-            !ref.watch(partnerProfileNotifierProvider).isLoading);
-
-    if (isWorker) {
-      return GuidanceTrigger(
-        tourId: 'worker_start',
-        enabled: audienceReady && incoming == null && !_isModalShowing,
-        child: Scaffold(
-          backgroundColor: const Color(0xFFF8F9FF),
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            elevation: 0,
-            title: Text(
-              workerWorkspace.activeMembership?.provider?.displayName ??
-                  'Không gian Kỹ thuật viên',
-              style: const TextStyle(
-                color: Color(0xFF0B1C30),
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-            centerTitle: false,
-            actions: [
-              IconButton(
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: Color(0xFF0B1C30),
-                ),
-                onPressed: () => context.push('/notifications'),
-              ),
-            ],
-          ),
-          body: RefreshIndicator(
-            color: const Color(0xFF0F766E),
-            onRefresh: () async {
-              await ref.read(workerWorkspaceProvider.notifier).loadWorkspace();
-            },
-            child: const WorkerWorkspaceView(),
-          ),
-        ),
-      );
-    }
-
+    final hasIncomingOrder = ref.watch(
+      providerIncomingOrdersProvider.select((o) => o != null),
+    );
     return GuidanceTrigger(
-      tourId: isOrganization ? 'organization_start' : 'provider_start',
-      enabled: audienceReady && incoming == null && !_isModalShowing,
+      tourId: 'provider_start',
+      enabled: !hasIncomingOrder,
       child: Scaffold(
         body: RefreshIndicator(
           color: const Color(0xFF0F766E),
@@ -150,18 +55,14 @@ class _ProviderHomeScreenState extends ConsumerState<ProviderHomeScreen> {
                 ),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
-                    if (isOrganization) ...[
-                      const OrganizationWorkspaceView(),
-                    ] else ...[
-                      const OnlineStatusCard(),
-                      const SizedBox(height: 16),
-                      const ServiceRadiusCard(),
-                      const SizedBox(height: 16),
-                      const TodayEarningsCard(),
-                      const SizedBox(height: 16),
-                      _buildVoucherPromotionCard(context),
-                      const SizedBox(height: 24),
-                    ],
+                    const OnlineStatusCard(),
+                    const SizedBox(height: 16),
+                    const ServiceRadiusCard(),
+                    const SizedBox(height: 16),
+                    const TodayEarningsCard(),
+                    const SizedBox(height: 16),
+                    _buildVoucherPromotionCard(context),
+                    const SizedBox(height: 24),
                     const UpcomingAppointmentsSection(),
                     // Extra padding for bottom nav bar
                     const SizedBox(height: 100),

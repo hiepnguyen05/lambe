@@ -42,27 +42,40 @@ export function generateCatalogCode(text: string) {
     .slice(0, 50)
 }
 
+import {
+  isLucideIconUrl,
+  toKebabCaseIconName,
+} from '../../../lib/lucide-icons.ts';
+
+function normalizeIconCodeToSnake(raw: string): string {
+  const kebab = toKebabCaseIconName(raw);
+  return kebab.replace(/-/g, '_');
+}
+
 export function parseIconValue(rawIconUrl?: string | null): { iconCode: string; iconImageUrl: string } {
   if (!rawIconUrl) return { iconCode: 'layout_grid', iconImageUrl: '' };
   const trimmed = rawIconUrl.trim();
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+  if (
+    (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+    !isLucideIconUrl(trimmed)
+  ) {
     const hashIndex = trimmed.indexOf('#');
     if (hashIndex !== -1) {
       const iconImageUrl = trimmed.substring(0, hashIndex);
       const hash = trimmed.substring(hashIndex + 1);
       const match = hash.match(/fallback=([a-zA-Z0-9_-]+)/);
       return {
-        iconCode: match ? match[1].replace(/-/g, '_') : 'sparkles',
+        iconCode: match ? normalizeIconCodeToSnake(match[1]) || 'sparkles' : 'sparkles',
         iconImageUrl,
       };
     }
     return { iconCode: 'sparkles', iconImageUrl: trimmed };
   }
-  return { iconCode: trimmed.replace(/-/g, '_'), iconImageUrl: '' };
+  return { iconCode: normalizeIconCodeToSnake(trimmed) || 'layout_grid', iconImageUrl: '' };
 }
 
 export function buildIconValue(iconCode: string, iconImageUrl: string): string {
-  const code = iconCode.trim().replace(/-/g, '_') || 'sparkles';
+  const code = normalizeIconCodeToSnake(iconCode) || 'sparkles';
   const img = iconImageUrl.trim();
   if (img) {
     return `${img}#fallback=${code}`;

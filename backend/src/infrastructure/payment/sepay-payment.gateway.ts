@@ -70,8 +70,12 @@ export class SePayPaymentGateway {
     return `${baseUrl}/api/payments/sepay/checkout/${encodeURIComponent(topUpId)}`;
   }
 
+  isEnabled(): boolean {
+    return this.config.get<boolean>('sepay.enabled', false);
+  }
+
   private assertEnabled(): void {
-    if (!this.config.get<boolean>('sepay.enabled', false)) {
+    if (!this.isEnabled()) {
       throw new ServiceUnavailableException('Thanh toán SePay chưa được bật.');
     }
   }

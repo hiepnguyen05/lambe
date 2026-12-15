@@ -24,7 +24,10 @@ String? signedInRedirect(UserEntity user, AppMode mode, String location) {
     return landing;
   }
   if (!user.roles.contains('PROVIDER') &&
-      (location == '/provider' || location.startsWith('/provider/'))) {
+      (location == '/provider' ||
+          location.startsWith('/provider/') ||
+          location == '/feed/compose' ||
+          RegExp(r'^/feed/posts/[^/]+/edit$').hasMatch(location))) {
     return '/home';
   }
   if (user.roles.contains('PROVIDER') &&

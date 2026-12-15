@@ -79,10 +79,7 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen> {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 16,
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -116,20 +113,37 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen> {
                     const SizedBox(height: 24),
 
                     const WalletMechanismInfo(),
-                    const SizedBox(height: 24),
-
-                    TransactionHistoryList(
-                      transactions: walletState.transactions,
-                      isLoading: walletState.isLoading,
-                      errorMessage: walletState.error,
-                      onRetry: () => ref
-                          .read(providerWalletNotifierProvider.notifier)
-                          .loadWalletData(),
-                    ),
-                    const SizedBox(height: 100), // padding for bottom nav
+                    if (walletState.transactions.length <= 20) ...[
+                      const SizedBox(height: 24),
+                      TransactionHistoryList(
+                        transactions: walletState.transactions,
+                        isLoading: walletState.isLoading,
+                        errorMessage: walletState.error,
+                        onRetry: () => ref
+                            .read(providerWalletNotifierProvider.notifier)
+                            .loadWalletData(),
+                      ),
+                    ],
                   ],
                 ),
               ),
+            ),
+            if (walletState.transactions.length > 20)
+              ...TransactionHistoryList(
+                transactions: walletState.transactions,
+                isLoading: walletState.isLoading,
+                errorMessage: walletState.error,
+                onRetry: () => ref
+                    .read(providerWalletNotifierProvider.notifier)
+                    .loadWalletData(),
+              ).buildSlivers(context).map(
+                (sliver) => SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: sliver,
+                ),
+              ),
+            const SliverToBoxAdapter(
+              child: SizedBox(height: 116), // padding for bottom nav
             ),
           ],
         ),

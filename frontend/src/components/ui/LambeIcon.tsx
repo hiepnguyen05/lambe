@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import {
   Scissors,
   Flame,
@@ -21,93 +21,188 @@ import {
   LayoutGrid,
   type LucideIcon,
 } from 'lucide-react';
+import {
+  getCachedLucideIcon,
+  isLucideIconUrl,
+  loadLucideIcon,
+  resolveLucideIconName,
+  type LucideIconName,
+} from '../../lib/lucide-icons';
 
-const LUCIDE_MAP: Record<string, LucideIcon> = {
-  // Nhóm tóc, cắt tỉa & salon
+const STATIC_LUCIDE_MAP: Record<string, LucideIcon> = {
   scissors: Scissors,
+  flame: Flame,
+  palette: Palette,
+  brush: Brush,
+  paintbrush: Paintbrush,
+  'flower-2': Flower2,
+  smile: Smile,
+  sparkles: Sparkles,
+  droplets: Droplets,
+  bath: Bath,
+  'wand-2': Wand2,
+  eye: Eye,
+  heart: Heart,
+  'shield-check': ShieldCheck,
+  'check-circle-2': CheckCircle2,
+  clock: Clock,
+  calendar: Calendar,
+  star: Star,
+  'layout-grid': LayoutGrid,
+};
+
+const LEGACY_ALIAS_MAP: Record<string, LucideIcon> = {
+  // Nhóm tóc, cắt tỉa & salon
   content_cut: Scissors,
   cut: Scissors,
   hair: Scissors,
 
   // Nhóm nhiệt, uốn tóc, sấy
-  flame: Flame,
   heat: Flame,
   fire: Flame,
   air: Flame,
   airwave: Flame,
 
   // Nhóm nhuộm tóc & bảng màu
-  palette: Palette,
   color: Palette,
 
   // Nhóm làm móng & cọ vẽ
-  brush: Brush,
-  paintbrush: Paintbrush,
   nail: Brush,
 
   // Nhóm spa, hoa & thư giãn
-  'flower-2': Flower2,
-  flower_2: Flower2,
-  flower: Flower2,
   spa: Flower2,
   self_improvement: Flower2,
   local_florist: Flower2,
 
   // Nhóm chăm sóc da & khuôn mặt
-  smile: Smile,
   face: Smile,
   face_3: Smile,
   face_4: Smile,
   face_6: Smile,
 
   // Nhóm trang điểm, combo & làm đẹp
-  sparkles: Sparkles,
-  sparkle: Sparkles,
   face_retouching_natural: Sparkles,
   auto_awesome: Sparkles,
   health_and_beauty: Sparkles,
   cheer: Sparkles,
-  menu: Sparkles,
 
   // Nhóm gội đầu, nước & vệ sinh
-  droplets: Droplets,
-  droplet: Droplets,
   wash: Droplets,
   water_drop: Droplets,
-  bath: Bath,
   shower: Bath,
 
   // Nhóm tẩy tóc & nâng tone
-  'wand-2': Wand2,
-  wand_2: Wand2,
-  wand: Wand2,
   cleaning_services: Wand2,
 
   // Nhóm mắt, nối mi
-  eye: Eye,
   visibility: Eye,
 
   // Nhóm môi, phun xăm thẩm mỹ
-  heart: Heart,
   lips: Heart,
   lip: Heart,
 
   // Nhóm an toàn & chứng nhận
-  'shield-check': ShieldCheck,
-  shield_check: ShieldCheck,
-  shield: ShieldCheck,
   verified: CheckCircle2,
   check_circle: CheckCircle2,
 
   // Đồng hồ & Lịch
-  clock: Clock,
   schedule: Clock,
-  calendar: Calendar,
-  star: Star,
-  'layout-grid': LayoutGrid,
-  layout_grid: LayoutGrid,
   category: LayoutGrid,
 };
+
+type ResolvedIcon =
+  | { kind: 'static'; Component: LucideIcon }
+  | { kind: 'dynamic'; name: LucideIconName };
+
+function resolveIconCode(raw?: string | null): ResolvedIcon {
+  if (!raw || !raw.trim()) {
+    return { kind: 'static', Component: Sparkles };
+  }
+
+  const trimmed = raw.trim();
+  const kebabKey = trimmed
+    .toLowerCase()
+    .replace(/[_\s]+/g, '-')
+    .replace(/-+/g, '-');
+
+  const staticHit = STATIC_LUCIDE_MAP[kebabKey];
+  if (staticHit) {
+    return { kind: 'static', Component: staticHit };
+  }
+
+  const dynamicName = resolveLucideIconName(trimmed);
+  if (dynamicName) {
+    const staticByResolved = STATIC_LUCIDE_MAP[dynamicName];
+    if (staticByResolved) {
+      return { kind: 'static', Component: staticByResolved };
+    }
+    return { kind: 'dynamic', name: dynamicName };
+  }
+
+  const snakeKey = kebabKey.replace(/-/g, '_');
+  const legacyHit = LEGACY_ALIAS_MAP[snakeKey];
+  if (legacyHit) {
+    return { kind: 'static', Component: legacyHit };
+  }
+
+  return { kind: 'static', Component: Sparkles };
+}
+
+function DynamicLucideIcon({
+  name,
+  className,
+  size,
+}: {
+  name: LucideIconName;
+  className: string;
+  size?: number;
+}) {
+  const [loaded, setLoaded] = useState<{
+    name: LucideIconName;
+    Component: LucideIcon;
+  } | null>(null);
+
+  const cached = getCachedLucideIcon(name);
+  const IconComponent =
+    cached ?? (loaded?.name === name ? loaded.Component : undefined);
+
+  useEffect(() => {
+    if (cached) return;
+    let cancelled = false;
+    void loadLucideIcon(name).then((Component) => {
+      if (!cancelled && Component) {
+        setLoaded({ name, Component });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [name, cached]);
+
+  if (!IconComponent) {
+    return <Sparkles className={`${className} opacity-40`} size={size} />;
+  }
+
+  return createElement(IconComponent, { className, size });
+}
+
+function renderResolvedIcon(
+  resolved: ResolvedIcon,
+  className: string,
+  size?: number,
+) {
+  if (resolved.kind === 'dynamic') {
+    return (
+      <DynamicLucideIcon
+        name={resolved.name}
+        className={className}
+        size={size}
+      />
+    );
+  }
+  const IconComponent = resolved.Component;
+  return createElement(IconComponent, { className, size });
+}
 
 export interface LambeIconProps {
   nameOrUrl?: string | null;
@@ -132,8 +227,11 @@ export function LambeIcon({
 
   const trimmed = nameOrUrl.trim();
 
-  // 1. Nếu là URL ảnh hoặc vector SVG từ CDN / Cloudinary
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+  // 1. Nếu là URL ảnh hoặc vector SVG từ CDN / Cloudinary (trừ trang tra cứu lucide.dev/icons/...)
+  if (
+    (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+    !isLucideIconUrl(trimmed)
+  ) {
     let cleanUrl = trimmed;
     let fallback = fallbackName;
     const hashIndex = trimmed.indexOf('#');
@@ -159,15 +257,13 @@ export function LambeIcon({
     }
 
     // Khi ảnh bị lỗi, hiển thị mã icon dự phòng
-    const fallbackKey = (fallback || 'sparkles').toLowerCase().replace(/ /g, '_');
-    const FallbackComponent = LUCIDE_MAP[fallbackKey] || Sparkles;
-    return <FallbackComponent className={className} size={size} />;
+    return renderResolvedIcon(
+      resolveIconCode(fallback || 'sparkles'),
+      className,
+      size,
+    );
   }
 
   // 2. Nếu là mã Icon chuẩn Lucide / Legacy
-  const key = trimmed.toLowerCase().replace(/ /g, '_');
-  const IconComponent = LUCIDE_MAP[key] || Sparkles;
-
-  return <IconComponent className={className} size={size} />;
+  return renderResolvedIcon(resolveIconCode(trimmed), className, size);
 }
-

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 
 class ServiceDetailOverviewCard extends StatelessWidget {
@@ -67,7 +67,7 @@ class ServiceDetailOverviewCard extends StatelessWidget {
                 const Text('GIÁ THAM KHẢO TỪ'),
                 const SizedBox(height: 4),
                 Text(
-                  '${NumberFormat.decimalPattern('vi_VN').format(minPriceAmount)}₫',
+                  '${CurrencyUtils.vndDecimal.format(minPriceAmount)}₫',
                   style: Theme.of(context).textTheme.titleLarge
                       ?.copyWith(color: AppColors.primary),
                 ),
@@ -80,7 +80,11 @@ class ServiceDetailOverviewCard extends StatelessWidget {
           ),
           if (details != null && details.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(details, style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              details,
+              textAlign: TextAlign.justify,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           ],
         ],
       ),

@@ -148,8 +148,6 @@ export class AdminProviderManagementService {
         summary.suspended += count;
       if (group.providerType === ProviderType.INDIVIDUAL)
         summary.individuals += count;
-      if (group.providerType === ProviderType.ORGANIZATION)
-        summary.organizations += count;
       if (
         (!query.status || group.status === query.status) &&
         (!query.providerType || group.providerType === query.providerType)

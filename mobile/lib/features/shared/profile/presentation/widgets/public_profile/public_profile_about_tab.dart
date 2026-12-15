@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class PublicProfileAboutTab extends StatefulWidget {
   final PartnerPublicProfileEntity profile;
   final ValueChanged<PublicServiceItemEntity>? onSelectService;
-  final VoidCallback? onViewAllPortfolio;
   final VoidCallback? onViewAllReviews;
+  final bool asSliver;
 
   const PublicProfileAboutTab({
     super.key,
     required this.profile,
     this.onSelectService,
-    this.onViewAllPortfolio,
     this.onViewAllReviews,
+    this.asSliver = false,
   });
 
   @override
@@ -36,65 +37,96 @@ class _PublicProfileAboutTabState extends State<PublicProfileAboutTab> {
               .where((service) => service.categoryName == _selectedCategory)
               .toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _AboutCard(profile: profile),
-        const SizedBox(height: 20),
-        _SectionHeader(
-          icon: Icons.design_services_rounded,
-          title: 'Dịch vụ cung cấp',
-          trailing: '${profile.services.length}',
+    final headerWidgets = <Widget>[
+      _AboutCard(profile: profile),
+      const SizedBox(height: 20),
+      _SectionHeader(
+        icon: Icons.design_services_rounded,
+        title: 'Dịch vụ cung cấp',
+        trailing: '${profile.services.length}',
+      ),
+      if (categories.length > 1) ...[
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: categories.map((category) {
+              final isSelected = category == _selectedCategory;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text(
+                    category,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: isSelected ? Colors.white : AppColors.onSurface,
+                    ),
+                  ),
+                  selected: isSelected,
+                  selectedColor: AppColors.primary,
+                  backgroundColor: AppColors.surfaceContainerLowest,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  side: BorderSide(
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.outlineVariant.withValues(alpha: 0.35),
+                  ),
+                  showCheckmark: false,
+                  onSelected: (_) =>
+                      setState(() => _selectedCategory = category),
+                ),
+              );
+            }).toList(),
+          ),
         ),
-        if (categories.length > 1) ...[
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: categories
-                  .map(
-                    (category) {
-                      final isSelected = category == _selectedCategory;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(
-                            category,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isSelected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isSelected
-                                  ? Colors.white
-                                  : AppColors.onSurface,
-                            ),
-                          ),
-                          selected: isSelected,
-                          selectedColor: AppColors.primary,
-                          backgroundColor: AppColors.surfaceContainerLowest,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(100),
-                          ),
-                          side: BorderSide(
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.outlineVariant.withValues(
-                                    alpha: 0.35,
-                                  ),
-                          ),
-                          showCheckmark: false,
-                          onSelected: (_) =>
-                              setState(() => _selectedCategory = category),
-                        ),
-                      );
-                    },
-                  )
-                  .toList(),
+      ],
+      const SizedBox(height: 12),
+    ];
+
+    final footerWidgets = <Widget>[
+      const SizedBox(height: 20),
+      _ReviewSection(profile: profile, onViewAll: widget.onViewAllReviews),
+    ];
+
+    if (widget.asSliver) {
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: headerWidgets,
+            ),
+          ),
+          if (services.isEmpty)
+            const SliverToBoxAdapter(
+              child: _EmptyCard('Chuyên viên chưa có dịch vụ trong danh mục này.'),
+            )
+          else
+            SliverList.separated(
+              itemCount: services.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (_, index) => _ServiceCard(
+                service: services[index],
+                onTap: widget.onSelectService,
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: footerWidgets,
             ),
           ),
         ],
-        const SizedBox(height: 12),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...headerWidgets,
         if (services.isEmpty)
           const _EmptyCard('Chuyên viên chưa có dịch vụ trong danh mục này.')
         else
@@ -108,13 +140,7 @@ class _PublicProfileAboutTabState extends State<PublicProfileAboutTab> {
               onTap: widget.onSelectService,
             ),
           ),
-        const SizedBox(height: 20),
-        _PortfolioSection(
-          profile: profile,
-          onViewAll: widget.onViewAllPortfolio,
-        ),
-        const SizedBox(height: 20),
-        _ReviewSection(profile: profile, onViewAll: widget.onViewAllReviews),
+        ...footerWidgets,
       ],
     );
   }
@@ -165,7 +191,6 @@ class _AboutCard extends StatelessWidget {
 }
 
 class _ServiceCard extends StatelessWidget {
-  static final _currency = NumberFormat.decimalPattern('vi_VN');
 
   final PublicServiceItemEntity service;
   final ValueChanged<PublicServiceItemEntity>? onTap;
@@ -190,15 +215,16 @@ class _ServiceCard extends StatelessWidget {
             height: 44,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: AppColors.primaryContainer.withValues(alpha: 0.1),
+              color: AppColors.categoryIconBg,
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.categoryIconBorder),
             ),
             child: LambeIconWidget(
               iconStr: _serviceIcon(service),
               size: 22,
               imageSize: 44,
               imageFit: BoxFit.cover,
-              color: AppColors.primary,
+              color: AppColors.categoryIconFg,
               fallbackIcon: Icons.auto_awesome_rounded,
             ),
           ),
@@ -224,7 +250,7 @@ class _ServiceCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${_currency.format(service.priceAmount)}đ',
+                      '${CurrencyUtils.vndDecimal.format(service.priceAmount)}đ',
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
@@ -282,84 +308,6 @@ class _ServiceCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PortfolioSection extends StatelessWidget {
-  final PartnerPublicProfileEntity profile;
-  final VoidCallback? onViewAll;
-
-  const _PortfolioSection({required this.profile, this.onViewAll});
-
-  @override
-  Widget build(BuildContext context) {
-    final items = profile.portfolio.take(3).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionHeader(
-          icon: Icons.photo_library_rounded,
-          title: 'Tác phẩm thực tế của thợ',
-          actionText: 'Xem tất cả (${profile.portfolio.length})',
-          onAction: onViewAll,
-        ),
-        const SizedBox(height: 10),
-        if (items.isEmpty)
-          const _EmptyCard('Chuyên viên đang cập nhật hình ảnh tác phẩm.')
-        else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: items.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 8,
-              childAspectRatio: 4 / 5,
-            ),
-            itemBuilder: (_, index) => _PortfolioCard(item: items[index]),
-          ),
-      ],
-    );
-  }
-}
-
-class _PortfolioCard extends StatelessWidget {
-  final PublicPortfolioItemEntity item;
-
-  const _PortfolioCard({required this.item});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (item.imageUrl.isNotEmpty)
-            Image.network(
-              item.imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const _ImageFallback(),
-            )
-          else
-            const _ImageFallback(),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(6),
-              color: Colors.black.withValues(alpha: 0.55),
-              child: Text(
-                item.title.isEmpty ? 'Tác phẩm' : item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: Colors.white),
-              ),
             ),
           ),
         ],
@@ -550,21 +498,12 @@ class _CertificateChip extends StatelessWidget {
   }
 }
 
-class _ImageFallback extends StatelessWidget {
-  const _ImageFallback();
-
-  @override
-  Widget build(BuildContext context) => const ColoredBox(
-    color: AppColors.surfaceContainer,
-    child: Icon(Icons.image_outlined, color: AppColors.outline),
-  );
-}
 
 String _relativeDate(DateTime date) {
   final days = DateTime.now().difference(date).inDays;
   if (days <= 0) return 'Hôm nay';
   if (days < 7) return '$days ngày trước';
-  return DateFormat('dd/MM/yyyy').format(date);
+  return AppDateFormats.dmy.format(date);
 }
 
 String _serviceIcon(PublicServiceItemEntity service) {

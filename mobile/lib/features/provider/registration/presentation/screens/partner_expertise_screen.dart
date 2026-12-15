@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:mobile/core/network/upload_payload.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/partner_providers.dart';
 import '../widgets/form/partner_document_upload_box.dart';
@@ -28,34 +28,66 @@ class _PartnerExpertiseScreenState
   Future<void> _pickCertificate() async {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 88,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 85,
     );
     if (picked == null || !mounted) return;
-    setState(() => _certificate = File(picked.path));
+    final file = File(picked.path);
+    if (await file.length() > 5 * 1024 * 1024) {
+      if (mounted) {
+        AppDialog.showErrorDialog(
+          context,
+          message: 'Ảnh vượt quá giới hạn 5 MB. Vui lòng chọn ảnh nhẹ hơn.',
+        );
+      }
+      return;
+    }
+    if (mounted) setState(() => _certificate = file);
   }
 
   Future<void> _pickPortfolio() async {
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 88);
+    final picked = await ImagePicker().pickMultiImage(
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 85,
+    );
     if (picked.isEmpty || !mounted) return;
-    setState(() {
-      final existingPaths = _portfolioFiles.map((file) => file.path).toSet();
-      _portfolioFiles.addAll(
-        picked
-            .where((image) => !existingPaths.contains(image.path))
-            .map((image) => File(image.path)),
+    final existingPaths = _portfolioFiles.map((file) => file.path).toSet();
+    final validFiles = <File>[];
+    var skippedOversize = false;
+    for (final image in picked) {
+      if (existingPaths.contains(image.path)) continue;
+      final file = File(image.path);
+      if (await file.length() > 5 * 1024 * 1024) {
+        skippedOversize = true;
+        continue;
+      }
+      validFiles.add(file);
+    }
+    if (!mounted) return;
+    if (skippedOversize) {
+      AppDialog.showErrorDialog(
+        context,
+        message: 'Một số ảnh vượt quá giới hạn 5 MB đã được bỏ qua.',
       );
-    });
+    }
+    if (validFiles.isNotEmpty) {
+      setState(() => _portfolioFiles.addAll(validFiles));
+    }
   }
 
   Future<bool> _upload(String type, File file) {
-    return file.readAsBytes().then(
-      (bytes) => ref
-          .read(partnerNotifierProvider.notifier)
-          .uploadDocument(
-            type,
-            UploadPayload(bytes: bytes, fileName: file.uri.pathSegments.last),
+    return ref
+        .read(partnerNotifierProvider.notifier)
+        .uploadDocument(
+          type,
+          UploadPayload(
+            bytes: const [],
+            fileName: file.uri.pathSegments.last,
+            filePath: file.path,
           ),
-    );
+        );
   }
 
   Future<void> _submit() async {
@@ -114,7 +146,11 @@ class _PartnerExpertiseScreenState
     final requiresCertificate =
         application?.requiresProfessionalCertificate ?? false;
 
-    final isOrganization = application?.isOrganization ?? false;
+    if (application?.isOrganization == true) {
+      return const Scaffold(
+        body: Center(child: Text('Lambe đã ngừng tiếp nhận hồ sơ tổ chức.')),
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FF),
@@ -123,7 +159,7 @@ class _PartnerExpertiseScreenState
         elevation: 0,
         centerTitle: true,
         title: Text(
-          isOrganization ? 'Trang thiết bị & Dụng cụ' : 'Năng lực nghề nghiệp',
+          'Năng lực nghề nghiệp',
           style: const TextStyle(
             color: Color(0xFF0B1C30),
             fontWeight: FontWeight.bold,
@@ -148,9 +184,7 @@ class _PartnerExpertiseScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      isOrganization
-                          ? 'Dụng cụ di động & Đồng phục đội ngũ'
-                          : 'Chứng minh tay nghề',
+                      'Chứng minh tay nghề',
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w900,
@@ -159,82 +193,75 @@ class _PartnerExpertiseScreenState
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      isOrganization
-                          ? 'Dịch vụ được phục vụ tận nơi tại nhà khách hàng. Bạn có thể tải hình ảnh vali đồ nghề, trang thiết bị di động hoặc đồng phục thương hiệu (tùy chọn).'
-                          : 'Yêu cầu được tính tự động từ các dịch vụ bạn đã đăng ký.',
+                      'Yêu cầu được tính tự động từ các dịch vụ bạn đã đăng ký.',
                       style: const TextStyle(color: Color(0xFF6B7280), height: 1.5),
                     ),
                     const SizedBox(height: 20),
-                    if (!isOrganization) ...[
-                      _RequirementSummary(
-                        requiresCertificate: requiresCertificate,
-                        requiredPortfolio: requiredPortfolio,
-                        currentPortfolio: currentPortfolio,
-                      ),
-                      if (application?.activeServiceRequirements.isNotEmpty ==
-                          true) ...[
-                        const SizedBox(height: 16),
-                        ...application!.activeServiceRequirements.map(
-                          (service) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_outline,
-                                  size: 18,
-                                  color: Color(0xFF0F766E),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '${service.name}: ${service.requiresCertificate ? 'cần chứng chỉ' : 'không bắt buộc chứng chỉ'}, ${service.minPortfolioImages} ảnh sản phẩm.',
-                                    style: const TextStyle(
-                                      color: Color(0xFF4B5563),
-                                      height: 1.4,
-                                    ),
+                    _RequirementSummary(
+                      requiresCertificate: requiresCertificate,
+                      requiredPortfolio: requiredPortfolio,
+                      currentPortfolio: currentPortfolio,
+                    ),
+                    if (application?.activeServiceRequirements.isNotEmpty ==
+                        true) ...[
+                      const SizedBox(height: 16),
+                      ...application!.activeServiceRequirements.map(
+                        (service) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline,
+                                size: 18,
+                                color: Color(0xFF0F766E),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${service.name}: ${service.requiresCertificate ? 'cần chứng chỉ' : 'không bắt buộc chứng chỉ'}, ${service.minPortfolioImages} ảnh sản phẩm.',
+                                  style: const TextStyle(
+                                    color: Color(0xFF4B5563),
+                                    height: 1.4,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                      const SizedBox(height: 24),
-                      PartnerDocumentUploadBox(
-                        title: requiresCertificate
-                            ? 'Chứng chỉ nghề *'
-                            : 'Chứng chỉ nghề (không bắt buộc)',
-                        file: _certificate,
-                        isUploaded:
-                            (application?.certificateDocumentCount ?? 0) > 0,
-                        onTap: _pickCertificate,
                       ),
                     ],
+                    const SizedBox(height: 24),
+                    PartnerDocumentUploadBox(
+                      title: requiresCertificate
+                          ? 'Chứng chỉ nghề *'
+                          : 'Chứng chỉ nghề (không bắt buộc)',
+                      file: _certificate,
+                      isUploaded:
+                          (application?.certificateDocumentCount ?? 0) > 0,
+                      onTap: _pickCertificate,
+                    ),
                     const SizedBox(height: 24),
                     Row(
                       children: [
                         Expanded(
                           child: Text(
-                            isOrganization
-                                ? 'Ảnh vali đồ nghề / Trang thiết bị lưu động'
-                                : 'Ảnh sản phẩm đã thực hiện',
+                            'Ảnh sản phẩm đã thực hiện',
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               color: Color(0xFF0B1C30),
                             ),
                           ),
                         ),
-                        if (!isOrganization)
-                          Text(
-                            '$currentPortfolio/$requiredPortfolio ảnh',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: currentPortfolio >= requiredPortfolio
-                                  ? const Color(0xFF0F766E)
-                                  : const Color(0xFFDC2626),
-                            ),
+                        Text(
+                          '$currentPortfolio/$requiredPortfolio ảnh',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: currentPortfolio >= requiredPortfolio
+                                ? const Color(0xFF0F766E)
+                                : const Color(0xFFDC2626),
                           ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -281,7 +308,11 @@ class _PartnerExpertiseScreenState
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.file(file, fit: BoxFit.cover),
+                                child: Image.file(
+                                  file,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 360,
+                                ),
                               ),
                               Positioned(
                                 right: 4,

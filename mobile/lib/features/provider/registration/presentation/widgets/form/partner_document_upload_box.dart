@@ -45,7 +45,11 @@ class PartnerDocumentUploadBox extends StatelessWidget {
             child: file != null
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(16),
-                    child: Image.file(file!, fit: BoxFit.cover),
+                    child: Image.file(
+                      file!,
+                      fit: BoxFit.cover,
+                      cacheWidth: 800,
+                    ),
                   )
                 : isUploaded
                 ? const Column(

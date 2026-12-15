@@ -4,7 +4,10 @@ import { PrismaService } from '../../../infrastructure/persistence/postgres/pris
 import type { PublicServiceQueryDto } from '../dto/public-service-query.dto';
 import type { ServiceQueryDto } from '../dto/service-query.dto';
 import { adminServiceSelect, publicServiceSelect } from './service.select';
-import { ServiceCacheService } from './service-cache.service';
+import {
+  ServiceCacheService,
+  type ServiceReviewSummary,
+} from './service-cache.service';
 
 export interface PublicServiceCacheItem {
   id: string;
@@ -23,9 +26,6 @@ const publicServiceReviewSelect = {
   rating: true,
   comment: true,
   createdAt: true,
-  memberId: true,
-  memberDisplayName: true,
-  memberAvatarUrl: true,
   customer: {
     select: {
       fullName: true,
@@ -46,13 +46,6 @@ function presentServiceReview(r: SelectedServiceReview) {
     createdAt: r.createdAt.toISOString(),
     customerName: r.customer?.fullName ?? 'Khách hàng',
     customerAvatar: r.customer?.avatarUrl ?? null,
-    assignedMember: r.memberId
-      ? {
-          id: r.memberId,
-          displayName: r.memberDisplayName,
-          avatarUrl: r.memberAvatarUrl,
-        }
-      : null,
   };
 }
 
@@ -183,21 +176,19 @@ export class ServicesQueryService {
     });
     if (!service) throw new NotFoundException('Không tìm thấy dịch vụ.');
 
-    const aggregateFn = this.prisma.orderReview?.aggregate;
-    const findManyFn = this.prisma.orderReview?.findMany;
-    if (typeof aggregateFn !== 'function' || typeof findManyFn !== 'function') {
+    if (
+      typeof this.prisma.$queryRaw !== 'function' ||
+      typeof (this.prisma.orderReview as { findMany?: unknown } | undefined)
+        ?.findMany !== 'function'
+    ) {
       return { success: true, data: service };
     }
 
     const reviewWhere: Prisma.OrderReviewWhereInput = {
       order: { providerService: { serviceId: service.id } },
     };
-    const [reviewSummary, recentReviews] = await Promise.all([
-      this.prisma.orderReview.aggregate({
-        where: reviewWhere,
-        _count: { id: true },
-        _avg: { rating: true },
-      }),
+    const [summaries, recentReviews] = await Promise.all([
+      this.loadServiceReviewSummaries([service.id]),
       this.prisma.orderReview.findMany({
         where: reviewWhere,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -210,9 +201,9 @@ export class ServicesQueryService {
       success: true,
       data: {
         ...service,
-        reviewSummary: {
-          count: reviewSummary._count.id,
-          averageRating: reviewSummary._avg.rating,
+        reviewSummary: summaries?.get(service.id) ?? {
+          count: 0,
+          averageRating: null,
         },
         reviews: recentReviews.map(presentServiceReview),
       },
@@ -230,9 +221,11 @@ export class ServicesQueryService {
     });
     if (!service) throw new NotFoundException('Không tìm thấy dịch vụ.');
 
-    const aggregateFn = this.prisma.orderReview?.aggregate;
-    const findManyFn = this.prisma.orderReview?.findMany;
-    if (typeof aggregateFn !== 'function' || typeof findManyFn !== 'function') {
+    if (
+      typeof this.prisma.$queryRaw !== 'function' ||
+      typeof (this.prisma.orderReview as { findMany?: unknown } | undefined)
+        ?.findMany !== 'function'
+    ) {
       return {
         success: true,
         data: {
@@ -271,12 +264,8 @@ export class ServicesQueryService {
         }
       : baseWhere;
 
-    const [reviewSummary, rows] = await Promise.all([
-      this.prisma.orderReview.aggregate({
-        where: baseWhere,
-        _count: { id: true },
-        _avg: { rating: true },
-      }),
+    const [summaries, rows] = await Promise.all([
+      this.loadServiceReviewSummaries([service.id]),
       this.prisma.orderReview.findMany({
         where: pagedWhere,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -289,10 +278,11 @@ export class ServicesQueryService {
     return {
       success: true,
       data: {
-        count: reviewSummary._count.id,
-        averageRating: reviewSummary._avg.rating,
+        count: summaries?.get(service.id)?.count ?? 0,
+        averageRating: summaries?.get(service.id)?.averageRating ?? null,
         reviews: pageRows.map(presentServiceReview),
-        nextCursor: rows.length > safeLimit ? (pageRows.at(-1)?.id ?? null) : null,
+        nextCursor:
+          rows.length > safeLimit ? (pageRows.at(-1)?.id ?? null) : null,
       },
     };
   }
@@ -302,11 +292,13 @@ export class ServicesQueryService {
       return null;
     }
     const uniqueIds = [...new Set(serviceIds)];
-    const map = new Map<
-      string,
-      { count: number; averageRating: number | null }
-    >(uniqueIds.map((id) => [id, { count: 0, averageRating: null }]));
-    if (uniqueIds.length === 0) return map;
+    const summaries = await this.cache.getReviewSummaries(uniqueIds);
+    const missingIds = uniqueIds.filter((id) => !summaries.has(id));
+    if (!missingIds.length) return summaries;
+
+    const fresh = new Map<string, ServiceReviewSummary>(
+      missingIds.map((id) => [id, { count: 0, averageRating: null }]),
+    );
 
     const rows = await this.prisma.$queryRaw<
       Array<{ serviceId: string; count: number; averageRating: number | null }>
@@ -318,11 +310,11 @@ export class ServicesQueryService {
       FROM "order_reviews" r
       INNER JOIN "service_orders" o ON o.id = r."orderId"
       INNER JOIN "provider_services" ps ON ps.id = o."providerServiceId"
-      WHERE ps."serviceId" IN (${Prisma.join(uniqueIds)})
+      WHERE ps."serviceId" IN (${Prisma.join(missingIds)})
       GROUP BY ps."serviceId"
     `);
     for (const row of rows) {
-      map.set(row.serviceId, {
+      fresh.set(row.serviceId, {
         count: Number(row.count) || 0,
         averageRating:
           row.averageRating === null || row.averageRating === undefined
@@ -330,6 +322,8 @@ export class ServicesQueryService {
             : Number(row.averageRating),
       });
     }
-    return map;
+    await this.cache.setReviewSummaries(fresh);
+    for (const [id, summary] of fresh) summaries.set(id, summary);
+    return summaries;
   }
 }

@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 
 import '../../application/chat_attachment_service.dart';
 
 import 'package:mobile/core/routing/app_mode.dart';
 import 'package:mobile/core/routing/app_mode_provider.dart';
+import 'package:mobile/core/routing/app_route_observer.dart';
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../../application/chat_room_notifier.dart';
@@ -24,6 +24,7 @@ import '../widgets/bars/chat_room_app_bar.dart';
 import '../widgets/bars/chat_room_input_bar.dart';
 import '../widgets/moderation/chat_block_confirm_dialog.dart';
 import '../widgets/moderation/chat_report_bottom_sheet.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ChatRoomScreen extends ConsumerStatefulWidget {
   final String? conversationId;
@@ -44,15 +45,15 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAware, RouteVisibility {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late final ChatRoomParams _params;
+  bool _isSendingMedia = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _params = ChatRoomParams(
       conversationId: widget.conversationId,
       providerId: widget.providerId,
@@ -60,10 +61,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     );
 
     _scrollController.addListener(_onScroll);
-    _textController.addListener(_onTextChanged);
 
     if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         ref
             .read(chatRoomNotifierProvider(_params).notifier)
             .sendTextMessage(widget.initialText!.trim());
@@ -71,28 +72,20 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     }
   }
 
-  void _onTextChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _textController.removeListener(_onTextChanged);
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
+  void onVisibilityChanged(bool visible) {
     final notifier = ref.read(chatRoomNotifierProvider(_params).notifier);
-    if (state == AppLifecycleState.resumed) {
+    if (visible) {
       notifier.resumeUpdates();
       _markMessagesReadAfterFrame();
-    } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.inactive) {
+    } else {
       notifier.pauseUpdates();
     }
   }
@@ -120,12 +113,17 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     final text = _textController.text.trim();
     final room = ref.read(chatRoomNotifierProvider(_params));
     if (text.isEmpty || room.isSending || room.isLoading) return;
+    if (room.isBlocked ||
+        (room.conversationId == null && room.providerId == null)) {
+      return;
+    }
 
     _textController.clear();
     final success = await ref
         .read(chatRoomNotifierProvider(_params).notifier)
         .sendTextMessage(text);
 
+    if (!mounted) return;
     if (success && _scrollController.hasClients) {
       _scrollController.animateTo(
         0,
@@ -137,7 +135,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
 
   Future<void> _handlePickImage() async {
     final room = ref.read(chatRoomNotifierProvider(_params));
-    if (room.isSending || room.isLoading) return;
+    if (_isSendingMedia || room.isSending || room.isLoading) return;
     if (room.conversationId == null) {
       AppDialog.info(
         context,
@@ -146,110 +144,111 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       return;
     }
 
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const Row(
-                children: [
-                  Icon(
-                    Icons.image_outlined,
-                    color: Color(0xFF0F766E),
-                    size: 22,
+    _isSendingMedia = true;
+    try {
+      final source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  SizedBox(width: 8),
-                  Text(
-                    'Gửi hình ảnh',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF0F172A),
+                ),
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.image_outlined,
+                      color: Color(0xFF0F766E),
+                      size: 22,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      'Gửi hình ảnh',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6F5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.camera_alt_rounded,
+                      color: Color(0xFF0F766E),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6F5),
-                    borderRadius: BorderRadius.circular(10),
+                  title: const Text(
+                    'Chụp ảnh mới',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                   ),
-                  child: const Icon(
-                    Icons.camera_alt_rounded,
-                    color: Color(0xFF0F766E),
+                  subtitle: const Text(
+                    'Sử dụng camera để chụp hiện trạng',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
+                  onTap: () => Navigator.pop(ctx, ImageSource.camera),
                 ),
-                title: const Text(
-                  'Chụp ảnh mới',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                const Divider(
+                  height: 14,
+                  thickness: 0.5,
+                  color: Color(0xFFE2E8F0),
                 ),
-                subtitle: const Text(
-                  'Sử dụng camera để chụp hiện trạng',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                ),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-              const Divider(
-                height: 14,
-                thickness: 0.5,
-                color: Color(0xFFE2E8F0),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6F5),
-                    borderRadius: BorderRadius.circular(10),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6F5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.photo_library_rounded,
+                      color: Color(0xFF0F766E),
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.photo_library_rounded,
-                    color: Color(0xFF0F766E),
+                  title: const Text(
+                    'Chọn từ thư viện ảnh',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                   ),
+                  subtitle: const Text(
+                    'Tải ảnh có sẵn trên thiết bị',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  onTap: () => Navigator.pop(ctx, ImageSource.gallery),
                 ),
-                title: const Text(
-                  'Chọn từ thư viện ảnh',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                ),
-                subtitle: const Text(
-                  'Tải ảnh có sẵn trên thiết bị',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                ),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    if (source == null) return;
+      if (source == null || !mounted) return;
 
-    try {
       final picker = ImagePicker();
       final List<XFile> picked;
       if (source == ImageSource.camera) {
@@ -270,10 +269,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       if (picked.isEmpty || !mounted) return;
 
       if (picked.length > ChatAttachmentService.maxAttachments) {
-        AppDialog.warning(
+        await AppDialog.warning(
           context,
           message: 'Mỗi tin nhắn chỉ gửi tối đa 4 ảnh.',
         );
+        if (!mounted) return;
       }
 
       final processed = await ref
@@ -282,8 +282,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
 
       if (!mounted) return;
 
-      for (final name in processed.oversizedFiles) {
-        AppDialog.warning(context, message: '$name vượt quá giới hạn 5 MB.');
+      if (processed.oversizedFiles.isNotEmpty) {
+        await AppDialog.warning(
+          context,
+          message:
+              '${processed.oversizedFiles.join(', ')} vượt quá giới hạn 5 MB.',
+        );
+        if (!mounted) return;
       }
 
       if (processed.uploads.isEmpty) return;
@@ -291,7 +296,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       final success = await ref
           .read(chatRoomNotifierProvider(_params).notifier)
           .sendImages(processed.uploads);
-      if (success && _scrollController.hasClients) {
+      if (success && mounted && _scrollController.hasClients) {
         _scrollController.animateTo(
           0,
           duration: const Duration(milliseconds: 250),
@@ -302,6 +307,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       if (mounted) {
         AppDialog.error(context, message: 'Không thể đọc ảnh đã chọn.');
       }
+    } finally {
+      _isSendingMedia = false;
     }
   }
 
@@ -346,6 +353,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     }
   }
 
+  static final _dateFormat = AppDateFormats.dmy;
+
   String _formatDateHeader(DateTime date) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -356,7 +365,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     } else if (targetDate == today.subtract(const Duration(days: 1))) {
       return 'Hôm qua';
     } else {
-      return DateFormat('dd/MM/yyyy').format(date);
+      return _dateFormat.format(date);
     }
   }
 
@@ -385,8 +394,6 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     });
 
     final messages = roomState.messages;
-    final reversedMessages = messages.reversed.toList();
-    final canSend = _textController.text.trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -435,7 +442,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                         color: AppColors.primary,
                       ),
                     )
-                  : reversedMessages.isEmpty
+                  : messages.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
@@ -482,10 +489,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                       reverse: true,
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       itemCount:
-                          reversedMessages.length +
+                          messages.length +
                           (roomState.isLoadingOlder ? 1 : 0),
                       itemBuilder: (context, index) {
-                        if (index == reversedMessages.length) {
+                        if (index == messages.length) {
                           return const Center(
                             child: Padding(
                               padding: EdgeInsets.symmetric(vertical: 8),
@@ -501,7 +508,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                           );
                         }
 
-                        final msg = reversedMessages[index];
+                        final revIdx = messages.length - 1 - index;
+                        final msg = messages[revIdx];
                         final isMine =
                             msg.isMine(currentUserId) ||
                             msg.id.startsWith('pending:');
@@ -512,10 +520,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
 
                         // Kiểm tra hiển thị header ngày
                         bool showDateHeader = false;
-                        if (index == reversedMessages.length - 1) {
+                        if (revIdx == 0) {
                           showDateHeader = true;
                         } else {
-                          final prevMsg = reversedMessages[index + 1];
+                          final prevMsg = messages[revIdx - 1];
                           final d1 = msg.createdAt;
                           final d2 = prevMsg.createdAt;
                           if (d1.year != d2.year ||
@@ -672,7 +680,6 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
             else
               ChatRoomInputBar(
                 controller: _textController,
-                canSend: canSend,
                 isSending: roomState.isSending || roomState.isLoading,
                 onPickImage: _handlePickImage,
                 onSendMessage: _handleSendMessage,

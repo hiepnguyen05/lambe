@@ -1,11 +1,11 @@
 import { RefreshCw } from 'lucide-react';
-import { useCustomers } from '../../hooks/useCustomers';
+import { useCustomers } from '../../hooks/operations/useCustomers';
 import { CustomerStats } from './components/CustomerStats';
 import { CustomerFilters } from './components/CustomerFilters';
 import { CustomerTable } from './components/CustomerTable';
 import { CustomerDetailModal } from './components/CustomerDetailModal';
 import { useState } from 'react';
-import type { AdminCustomer } from '../../hooks/useCustomers';
+import type { AdminCustomer } from '../../hooks/operations/useCustomers';
 import { useDialog } from '../../../../components/ui/dialog-context';
 
 export function AdminCustomerList() {

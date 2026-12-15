@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:mobile/core/location/user_location_provider.dart';
+import 'package:mobile/core/theme/app_breakpoints.dart';
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/mascot/lambe_mascot.dart';
 
 import '../../application/ai_consultation_notifier.dart';
 import '../../di/ai_consultation_providers.dart';
@@ -40,6 +42,7 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final prompt = widget.initialPrompt?.trim();
       if (!_sentInitialPrompt && prompt != null && prompt.isNotEmpty) {
         _sentInitialPrompt = true;
@@ -82,107 +85,167 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
       }
     });
 
+    final screenWidth = MediaQuery.sizeOf(context).width;
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
         backgroundColor: AppColors.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: true,
+        toolbarHeight: 62,
         leading: IconButton(
           tooltip: 'Quay lại',
           onPressed: () => context.pop(),
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
-        title: const Text(
-          'Trợ lý làm đẹp',
-          style: TextStyle(
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 20,
             color: AppColors.onSurface,
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
+          ),
+        ),
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            const LambeMascot(
+              size: 40,
+              showShadow: false,
+              showSparkles: true,
+              isPlaying: false,
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Trợ lý làm đẹp',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.onSurface,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  SizedBox(height: 1),
+                  Text(
+                    'Lambe AI • Sẵn sàng tư vấn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: AppColors.surfaceContainerHighest.withValues(alpha: 0.45),
           ),
         ),
       ),
-      body: Column(
-        children: [
-          if (state.isInitializing) const LinearProgressIndicator(minHeight: 2),
-          if (state.errorMessage != null)
-            _AiErrorBanner(
-              message: state.errorMessage!,
-              canRetry: state.conversationId == null,
-              onRetry: () => ref
-                  .read(aiConsultationNotifierProvider.notifier)
-                  .retryInitialization(),
-              onDismiss: () => ref
-                  .read(aiConsultationNotifierProvider.notifier)
-                  .clearError(),
-            ),
-          Expanded(
-            child: state.messages.isEmpty
-                ? SingleChildScrollView(
-                    controller: _scrollController,
-                    child: AiConsultationWelcome(onPromptSelected: _sendText),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.only(top: 12, bottom: 12),
-                    itemCount:
-                        state.messages.length + (state.isSending ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == state.messages.length) {
-                        return const AiTypingIndicator();
-                      }
-                      final message = state.messages[index];
-                      return AiMessageBubble(
-                        message: message,
-                        onRefreshRecommendations: () => ref
-                            .read(aiConsultationNotifierProvider.notifier)
-                            .refreshRecommendations(message.id),
-                        onRetryMessage: (id) => ref
-                            .read(aiConsultationNotifierProvider.notifier)
-                            .retryMessage(id),
-                        onLocationRequested: () => _performAction(
-                          message,
-                          'SELECT_ADDRESS',
-                          _sendWithCurrentLocation,
-                        ),
-                        onExploreServices: () => context.push('/services'),
-                        onServiceSelected: (service) =>
-                            _openService(message, service),
-                        onProviderSelected: (provider) =>
-                            _openProvider(message, provider),
-                        onPostSelected: (post) => _openPost(message, post),
-                        onBookingTimeRequested: () => _performAction(
-                          message,
-                          'SELECT_BOOKING_TIME',
-                          _chooseBookingTime,
-                        ),
-                        onSavedAddressRequested: () =>
-                            _performAction(message, 'SELECT_ADDRESS', () {
-                              _lastLatitude = null;
-                              _lastLongitude = null;
-                              context.push('/profile/address');
-                            }),
-                        onFindProviders: () => _performAction(
-                          message,
-                          'FIND_PROVIDER',
-                          () => _sendText(
-                            'Tìm chuyên viên phù hợp cho dịch vụ này',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: AppBreakpoints.maxContentWidth(screenWidth),
           ),
-          AiChatComposer(
-            controller: _textController,
-            focusNode: _focusNode,
-            enabled: !state.isInitializing && !state.isSending,
-            onSend: () => _sendText(_textController.text),
+          child: Column(
+            children: [
+              if (state.isInitializing)
+                const LinearProgressIndicator(
+                  minHeight: 2,
+                  color: AppColors.primary,
+                  backgroundColor: Color(0xFFEBF5F4),
+                ),
+              if (state.errorMessage != null)
+                _AiErrorBanner(
+                  message: state.errorMessage!,
+                  canRetry: state.conversationId == null,
+                  onRetry: () => ref
+                      .read(aiConsultationNotifierProvider.notifier)
+                      .retryInitialization(),
+                  onDismiss: () => ref
+                      .read(aiConsultationNotifierProvider.notifier)
+                      .clearError(),
+                ),
+              Expanded(
+                child: state.messages.isEmpty
+                    ? SingleChildScrollView(
+                        controller: _scrollController,
+                        child: AiConsultationWelcome(
+                          onPromptSelected: _sendText,
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.only(top: 14, bottom: 14),
+                        itemCount:
+                            state.messages.length + (state.isSending ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index == state.messages.length) {
+                            return const AiTypingIndicator();
+                          }
+                          final message = state.messages[index];
+                          return AiMessageBubble(
+                            message: message,
+                            onRefreshRecommendations: () => ref
+                                .read(aiConsultationNotifierProvider.notifier)
+                                .refreshRecommendations(message.id),
+                            onRetryMessage: (id) => ref
+                                .read(aiConsultationNotifierProvider.notifier)
+                                .retryMessage(id),
+                            onLocationRequested: () => _performAction(
+                              message,
+                              'SELECT_ADDRESS',
+                              _sendWithCurrentLocation,
+                            ),
+                            onExploreServices: () => context.push('/services'),
+                            onServiceSelected: (service) =>
+                                _openService(message, service),
+                            onProviderSelected: (provider) =>
+                                _openProvider(message, provider),
+                            onBookingTimeRequested: () => _performAction(
+                              message,
+                              'SELECT_BOOKING_TIME',
+                              _chooseBookingTime,
+                            ),
+                            onSavedAddressRequested: () =>
+                                _performAction(message, 'SELECT_ADDRESS', () {
+                                  _lastLatitude = null;
+                                  _lastLongitude = null;
+                                  context.push('/profile/address');
+                                }),
+                            onFindProviders: () => _performAction(
+                              message,
+                              'FIND_PROVIDER',
+                              () => _sendText(
+                                'Tìm chuyên viên phù hợp cho dịch vụ này',
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              AiChatComposer(
+                controller: _textController,
+                focusNode: _focusNode,
+                enabled: !state.isInitializing && !state.isSending,
+                onSend: () => _sendText(_textController.text),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -281,30 +344,13 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
     },
   );
 
-  Future<void> _openPost(
-    AiConsultationMessageEntity message,
-    AiSuggestedPostEntity post,
-  ) => _useRecommendation(
-    message,
-    actionType: 'VIEW_INSPIRATION',
-    targetId: post.id,
-    isValid: (fresh) =>
-        post.id.isNotEmpty &&
-        fresh.suggestedPosts.any((item) => item.id == post.id),
-    onValid: (fresh) {
-      final selected = fresh.suggestedPosts.firstWhere(
-        (item) => item.id == post.id,
-      );
-      context.push('/inspiration/posts/${Uri.encodeComponent(selected.id)}');
-    },
-  );
-
   Future<void> _performAction(
     AiConsultationMessageEntity message,
     String type,
     VoidCallback onValid,
   ) {
-    final original = message.result!;
+    final original = message.result;
+    if (original == null) return Future.value();
     final action = original.nextActions
         .where((item) => item.type == type)
         .firstOrNull;
@@ -422,7 +468,7 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
 
   void _scrollToLatest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
+      if (!mounted || !_scrollController.hasClients) return;
       _scrollController.animateTo(
         _scrollController.position.maxScrollExtent,
         duration: const Duration(milliseconds: 220),

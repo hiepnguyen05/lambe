@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../domain/entities/customer_order_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class OrderCancellationDecisionCard extends StatefulWidget {
   final OrderCancellationRequestEntity request;
@@ -61,7 +61,7 @@ class _OrderCancellationDecisionCardState
   @override
   Widget build(BuildContext context) {
     final timeStr = widget.request.createdAt != null
-        ? DateFormat('HH:mm - dd/MM/yyyy').format(widget.request.createdAt!)
+        ? AppDateFormats.hmDashDmy.format(widget.request.createdAt!)
         : '';
 
     return Container(

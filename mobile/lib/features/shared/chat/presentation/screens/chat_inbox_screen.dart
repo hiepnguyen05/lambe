@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/common/app_search_bar.dart';
 import '../../di/chat_providers.dart';
 import '../../domain/entities/chat_conversation_entity.dart';
 import '../../domain/entities/chat_message_entity.dart';
 import './chat_room_screen.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ChatInboxScreen extends ConsumerStatefulWidget {
   final String view;
@@ -22,7 +25,11 @@ class ChatInboxScreen extends ConsumerStatefulWidget {
 class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  Timer? _searchDebounce;
   String _searchQuery = '';
+
+  static final _timeFormat = AppDateFormats.hm;
+  static final _dateFormat = AppDateFormats.dm;
 
   @override
   void initState() {
@@ -32,6 +39,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -53,11 +61,11 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
     final targetDate = DateTime(date.year, date.month, date.day);
 
     if (targetDate == today) {
-      return DateFormat('HH:mm').format(date);
+      return _timeFormat.format(date);
     } else if (targetDate == today.subtract(const Duration(days: 1))) {
       return 'Hôm qua';
     } else {
-      return DateFormat('dd/MM').format(date);
+      return _dateFormat.format(date);
     }
   }
 
@@ -114,68 +122,28 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
           Container(
             color: AppColors.surfaceContainerLowest,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: AppColors.outlineVariant.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.search_rounded,
-                    size: 20,
-                    color: AppColors.textMuted,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) {
-                        setState(() {
-                          _searchQuery = val.trim();
-                        });
-                      },
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.onBackground,
-                      ),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'Tìm kiếm cuộc trò chuyện...',
-                        hintStyle: TextStyle(
-                          fontSize: 13.5,
-                          color: AppColors.textMuted,
-                        ),
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        errorBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        focusedErrorBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: EdgeInsets.symmetric(vertical: 11),
-                      ),
-                    ),
-                  ),
-                  if (_searchQuery.isNotEmpty)
-                    GestureDetector(
-                      onTap: () {
-                        _searchController.clear();
-                        setState(() => _searchQuery = '');
-                      },
-                      child: const Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                ],
-              ),
+            child: AppSearchBar(
+              controller: _searchController,
+              hintText: 'Tìm kiếm cuộc trò chuyện...',
+              onChanged: (val) {
+                final trimmed = val.trim();
+                _searchDebounce?.cancel();
+                _searchDebounce = Timer(
+                  const Duration(milliseconds: 120),
+                  () {
+                    if (mounted && _searchQuery != trimmed) {
+                      setState(() => _searchQuery = trimmed);
+                    }
+                  },
+                );
+              },
+              onClear: () {
+                _searchDebounce?.cancel();
+                _searchController.clear();
+                if (_searchQuery.isNotEmpty) {
+                  setState(() => _searchQuery = '');
+                }
+              },
             ),
           ),
           const Divider(height: 1, thickness: 1, color: AppColors.surfaceContainerHigh),
@@ -199,7 +167,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
                   ? ListView(
                       children: [
                         SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.15,
+                          height: MediaQuery.sizeOf(context).height * 0.15,
                         ),
                         Center(
                           child: Column(
@@ -250,7 +218,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
                                   widget.view == 'customer') ...[
                                 const SizedBox(height: 22),
                                 ElevatedButton.icon(
-                                  onPressed: () => context.go('/explore'),
+                                  onPressed: () => context.go('/services'),
                                   icon: const Icon(
                                     Icons.explore_outlined,
                                     size: 18,
@@ -310,15 +278,28 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
 
                         return InkWell(
                           onTap: () async {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (ctx) => ChatRoomScreen(
-                                  conversationId: conv.id,
-                                  providerId: conv.providerId,
-                                  peer: conv.peer,
+                            final router = GoRouter.maybeOf(context);
+                            if (router != null) {
+                              await router.push(
+                                '/chat/room',
+                                extra: {
+                                  'conversationId': conv.id,
+                                  'providerId': conv.providerId,
+                                  'peer': conv.peer,
+                                },
+                              );
+                            } else {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (ctx) => ChatRoomScreen(
+                                    conversationId: conv.id,
+                                    providerId: conv.providerId,
+                                    peer: conv.peer,
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            }
+                            if (!mounted) return;
                             // Khi quay về inbox, làm mới danh sách
                             ref
                                 .read(
@@ -351,6 +332,8 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
                                             ? CachedNetworkImage(
                                                 imageUrl: conv.peer.avatarUrl!,
                                                 fit: BoxFit.cover,
+                                                memCacheWidth: 150,
+                                                memCacheHeight: 150,
                                                 placeholder: (_, __) => Container(
                                                   color: AppColors.surfaceContainerLow,
                                                   child: const Icon(

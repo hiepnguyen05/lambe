@@ -1,13 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:mobile/core/utils/currency_utils.dart';
-import 'package:mobile/features/customer/orders/domain/entities/customer_order_entity.dart';
+import 'package:mobile/core/widgets/common/app_search_bar.dart';
 import 'package:mobile/features/customer/orders/presentation/controllers/customer_order_action_coordinator.dart';
 import 'package:mobile/features/customer/orders/presentation/providers/customer_orders_providers.dart';
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
 
+import '../mappers/shared_order_history_mapper.dart';
 import '../widgets/shared_order_card.dart';
 
 /// Vai trò hiển thị màn hình lịch sử đơn hàng dùng chung.
@@ -33,20 +36,6 @@ class _OrderTabSpec {
   });
 }
 
-class _OrderEntry {
-  final String id;
-  final String status;
-  final String searchText;
-  final SharedOrderCardItem cardItem;
-
-  const _OrderEntry({
-    required this.id,
-    required this.status,
-    required this.searchText,
-    required this.cardItem,
-  });
-}
-
 /// Màn hình Lịch sử / Danh sách đơn hàng dùng chung cho Khách hàng và Chuyên viên.
 class SharedOrdersHistoryScreen extends ConsumerStatefulWidget {
   final OrdersHistoryRole role;
@@ -60,9 +49,10 @@ class SharedOrdersHistoryScreen extends ConsumerStatefulWidget {
 
 class _SharedOrdersHistoryScreenState
     extends ConsumerState<SharedOrdersHistoryScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+    with TickerProviderStateMixin {
+  late TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
   String _searchQuery = '';
 
   static final _currencyFormatter = CurrencyUtils.vndCurrency;
@@ -79,7 +69,7 @@ class _SharedOrdersHistoryScreenState
   static bool _isSupport(String s) =>
       s == 'PAYMENT_DISPUTE' || s == 'DISPUTED' || s == 'SAFETY_HOLD';
 
-  late final List<_OrderTabSpec> _tabs = _buildTabsForRole();
+  late List<_OrderTabSpec> _tabs = _buildTabsForRole();
 
   List<_OrderTabSpec> _buildTabsForRole() {
     if (widget.role == OrdersHistoryRole.customer) {
@@ -189,7 +179,23 @@ class _SharedOrdersHistoryScreenState
   }
 
   @override
+  void didUpdateWidget(covariant SharedOrdersHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.role != widget.role) {
+      _tabs = _buildTabsForRole();
+      final nextIndex = _tabController.index.clamp(0, _tabs.length - 1);
+      _tabController.dispose();
+      _tabController = TabController(
+        length: _tabs.length,
+        initialIndex: nextIndex,
+        vsync: this,
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -210,101 +216,41 @@ class _SharedOrdersHistoryScreenState
     return ref.refresh(providerOrdersListProvider.future);
   }
 
-  List<_OrderEntry> _mapCustomerOrders(List<CustomerOrderEntity> orders) {
-    return orders.map((order) {
-      final detailPath = '/appointments/${order.id}';
-      final target = order.isActive ? '$detailPath/tracking' : detailPath;
-      return _OrderEntry(
-        id: order.id,
-        status: order.status,
-        searchText:
-            '${order.serviceName} ${order.provider?.displayName ?? ''} ${order.id}'
-                .toLowerCase(),
-        cardItem: SharedOrderCardItem(
-          id: order.id,
-          serviceName: order.serviceName,
-          serviceIconUrl: order.serviceIconUrl,
-          status: order.status,
-          cancellationStatus: order.cancellationRequest?.status,
-          totalAmount: order.totalAmount,
-          bookingType: order.bookingType,
-          scheduledAt: order.scheduledAt,
-          locationText: order.addressLine?.trim() ?? '',
-          reviewRating: order.review?.rating,
-          canReview: order.canReview,
-          onTap: () => context.push(target),
-          onOpenReview: () => CustomerOrderActionCoordinator.openReviewSheet(
-            context: context,
-            ref: ref,
-            order: order,
-          ),
-        ),
-      );
-    }).toList();
-  }
-
-  List<_OrderEntry> _mapProviderOrders(List<Map<String, dynamic>> orders) {
-    return orders.map((order) {
-      final id = order['id']?.toString() ?? '';
-      final status = order['status']?.toString() ?? '';
-      final serviceName = order['serviceName']?.toString() ?? 'Dịch vụ làm đẹp';
-      final customerName =
-          (order['customer'] as Map?)?['fullName']?.toString() ?? '';
-      final contactName = order['contactName']?.toString() ?? '';
-      final addressLine = order['addressLine']?.toString();
-      final addressLabel = order['addressLabel']?.toString();
-      final locationText = addressLine?.isNotEmpty == true
-          ? addressLine!
-          : (addressLabel?.isNotEmpty == true
-                ? 'Khu vực: $addressLabel'
-                : 'Hiển thị địa chỉ sau khi nhận đơn');
-
-      final serviceIconUrl =
-          order['serviceIconUrl']?.toString() ??
-          ((order['providerService'] as Map?)?['service'] as Map?)?['iconUrl']
-              ?.toString() ??
-          (((order['providerService'] as Map?)?['service'] as Map?)?['category']
-                  as Map?)?['iconUrl']
-              ?.toString();
-
-      final scheduledStr = order['scheduledAt']?.toString();
-      final scheduledAt = scheduledStr != null
-          ? DateTime.tryParse(scheduledStr)?.toLocal()
-          : null;
-      final reviewMap = order['review'];
-      final reviewRating = reviewMap is Map && reviewMap['rating'] is num
-          ? (reviewMap['rating'] as num).toInt()
-          : null;
-
-      return _OrderEntry(
-        id: id,
-        status: status,
-        searchText: '$serviceName $customerName $contactName $id'.toLowerCase(),
-        cardItem: SharedOrderCardItem(
-          id: id,
-          serviceName: serviceName,
-          serviceIconUrl: serviceIconUrl,
-          status: status,
-          cancellationStatus:
-              (order['cancellationRequest'] as Map?)?['status']?.toString(),
-          totalAmount: (order['totalAmount'] as num?)?.toInt() ?? 0,
-          bookingType: order['bookingType']?.toString() ?? 'ASAP',
-          scheduledAt: scheduledAt,
-          locationText: locationText,
-          reviewRating: reviewRating,
-          canReview: false,
-          onTap: () => context.push('/provider/orders/$id'),
-        ),
-      );
-    }).toList();
+  List<SharedOrderHistoryEntry> _filterEntries(
+    List<SharedOrderHistoryEntry> entries,
+  ) {
+    if (_searchQuery.isEmpty) return entries;
+    return entries
+        .where((e) => e.searchText.contains(_searchQuery))
+        .toList(growable: false);
   }
 
   @override
   Widget build(BuildContext context) {
     final isCustomer = widget.role == OrdersHistoryRole.customer;
     final entriesAsync = isCustomer
-        ? ref.watch(customerOrdersListProvider).whenData(_mapCustomerOrders)
-        : ref.watch(providerOrdersListProvider).whenData(_mapProviderOrders);
+        ? ref
+              .watch(customerOrdersListProvider)
+              .whenData(
+                (orders) => SharedOrderHistoryMapper.fromCustomerOrders(
+                  orders,
+                  onNavigate: (path) => context.push(path),
+                  onOpenReview: (order) =>
+                      CustomerOrderActionCoordinator.openReviewSheet(
+                        context: context,
+                        ref: ref,
+                        order: order,
+                      ),
+                ),
+              )
+        : ref
+              .watch(providerOrdersListProvider)
+              .whenData(
+                (orders) => SharedOrderHistoryMapper.fromProviderOrders(
+                  orders,
+                  onNavigate: (path) => context.push(path),
+                ),
+              );
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -332,73 +278,34 @@ class _SharedOrdersHistoryScreenState
                   horizontal: 16,
                   vertical: 8,
                 ),
-                child: Container(
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.search_rounded,
-                        size: 19,
-                        color: Color(0xFF0F766E),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          textAlignVertical: TextAlignVertical.center,
-                          onChanged: (val) {
-                            setState(() {
-                              _searchQuery = val.trim().toLowerCase();
-                            });
-                          },
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            color: Color(0xFF0F172A),
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: isCustomer
-                                ? 'Tìm dịch vụ, chuyên viên hoặc mã đơn...'
-                                : 'Tìm theo dịch vụ, khách hàng hoặc mã đơn...',
-                            hintStyle: const TextStyle(
-                              fontSize: 12.5,
-                              color: Color(0xFF94A3B8),
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            errorBorder: InputBorder.none,
-                            disabledBorder: InputBorder.none,
-                            focusedErrorBorder: InputBorder.none,
-                            filled: false,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ),
-                      if (_searchQuery.isNotEmpty)
-                        GestureDetector(
-                          onTap: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                          child: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                    ],
-                  ),
+                child: AppSearchBar(
+                  controller: _searchController,
+                  hintText: isCustomer
+                      ? 'Tìm dịch vụ, chuyên viên hoặc mã đơn...'
+                      : 'Tìm theo dịch vụ, khách hàng hoặc mã đơn...',
+                  onChanged: (val) {
+                    final q = val.trim().toLowerCase();
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(
+                      const Duration(milliseconds: 120),
+                      () {
+                        if (mounted && _searchQuery != q) {
+                          setState(() => _searchQuery = q);
+                        }
+                      },
+                    );
+                  },
+                  onClear: () {
+                    _searchDebounce?.cancel();
+                    _searchController.clear();
+                    if (_searchQuery.isNotEmpty) {
+                      setState(() => _searchQuery = '');
+                    }
+                  },
                 ),
               ),
               entriesAsync.maybeWhen(
-                data: _buildTabBar,
+                data: (entries) => _buildTabBar(_filterEntries(entries)),
                 orElse: () => _buildTabBar(const []),
               ),
             ],
@@ -454,11 +361,7 @@ class _SharedOrdersHistoryScreenState
           ),
         ),
         data: (entries) {
-          final filtered = _searchQuery.isEmpty
-              ? entries
-              : entries
-                    .where((e) => e.searchText.contains(_searchQuery))
-                    .toList();
+          final filtered = _filterEntries(entries);
 
           return TabBarView(
             controller: _tabController,
@@ -474,7 +377,7 @@ class _SharedOrdersHistoryScreenState
     );
   }
 
-  Widget _buildTabBar(List<_OrderEntry> allEntries) {
+  Widget _buildTabBar(List<SharedOrderHistoryEntry> visibleEntries) {
     return TabBar(
       isScrollable: true,
       tabAlignment: TabAlignment.start,
@@ -498,7 +401,9 @@ class _SharedOrdersHistoryScreenState
         fontWeight: FontWeight.w500,
       ),
       tabs: _tabs.map((tab) {
-        final count = allEntries.where((e) => tab.matcher(e.status)).length;
+        final count = visibleEntries
+            .where((e) => tab.matcher(e.status))
+            .length;
         return _buildTab(
           tab.label,
           count,
@@ -552,8 +457,12 @@ class _SharedOrdersHistoryScreenState
     );
   }
 
-  Widget _buildOrdersList(List<_OrderEntry> entries, _OrderTabSpec tab) {
+  Widget _buildOrdersList(
+    List<SharedOrderHistoryEntry> entries,
+    _OrderTabSpec tab,
+  ) {
     if (entries.isEmpty) {
+      final isSearching = _searchQuery.isNotEmpty;
       return RefreshIndicator(
         color: const Color(0xFF0F766E),
         onRefresh: _refreshOrders,
@@ -561,7 +470,7 @@ class _SharedOrdersHistoryScreenState
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(32),
           children: [
-            SizedBox(height: MediaQuery.of(context).size.height * 0.12),
+            SizedBox(height: MediaQuery.sizeOf(context).height * 0.12),
             Center(
               child: Container(
                 width: 72,
@@ -572,7 +481,7 @@ class _SharedOrdersHistoryScreenState
                   border: Border.all(color: const Color(0xFFCCFBF1), width: 1.5),
                 ),
                 child: Icon(
-                  tab.emptyIcon,
+                  isSearching ? Icons.search_off_rounded : tab.emptyIcon,
                   size: 34,
                   color: const Color(0xFF0F766E),
                 ),
@@ -580,7 +489,7 @@ class _SharedOrdersHistoryScreenState
             ),
             const SizedBox(height: 16),
             Text(
-              tab.emptyLabel,
+              isSearching ? 'Không tìm thấy đơn hàng phù hợp' : tab.emptyLabel,
               style: const TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
@@ -590,7 +499,9 @@ class _SharedOrdersHistoryScreenState
             ),
             const SizedBox(height: 6),
             Text(
-              tab.emptySubtext,
+              isSearching
+                  ? 'Hãy thử từ khóa khác như tên dịch vụ, chuyên viên hoặc mã đơn.'
+                  : tab.emptySubtext,
               style: const TextStyle(
                 fontSize: 13,
                 color: Color(0xFF64748B),
@@ -598,11 +509,11 @@ class _SharedOrdersHistoryScreenState
               ),
               textAlign: TextAlign.center,
             ),
-            if (widget.role == OrdersHistoryRole.customer) ...[
+            if (!isSearching && widget.role == OrdersHistoryRole.customer) ...[
               const SizedBox(height: 20),
               Center(
                 child: FilledButton.icon(
-                  onPressed: () => context.go('/explore'),
+                  onPressed: () => context.go('/services'),
                   icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                   label: const Text('Khám phá dịch vụ'),
                   style: FilledButton.styleFrom(

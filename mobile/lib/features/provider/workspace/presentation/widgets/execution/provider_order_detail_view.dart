@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:mobile/core/utils/currency_utils.dart';
-import 'package:mobile/core/widgets/order_status_badge.dart';
 import 'package:mobile/features/customer/orders/domain/entities/customer_order_entity.dart';
 import 'package:mobile/features/customer/orders/presentation/widgets/detail/customer_order_info_cards.dart';
 import 'package:mobile/features/customer/orders/presentation/widgets/detail/order_status_timeline.dart';
@@ -134,7 +133,7 @@ class ProviderOrderDetailView extends StatelessWidget {
     final showEarningsBreakdown = commissionAmount > 0 || status == 'COMPLETED';
 
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         if (topBanners != null) topBanners!,
         if (status == 'REJECTED' &&
@@ -144,19 +143,20 @@ class ProviderOrderDetailView extends StatelessWidget {
             title: 'Đơn đã bị từ chối',
             reason: rejectionReason,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
         ],
-        _buildStatusHeaderCard(status, cancellationStatus),
-        const SizedBox(height: 12),
-        ProviderOrderCustomerSection(order: order, onCall: onCall),
-        const SizedBox(height: 12),
-        CustomerOrderServiceTimeCard(order: orderEntity),
-        const SizedBox(height: 12),
-        CustomerOrderAddressCard(
+        OrderSummaryCard(
           order: orderEntity,
+          statusOverride: status,
+          cancellationStatusOverride: cancellationStatus,
+          statusLabel: status == 'ACCEPTED' && order['bookingType'] == 'SCHEDULED'
+              ? 'Đã xác nhận lịch hẹn'
+              : 'Trạng thái hiện tại',
           addressOverride: _resolveAddressDisplay(),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        ProviderOrderCustomerSection(order: order, onCall: onCall),
+        const SizedBox(height: 10),
         ProviderOrderEvidenceCard(order: order),
         CustomerOrderPricingCard(
           order: orderEntity,
@@ -169,13 +169,13 @@ class ProviderOrderDetailView extends StatelessWidget {
               : 'Thực nhận dự kiến',
           showEarningsBreakdown: showEarningsBreakdown,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         if (orderEntity.review != null) ...[
           CustomerOrderReviewSummaryCard(
             review: orderEntity.review!,
             title: 'Đánh giá từ khách hàng',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
         ],
         OrderStatusTimeline(
           history: orderEntity.statusHistory,
@@ -224,43 +224,6 @@ class ProviderOrderDetailView extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusHeaderCard(String status, String? cancellationStatus) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              status == 'ACCEPTED' && order['bookingType'] == 'SCHEDULED'
-                  ? 'Đã xác nhận lịch hẹn'
-                  : 'Trạng thái hiện tại',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                color: Color(0xFF64748B),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: OrderStatusBadge(
-              status: status,
-              cancellationStatus: cancellationStatus,
             ),
           ),
         ],

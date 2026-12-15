@@ -15,7 +15,6 @@ import {
 } from '../../../upload/application/media-storage.port';
 import type { OrderEvidenceLocationDto } from '../../dto/order-evidence.dto';
 import {
-  assertAssignedMemberActive,
   providerOrderReadWhere,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
@@ -61,16 +60,12 @@ export class OrderEvidenceService {
       select: {
         status: true,
         providerId: true,
-        assignedMemberId: true,
-        assignedMemberVersion: true,
-        assignedMemberUserId: true,
         addressLatitude: true,
         addressLongitude: true,
         evidence: { select: { type: true } },
       },
     });
     if (!owned) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await assertAssignedMemberActive(this.prisma, owned, userId);
     this.assertCanUpload(
       owned.status,
       type,
@@ -97,7 +92,7 @@ export class OrderEvidenceService {
       if (uploaded.deliveryType !== 'authenticated' || !uploaded.format)
         throw new ConflictException('Ảnh bằng chứng phải được lưu riêng tư.');
       const evidence = await this.prisma.$transaction(async (tx) => {
-        await lockBookingResource(tx, owned.providerId, owned.assignedMemberId);
+        await lockBookingResource(tx, owned.providerId);
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
         );
@@ -105,15 +100,11 @@ export class OrderEvidenceService {
           where: { id: orderId, ...servingOrderWhere(userId) },
           select: {
             status: true,
-            assignedMemberId: true,
-            assignedMemberVersion: true,
-            assignedMemberUserId: true,
             evidence: { select: { type: true } },
           },
         });
         if (!current)
           throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-        await assertAssignedMemberActive(tx, current, userId);
         this.assertCanUpload(
           current.status,
           type,

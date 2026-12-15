@@ -28,10 +28,7 @@ class ProviderNotificationsRemoteDataSource {
   Future<String> destination(String id) async {
     final json = ApiResponseParser.dataMap(await dio.get('$path/$id'));
     if (json['event'] == 'WALLET_LOW_BALANCE') return '/provider/income';
-    final member = json['memberId'];
-    return member is String && RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(member)
-        ? '/provider/members/$member'
-        : '/provider/account';
+    return '/provider/account';
   }
 
   AppNotificationEntity _present(Map<String, dynamic> json) {

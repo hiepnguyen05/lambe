@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../../domain/entities/chat_message_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class ChatMessageDelivery extends StatelessWidget {
   final ChatMessageEntity message;
@@ -29,7 +29,7 @@ class ChatMessageDelivery extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              DateFormat('HH:mm').format(message.createdAt),
+              AppDateFormats.hm.format(message.createdAt),
               style: TextStyle(fontSize: 10.5, color: color),
             ),
             if (isMine) ...[

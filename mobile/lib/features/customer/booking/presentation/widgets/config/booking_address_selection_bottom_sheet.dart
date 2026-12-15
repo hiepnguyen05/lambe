@@ -37,7 +37,7 @@ class BookingAddressSelectionBottomSheet extends ConsumerWidget {
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.75,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.75,
       ),
       padding: const EdgeInsets.all(20),
       decoration: const BoxDecoration(

@@ -10,7 +10,6 @@ import { PrismaService } from '../../../../infrastructure/persistence/postgres/p
 import type { OrderLocationDto } from '../../dto/order-location.dto';
 import { OsrmRoutingService, type TrackingRoute } from './osrm-routing.service';
 import {
-  assertAssignedMemberActive,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
 
@@ -42,15 +41,11 @@ export class OrderTrackingService {
       where: { id: orderId, ...servingOrderWhere(userId) },
       select: {
         status: true,
-        assignedMemberId: true,
-        assignedMemberVersion: true,
-        assignedMemberUserId: true,
         addressLatitude: true,
         addressLongitude: true,
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await assertAssignedMemberActive(this.prisma, order, userId);
     if (order.status !== ServiceOrderStatus.EN_ROUTE) {
       throw new ConflictException(
         'Chỉ gửi vị trí khi đang di chuyển tới khách.',

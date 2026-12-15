@@ -1,6 +1,6 @@
 import { Lock, Unlock, Edit3, ImagePlus, ShieldAlert, ChevronUp, ChevronDown } from 'lucide-react';
 import { LambeIcon } from '../../../../../components/ui/LambeIcon';
-import type { AdminService } from '../../../hooks/useAdminServices';
+import type { AdminService } from '../../../hooks/catalog/useAdminServices';
 
 interface ServiceTableProps {
   services: AdminService[];

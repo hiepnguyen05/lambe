@@ -46,6 +46,8 @@ class ChatRoomAppBar extends StatelessWidget implements PreferredSizeWidget {
                   ? CachedNetworkImage(
                       imageUrl: peer!.avatarUrl!,
                       fit: BoxFit.cover,
+                      memCacheWidth: 120,
+                      memCacheHeight: 120,
                       placeholder: (_, __) => Container(
                         color: AppColors.surfaceContainerLow,
                         child: const Icon(

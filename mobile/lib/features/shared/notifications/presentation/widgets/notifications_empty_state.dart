@@ -73,7 +73,7 @@ class NotificationsEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             OutlinedButton.icon(
-              onPressed: () => context.push('/explore'),
+              onPressed: () => context.push('/services'),
               icon: const Icon(Icons.explore_outlined, size: 18),
               label: const Text('Khám phá dịch vụ'),
               style: OutlinedButton.styleFrom(

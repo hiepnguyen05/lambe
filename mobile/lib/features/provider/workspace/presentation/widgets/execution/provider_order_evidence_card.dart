@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
 
 import '../../../di/provider_workspace_providers.dart';
 
 /// Displays before/after work evidence photos for a provider order, fetching
-/// short-lived signed URLs lazily when needed.
+/// short-lived signed URLs strictly on demand when the user taps "Xem".
 class ProviderOrderEvidenceCard extends ConsumerStatefulWidget {
   final Map<String, dynamic> order;
 
@@ -21,17 +22,20 @@ class _ProviderOrderEvidenceCardState
     extends ConsumerState<ProviderOrderEvidenceCard> {
   final Map<String, String> _urls = {};
   final Set<String> _loading = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _loadMissing();
-  }
+  bool _expanded = false;
 
   @override
   void didUpdateWidget(covariant ProviderOrderEvidenceCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.order['evidence'] != widget.order['evidence']) {
+    if (_expanded && oldWidget.order['evidence'] != widget.order['evidence']) {
+      _loadMissing();
+    }
+  }
+
+  void _toggleExpanded() {
+    final next = !_expanded;
+    setState(() => _expanded = next);
+    if (next) {
       _loadMissing();
     }
   }
@@ -110,10 +114,11 @@ class _ProviderOrderEvidenceCardState
               ],
             ),
             Flexible(
-              child: Image.network(
-                url,
+              child: AppCachedImage(
+                imageUrl: url,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Padding(
+                memCacheWidth: 1200,
+                errorWidget: const Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
                     'Không tải được ảnh',
@@ -139,68 +144,109 @@ class _ProviderOrderEvidenceCardState
     final afterList = evidenceList
         .where((e) => e['type'] == 'AFTER_WORK')
         .toList();
-    if (beforeList.isEmpty && afterList.isEmpty) {
+    final totalCount = beforeList.length + afterList.length;
+    if (totalCount == 0) {
       return const SizedBox.shrink();
     }
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.photo_library_outlined,
-                size: 17,
-                color: AppColors.primary,
+                size: 18,
+                color: Color(0xFF0F766E),
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Hình ảnh thực hiện',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$totalCount ảnh',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: _toggleExpanded,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.categoryIconFg,
+                  backgroundColor: AppColors.categoryIconBg,
+                  side: const BorderSide(color: AppColors.categoryIconBorder),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                ),
                 child: Text(
-                  'Hình ảnh thực hiện',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
+                  _expanded ? 'Ẩn' : 'Xem',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          if (beforeList.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Trước khi làm (${beforeList.length})',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF64748B),
+          if (_expanded) ...[
+            if (beforeList.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Trước khi làm (${beforeList.length})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            _buildThumbStrip(context, beforeList, 'Trước khi làm'),
-          ],
-          if (afterList.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Kết quả sau khi làm (${afterList.length})',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF64748B),
+              const SizedBox(height: 8),
+              _buildThumbStrip(context, beforeList, 'Trước khi làm'),
+            ],
+            if (afterList.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Kết quả sau khi làm (${afterList.length})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF64748B),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            _buildThumbStrip(context, afterList, 'Kết quả sau khi làm'),
+              const SizedBox(height: 8),
+              _buildThumbStrip(context, afterList, 'Kết quả sau khi làm'),
+            ],
           ],
         ],
       ),
@@ -210,55 +256,41 @@ class _ProviderOrderEvidenceCardState
   Widget _buildThumbStrip(
     BuildContext context,
     List<Map> items,
-    String titlePrefix,
+    String labelPrefix,
   ) {
     return SizedBox(
-      height: 80,
+      height: 84,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final id = items[index]['id']?.toString() ?? '';
-          final rawPath = items[index]['filePath']?.toString();
-          final url =
-              _urls[id] ??
-              (rawPath != null && rawPath.startsWith('http') ? rawPath : null);
+          final url = _urls[id];
           return GestureDetector(
             onTap: url != null
-                ? () =>
-                      _openPreview(context, url, '$titlePrefix (${index + 1})')
+                ? () => _openPreview(context, url, '$labelPrefix (${index + 1})')
                 : null,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: url == null
                   ? Container(
-                      width: 80,
-                      height: 80,
+                      width: 84,
+                      height: 84,
                       color: const Color(0xFFF1F5F9),
                       alignment: Alignment.center,
-                      child: _loading.contains(id)
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(
-                              Icons.image_not_supported_outlined,
-                              color: Color(0xFF94A3B8),
-                            ),
-                    )
-                  : Image.network(
-                      url,
-                      width: 80,
-                      height: 80,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        width: 80,
-                        height: 80,
-                        color: const Color(0xFFF1F5F9),
-                        child: const Icon(Icons.broken_image_outlined),
+                      child: const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
+                    )
+                  : AppCachedImage(
+                      imageUrl: url,
+                      width: 84,
+                      height: 84,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 240,
                     ),
             ),
           );

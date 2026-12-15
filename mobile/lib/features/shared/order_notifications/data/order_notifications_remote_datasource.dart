@@ -4,15 +4,39 @@ import 'package:dio/dio.dart';
 
 import 'package:mobile/core/constants/api_endpoints.dart';
 import 'package:mobile/core/network/api_response_parser.dart';
+import 'package:mobile/core/network/reconnect_backoff.dart';
 
 import '../domain/order_notification.dart';
 
 class OrderNotificationsRemoteDataSource {
   final Dio _dio;
+  Future<List<OrderNotification>>? _inFlightList;
+  List<OrderNotification>? _cachedList;
+  DateTime? _cachedAt;
 
-  const OrderNotificationsRemoteDataSource(this._dio);
+  OrderNotificationsRemoteDataSource(this._dio);
 
   Future<List<OrderNotification>> list() async {
+    final now = DateTime.now();
+    if (_cachedList != null &&
+        _cachedAt != null &&
+        now.difference(_cachedAt!).inMilliseconds < 1500) {
+      return _cachedList!;
+    }
+    if (_inFlightList != null) return _inFlightList!;
+
+    final request = _fetchList().then((items) {
+      _cachedList = items;
+      _cachedAt = DateTime.now();
+      return items;
+    }).whenComplete(() {
+      _inFlightList = null;
+    });
+    _inFlightList = request;
+    return request;
+  }
+
+  Future<List<OrderNotification>> _fetchList() async {
     final response = await _dio.get(ApiEndpoints.meNotifications);
     return ApiResponseParser.dataList(response)
         .whereType<Map<String, dynamic>>()
@@ -21,14 +45,23 @@ class OrderNotificationsRemoteDataSource {
   }
 
   Future<void> markRead(String id) async {
+    _cachedAt = null;
     final response = await _dio.patch(ApiEndpoints.markNotificationRead(id));
     ApiResponseParser.ensureSuccess(response);
   }
 
-  Stream<OrderNotification> watch({CancelToken? cancelToken}) async* {
+  Stream<OrderNotification> watch({
+    CancelToken? cancelToken,
+    void Function(bool connected)? onConnectionChanged,
+  }) async* {
     String? after;
+    final backoff = ReconnectBackoff();
+    void reportConnected(bool connected) {
+      onConnectionChanged?.call(connected);
+    }
+
     while (!(cancelToken?.isCancelled ?? false)) {
-      var reconnectDelay = const Duration(milliseconds: 250);
+      var connected = false;
       try {
         final response = await _dio.get<ResponseBody>(
           ApiEndpoints.notificationEvents,
@@ -42,13 +75,17 @@ class OrderNotificationsRemoteDataSource {
         );
         final body = response.data;
         if (body != null) {
+          connected = true;
+          reportConnected(true);
           await for (final line
               in utf8.decoder.bind(body.stream).transform(const LineSplitter())) {
             if (cancelToken?.isCancelled ?? false) break;
+            if (line.startsWith(':')) backoff.reset();
             if (!line.startsWith('data: ')) continue;
             try {
               final value = jsonDecode(line.substring(6));
               if (value is! Map<String, dynamic>) continue;
+              backoff.reset();
               after = value['id']?.toString();
               yield OrderNotification.fromJson(value);
             } catch (_) {
@@ -58,15 +95,18 @@ class OrderNotificationsRemoteDataSource {
         }
       } on DioException catch (error) {
         if (cancelToken?.isCancelled ?? false) break;
-        if (error.response?.statusCode == 401) rethrow;
-        reconnectDelay = const Duration(seconds: 2);
+        final status = error.response?.statusCode;
+        if (status == 401 || status == 403) rethrow;
       } catch (_) {
         if (cancelToken?.isCancelled ?? false) break;
-        reconnectDelay = const Duration(seconds: 2);
-        // Tự phục hồi khi kết nối bị ngắt hoặc lỗi định dạng
+        // Tự phục hồi với backoff khi kết nối bị ngắt hoặc lỗi định dạng
+      } finally {
+        if (connected) {
+          reportConnected(false);
+        }
       }
       if (cancelToken?.isCancelled ?? false) break;
-      await Future<void>.delayed(reconnectDelay);
+      await Future<void>.delayed(backoff.nextDelay());
     }
   }
 }

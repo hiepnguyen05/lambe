@@ -5,32 +5,22 @@ import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../application/provider_schedule_notifier.dart';
 import '../application/provider_schedule_state.dart';
-import '../data/datasources/provider_schedule_remote_datasource.dart';
-import '../data/repositories/provider_schedule_repository_impl.dart';
+import '../data/repositories/dio_provider_schedule_repository.dart';
 import '../domain/repositories/provider_schedule_repository.dart';
 
-final providerScheduleRemoteDataSourceProvider =
-    Provider<ProviderScheduleRemoteDataSource>((ref) {
-      return DioProviderScheduleRemoteDataSource(ref.watch(dioProvider));
-    });
-
 final providerScheduleRepositoryProvider = Provider<ProviderScheduleRepository>(
-  (ref) {
-    return ProviderScheduleRepositoryImpl(
-      ref.watch(providerScheduleRemoteDataSourceProvider),
-    );
-  },
+  (ref) => DioProviderScheduleRepository(ref.watch(dioProvider)),
 );
 
-final providerScheduleNotifierProvider =
-    StateNotifierProvider<ProviderScheduleNotifier, ProviderScheduleState>((
-      ref,
-    ) {
-      final userId = ref.watch(
-        authNotifierProvider.select((s) => s.valueOrNull?.id),
-      );
-      return ProviderScheduleNotifier(
-        ref.watch(providerScheduleRepositoryProvider),
-        autoLoad: userId != null,
-      );
-    });
+final providerScheduleNotifierProvider = StateNotifierProvider.autoDispose<
+  ProviderScheduleNotifier,
+  ProviderScheduleState
+>((ref) {
+  final userId = ref.watch(
+    authNotifierProvider.select((s) => s.valueOrNull?.id),
+  );
+  return ProviderScheduleNotifier(
+    ref.watch(providerScheduleRepositoryProvider),
+    autoLoad: userId != null,
+  );
+});

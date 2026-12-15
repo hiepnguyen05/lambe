@@ -125,12 +125,12 @@ describe('AdminProviderManagementService', () => {
       },
       {
         status: ProviderProfileStatus.ACTIVE,
-        providerType: ProviderType.ORGANIZATION,
+        providerType: ProviderType.INDIVIDUAL,
         _count: { _all: 4 },
       },
       {
         status: ProviderProfileStatus.SUSPENDED,
-        providerType: ProviderType.ORGANIZATION,
+        providerType: ProviderType.INDIVIDUAL,
         _count: { _all: 5 },
       },
     ];
@@ -161,14 +161,14 @@ describe('AdminProviderManagementService', () => {
       limit: 3,
       search: '  An  ',
       status: ProviderProfileStatus.ACTIVE,
-      providerType: ProviderType.ORGANIZATION,
+      providerType: ProviderType.INDIVIDUAL,
     });
 
     expect(prisma.providerProfile.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: ProviderProfileStatus.ACTIVE,
-          providerType: ProviderType.ORGANIZATION,
+          providerType: ProviderType.INDIVIDUAL,
         }) as object,
         skip: 3,
         take: 3,
@@ -186,7 +186,7 @@ describe('AdminProviderManagementService', () => {
         active: 7,
         suspended: 5,
         individuals: 5,
-        organizations: 9,
+        organizations: 0,
       },
     });
   });

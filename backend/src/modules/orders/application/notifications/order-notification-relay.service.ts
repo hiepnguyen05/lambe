@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import { Prisma } from '@prisma/client';
 import {
   currentRequestId,
   runWithRequestId,
@@ -30,10 +31,20 @@ export class OrderNotificationRelayService implements OnModuleInit {
     return this.publishNew();
   }
 
-  async publishNow(userId: string, notificationId?: string): Promise<void> {
+  async publishNow(
+    userId: string,
+    notificationId?: string,
+    orderId?: string,
+  ): Promise<void> {
     if (this.cache.getStatus() === 'up') {
       try {
         await this.cache.publishOrderNotification(userId);
+        if (orderId)
+          this.logger.debug({
+            event: 'booking.published',
+            orderId,
+            at: Date.now(),
+          });
         if (notificationId) {
           await this.prisma.orderNotification.updateMany({
             where: { id: notificationId, publishedAt: null },
@@ -53,20 +64,29 @@ export class OrderNotificationRelayService implements OnModuleInit {
     return runWithRequestId(undefined, async () => {
       const counts = { published: 0, errors: 0 };
       try {
-        const rows = await this.prisma.orderNotification.findMany({
-          where: { publishedAt: null },
-          select: { id: true, userId: true },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          take: 100,
+        const published = await this.prisma.$transaction(async (tx) => {
+          const rows = await tx.$queryRaw<
+            Array<{ id: string; userId: string }>
+          >(Prisma.sql`
+            SELECT "id", "userId"
+            FROM "order_notifications"
+            WHERE "publishedAt" IS NULL
+            ORDER BY "createdAt" ASC, "id" ASC
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+          `);
+          let batchCount = 0;
+          for (const row of rows) {
+            await this.cache.publishOrderNotification(row.userId);
+            await tx.orderNotification.updateMany({
+              where: { id: row.id, publishedAt: null },
+              data: { publishedAt: new Date() },
+            });
+            batchCount++;
+          }
+          return batchCount;
         });
-        for (const row of rows) {
-          await this.cache.publishOrderNotification(row.userId);
-          await this.prisma.orderNotification.updateMany({
-            where: { id: row.id, publishedAt: null },
-            data: { publishedAt: new Date() },
-          });
-          counts.published++;
-        }
+        counts.published = published;
       } catch {
         counts.errors++;
       } finally {

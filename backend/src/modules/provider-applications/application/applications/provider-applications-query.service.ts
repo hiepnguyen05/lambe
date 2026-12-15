@@ -57,7 +57,6 @@ export class ProviderApplicationsQueryService {
       const search = query.search.trim();
       const conditions: Prisma.ProviderApplicationWhereInput[] = [
         { legalFullName: { contains: search, mode: 'insensitive' } },
-        { organizationName: { contains: search, mode: 'insensitive' } },
         { user: { phone: { contains: search } } },
         { user: { fullName: { contains: search, mode: 'insensitive' } } },
       ];

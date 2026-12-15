@@ -6,6 +6,7 @@ import {
 import {
   ProviderApplicationStatus,
   ProviderApplicationSection,
+  ProviderType,
   ReviewStatus,
   type ProviderDocumentType,
 } from '@prisma/client';
@@ -26,9 +27,15 @@ export const SINGLETON_DOCUMENT_TYPES: readonly ProviderDocumentType[] = [
   'BUSINESS_LICENSE',
 ];
 
-export function assertApplicationEditable(
-  status: ProviderApplicationStatus,
-): void {
+export function assertApplicationEditable(application: {
+  status: ProviderApplicationStatus;
+  providerType: ProviderType;
+}): void {
+  if (application.providerType !== ProviderType.INDIVIDUAL) {
+    throw new ConflictException('Lambe đã ngừng tiếp nhận hồ sơ đối tác tổ chức.');
+  }
+
+  const { status } = application;
   if (
     status !== ProviderApplicationStatus.DRAFT &&
     status !== ProviderApplicationStatus.NEEDS_CHANGES

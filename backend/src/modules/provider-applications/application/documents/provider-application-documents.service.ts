@@ -59,7 +59,10 @@ export class ProviderApplicationDocumentsService {
     if (!application) {
       throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
     }
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
+    if (type === ProviderDocumentType.BUSINESS_LICENSE) {
+      throw new BadRequestException('Hồ sơ đối tác cá nhân không cần giấy phép kinh doanh.');
+    }
     if (
       query.applicationServiceId &&
       type !== ProviderDocumentType.PROFESSIONAL_CERTIFICATE &&
@@ -111,7 +114,7 @@ export class ProviderApplicationDocumentsService {
           throw new NotFoundException(
             'Không tìm thấy hồ sơ đăng ký nhà cung cấp.',
           );
-        assertApplicationEditable(current.status);
+        assertApplicationEditable(current);
         replacedDocument = SINGLETON_DOCUMENT_TYPES.includes(type)
           ? current.documents.find((item) => item.type === type)
           : undefined;
@@ -195,7 +198,7 @@ export class ProviderApplicationDocumentsService {
     if (!application) {
       throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
     }
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
     const document = await this.prisma.providerApplicationDocument.findFirst({
       where: { id: documentId, applicationId },
     });
@@ -229,7 +232,7 @@ export class ProviderApplicationDocumentsService {
         throw new NotFoundException(
           'Không tìm thấy hồ sơ đăng ký nhà cung cấp.',
         );
-      assertApplicationEditable(current.status);
+      assertApplicationEditable(current);
       const currentDocument =
         await transaction.providerApplicationDocument.findFirst({
           where: { id: documentId, applicationId },

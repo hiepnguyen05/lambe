@@ -220,14 +220,6 @@ function presentPublicOrder(order: PresentableOrderRecord) {
     customerId: order.customerId,
     providerId: order.providerId,
     providerServiceId: order.providerServiceId,
-    assignedMemberId: order.assignedMemberId ?? null,
-    assignedMember: order.assignedMemberId
-      ? {
-          id: order.assignedMemberId,
-          displayName: order.assignedMemberName,
-          avatarUrl: order.assignedMemberAvatarUrl,
-        }
-      : null,
     cashCollectedAt: order.cashCollectedAt ?? null,
     cashCollectedAmount: order.cashCollectedAmount ?? null,
     conversationId: order.conversationId,

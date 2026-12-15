@@ -82,11 +82,11 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserEntity?>> {
   }
 
   Future<void> loginWithGoogle() async {
-    await _runOptionalUserAction(_repository.loginWithGoogle);
+    await _runUserAction(_repository.loginWithGoogle);
   }
 
   Future<void> loginWithFacebook() async {
-    await _runOptionalUserAction(_repository.loginWithFacebook);
+    await _runUserAction(_repository.loginWithFacebook);
   }
 
   Future<void> loginWithFirebase(String idToken) async {
@@ -134,26 +134,7 @@ class AuthNotifier extends StateNotifier<AsyncValue<UserEntity?>> {
     await _runUserAction(() => _repository.uploadAvatar(upload));
   }
 
-  Future<void> _runUserAction(Future<UserEntity> Function() action) async {
-    final previous = state.valueOrNull != null ? state : null;
-    var loading = const AsyncValue<UserEntity?>.loading();
-    if (previous != null) loading = loading.copyWithPrevious(previous);
-    state = loading;
-    try {
-      final user = await action();
-      if (mounted) state = AsyncValue.data(user);
-    } catch (error, stack) {
-      if (mounted) {
-        var failure = AsyncValue<UserEntity?>.error(error, stack);
-        if (previous != null) failure = failure.copyWithPrevious(previous);
-        state = failure;
-      }
-    }
-  }
-
-  Future<void> _runOptionalUserAction(
-    Future<UserEntity?> Function() action,
-  ) async {
+  Future<void> _runUserAction(Future<UserEntity?> Function() action) async {
     final previous = state.valueOrNull != null ? state : null;
     var loading = const AsyncValue<UserEntity?>.loading();
     if (previous != null) loading = loading.copyWithPrevious(previous);

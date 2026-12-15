@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +53,7 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
     with SingleTickerProviderStateMixin {
   late int _remainingSeconds;
   late final int _totalSeconds;
+  late final DateTime _deadline;
   Timer? _timer;
   bool _isSubmitting = false;
   String? _actionError;
@@ -61,9 +61,18 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
   @override
   void initState() {
     super.initState();
+    _deadline =
+        widget.order.deadline ??
+        DateTime.now().add(Duration(seconds: widget.order.countdownSeconds));
     _remainingSeconds = widget.order.countdownSeconds;
     _totalSeconds = widget.order.countdownSeconds;
 
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted)
+        debugPrint(
+          '[IncomingOrder] rendered orderId=${widget.order.id} at=${DateTime.now().toUtc().toIso8601String()}',
+        );
+    });
     // Rung nhẹ khi có đơn hàng mới xuất hiện
     HapticFeedback.heavyImpact();
 
@@ -74,9 +83,11 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
         return;
       }
 
-      if (_remainingSeconds > 1) {
+      if (_isSubmitting) return;
+      final left = _deadline.difference(DateTime.now()).inMilliseconds;
+      if (left > 0) {
         setState(() {
-          _remainingSeconds--;
+          _remainingSeconds = (left / 1000).ceil();
         });
         // Haptic feedback nhẹ ở 5 giây cuối
         if (_remainingSeconds <= 5) {
@@ -98,11 +109,15 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
   void _handleTimeout() {
     if (!mounted) return;
     widget.onTimeout?.call();
-    Navigator.of(context).pop(null);
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == true) {
+      Navigator.of(context).pop(null);
+    } else if (route != null && route.isActive) {
+      route.navigator?.removeRoute(route);
+    }
   }
 
   Future<void> _handleAccept() async {
-    _timer?.cancel();
     setState(() {
       _isSubmitting = true;
       _actionError = null;
@@ -126,7 +141,6 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
   }
 
   Future<void> _handleReject() async {
-    _timer?.cancel();
     setState(() {
       _isSubmitting = true;
       _actionError = null;
@@ -147,95 +161,92 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
 
   @override
   Widget build(BuildContext context) {
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 420),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0F172A).withValues(alpha: 0.18),
-                    blurRadius: 36,
-                    offset: const Offset(0, 14),
-                  ),
-                ],
-              ),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // 1. Header & Thanh tiến trình đếm ngược
-                  IncomingOrderHeader(
-                    isAsap: widget.order.isAsap,
-                    remainingSeconds: _remainingSeconds,
-                    totalSeconds: _totalSeconds,
-                  ),
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 420),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.14),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Header & Thanh tiến trình đếm ngược
+                IncomingOrderHeader(
+                  isAsap: widget.order.isAsap,
+                  remainingSeconds: _remainingSeconds,
+                  totalSeconds: _totalSeconds,
+                ),
 
-                  const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-                  // 2. Khối thu nhập thực nhận & thời gian có mặt
-                  IncomingOrderEarningsCard(
-                    earningsAmount: widget.order.earningsAmount,
-                    durationMinutes: widget.order.durationMinutes,
-                    arrivalMinutes: widget.order.arrivalMinutes,
-                    timeWindow: widget.order.timeWindow,
-                  ),
+                // 2. Khối thu nhập thực nhận & thời gian có mặt
+                IncomingOrderEarningsCard(
+                  earningsAmount: widget.order.earningsAmount,
+                  durationMinutes: widget.order.durationMinutes,
+                  arrivalMinutes: widget.order.arrivalMinutes,
+                  timeWindow: widget.order.timeWindow,
+                ),
 
-                  const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-                  // 3. Tên & mô tả dịch vụ
-                  IncomingOrderServiceInfo(
-                    serviceName: widget.order.serviceName,
-                    serviceDescription: widget.order.serviceDescription,
-                  ),
+                // 3. Tên & mô tả dịch vụ
+                IncomingOrderServiceInfo(
+                  serviceName: widget.order.serviceName,
+                  serviceDescription: widget.order.serviceDescription,
+                ),
 
-                  const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-                  // 4. Khách hàng & Địa chỉ di chuyển
-                  IncomingOrderCustomerCard(
-                    customerName: widget.order.customerName,
-                    customerAvatarUrl: widget.order.customerAvatarUrl,
-                    isVip: widget.order.isVip,
-                    rating: widget.order.rating,
-                    bookingCount: widget.order.bookingCount,
-                    address: widget.order.address,
-                    distanceKm: widget.order.distanceKm,
-                    customerNote: widget.order.customerNote,
-                  ),
+                // 4. Khách hàng & Địa chỉ di chuyển
+                IncomingOrderCustomerCard(
+                  customerName: widget.order.customerName,
+                  customerAvatarUrl: widget.order.customerAvatarUrl,
+                  isVip: widget.order.isVip,
+                  rating: widget.order.rating,
+                  bookingCount: widget.order.bookingCount,
+                  address: widget.order.address,
+                  distanceKm: widget.order.distanceKm,
+                  customerNote: widget.order.customerNote,
+                ),
 
-                  if (_actionError != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _actionError!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFDC2626),
-                      ),
+                if (_actionError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _actionError!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFDC2626),
                     ),
-                  ],
-
-                  const SizedBox(height: 16),
-
-                  // 5. Nút Từ chối & Nhận đơn
-                  IncomingOrderActionButtons(
-                    remainingSeconds: _remainingSeconds,
-                    onReject: _handleReject,
-                    onAccept: _handleAccept,
-                    isAccepting: _isSubmitting,
                   ),
                 ],
-              ),
+
+                const SizedBox(height: 16),
+
+                // 5. Nút Từ chối & Nhận đơn
+                IncomingOrderActionButtons(
+                  remainingSeconds: _remainingSeconds,
+                  onReject: _handleReject,
+                  onAccept: _handleAccept,
+                  isAccepting: _isSubmitting,
+                ),
+              ],
             ),
           ),
         ),

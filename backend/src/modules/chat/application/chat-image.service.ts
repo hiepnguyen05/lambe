@@ -19,7 +19,6 @@ import {
 import {
   findAccessibleChat,
   lockAccessibleChat,
-  assertChatOpen,
   chatRecipients,
   presentChatMessage,
 } from './chat.helpers';
@@ -150,7 +149,6 @@ export class ChatImageService {
     conversation: Awaited<ReturnType<typeof findAccessibleChat>>,
     userId: string,
   ): Promise<void> {
-    assertChatOpen(conversation);
     const provider = await tx.providerProfile.findFirst({
       where: {
         id: conversation.providerId,

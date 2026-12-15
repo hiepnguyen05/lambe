@@ -1,4 +1,8 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { WalletTopUpStatus } from '@prisma/client';
 import { WalletService } from './wallet.service';
 
@@ -10,11 +14,25 @@ function createContext() {
     amount: 100000,
     status: WalletTopUpStatus.PENDING_PAYMENT,
     orderId: 'LS123',
+    payUrl: 'https://checkout.example.test',
   };
   const prisma = {
-    walletTopUpRequest: { findUnique: jest.fn().mockResolvedValue(topUp) },
+    walletTopUpRequest: {
+      create: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(topUp),
+      findUnique: jest.fn().mockResolvedValue(topUp),
+    },
+    providerProfile: {
+      findUnique: jest.fn().mockResolvedValue({
+        wallet: { id: topUp.walletId, balanceAmount: 50000, heldAmount: 0 },
+      }),
+    },
   };
   const sepay = {
+    isEnabled: jest.fn(() => false),
+    createCheckout: jest.fn(() => {
+      throw new ServiceUnavailableException();
+    }),
     assertValidIpnSecret: jest.fn((secret?: string) => {
       if (secret !== 'secret') throw new UnauthorizedException();
     }),
@@ -22,7 +40,6 @@ function createContext() {
   const settlement = { succeed: jest.fn(), fail: jest.fn() };
   const service = new WalletService(
     prisma as never,
-    {} as never,
     sepay as never,
     settlement as never,
     {} as never,
@@ -46,6 +63,45 @@ function createContext() {
   };
   return { service, prisma, sepay, settlement, payload, topUp };
 }
+
+describe('WalletService top-ups', () => {
+  it('preserves historical MoMo top-ups without returning their checkout links', async () => {
+    const { service, prisma, topUp } = createContext();
+    prisma.walletTopUpRequest.findFirst.mockResolvedValueOnce({
+      ...topUp,
+      provider: 'MOMO',
+      momoTransId: 'historic-payment',
+      status: WalletTopUpStatus.SUCCEEDED,
+    });
+
+    await expect(service.getTopUp('user-id', topUp.id)).resolves.toMatchObject({
+      data: {
+        provider: 'MOMO',
+        momoTransId: 'historic-payment',
+        status: WalletTopUpStatus.SUCCEEDED,
+        payUrl: null,
+      },
+    });
+    expect(prisma.walletTopUpRequest.findFirst).toHaveBeenCalledWith({
+      where: { id: topUp.id, walletId: topUp.walletId },
+    });
+  });
+
+  it('reports SePay availability and does not create rows while it is disabled', async () => {
+    const { service, prisma, sepay } = createContext();
+    await expect(service.getWallet('user-id')).resolves.toMatchObject({
+      data: { sepayTopUpAvailable: false },
+    });
+    await expect(service.createSePayTopUp('user-id', { amount: 100000 }, {}))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.walletTopUpRequest.create).not.toHaveBeenCalled();
+
+    sepay.isEnabled.mockReturnValue(true);
+    await expect(service.getWallet('user-id')).resolves.toMatchObject({
+      data: { sepayTopUpAvailable: true },
+    });
+  });
+});
 
 describe('WalletService SePay IPN', () => {
   it('accepts a dashboard connectivity test without weakening real IPN auth', async () => {
@@ -102,7 +158,6 @@ describe('WalletService SePay IPN', () => {
     expect(sepay.assertValidIpnSecret).toHaveBeenCalledWith('secret');
     expect(settlement.succeed).toHaveBeenCalledWith({
       topUpId: topUp.id,
-      provider: 'SEPAY',
       externalTransactionId: payload.transaction.transaction_id,
       resultMessage: 'SePay payment captured.',
     });
@@ -130,7 +185,6 @@ describe('WalletService SePay IPN', () => {
     expect(settlement.succeed).not.toHaveBeenCalled();
     expect(settlement.fail).toHaveBeenCalledWith({
       topUpId: topUp.id,
-      provider: 'SEPAY',
       externalTransactionId: payload.transaction.transaction_id,
       resultMessage: 'SePay transaction voided.',
     });

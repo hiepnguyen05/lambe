@@ -14,7 +14,7 @@ class NotificationCategoryBar extends ConsumerWidget {
     final selected = ref.watch(selectedNotificationCategoryProvider);
 
     return Container(
-      height: 52,
+      height: 56,
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),

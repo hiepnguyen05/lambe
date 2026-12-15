@@ -1,42 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AuditService } from '../../../infrastructure/audit/audit.service';
 import { ensureChatConversation, lockChat } from './chat.helpers';
 
 export interface AttachOrderChatOptions {
   providerUserId?: string;
-  assignedMemberId?: string | null;
-  assignedMemberUserId?: string | null;
-  assignedMemberVersion?: number | null;
   isNewOrder?: boolean;
 }
 
 @Injectable()
 export class OrderChatService {
-  constructor(private readonly audit: AuditService) {}
-
   async attach(
     tx: Prisma.TransactionClient,
     order: { id: string; customerId: string; providerId: string },
     options?: AttachOrderChatOptions,
   ) {
-    const snapshot =
-      options && options.assignedMemberId !== undefined
-        ? {
-            id: order.id,
-            assignedMemberId: options.assignedMemberId,
-            assignedMemberUserId: options.assignedMemberUserId ?? null,
-            assignedMemberVersion: options.assignedMemberVersion ?? null,
-          }
-        : await tx.serviceOrder.findUniqueOrThrow({
-            where: { id: order.id },
-            select: {
-              id: true,
-              assignedMemberId: true,
-              assignedMemberUserId: true,
-              assignedMemberVersion: true,
-            },
-          });
     const ownerUserId =
       options?.providerUserId ??
       (
@@ -50,14 +27,13 @@ export class OrderChatService {
       order.customerId,
       order.providerId,
       ownerUserId,
-      snapshot.assignedMemberId ? snapshot : undefined,
     );
     await lockChat(tx, conversation.id);
     await tx.serviceOrder.update({
       where: { id: order.id },
       data: { conversationId: conversation.id },
     });
-    const eventKey = `order:${order.id}:${snapshot.assignedMemberId ? 'member-chat' : 'created'}`;
+    const eventKey = `order:${order.id}:created`;
     const alreadyExists = options?.isNewOrder
       ? false
       : Boolean(
@@ -100,23 +76,6 @@ export class OrderChatService {
         data: { lastReadSequence: sequence },
       });
     }
-    if (created && snapshot.assignedMemberId)
-      await this.audit.record(
-        {
-          actorUserId: order.customerId,
-          action: 'ORDER_CHAT_MEMBER_GRANTED',
-          resourceType: 'ChatConversation',
-          resourceId: conversation.id,
-          result: 'SUCCESS',
-          metadata: {
-            orderId: order.id,
-            memberId: snapshot.assignedMemberId,
-            membershipVersion: snapshot.assignedMemberVersion,
-          },
-        },
-        {},
-        tx,
-      );
     return conversation.id;
   }
 }

@@ -251,38 +251,4 @@ const guidanceTours = <String, GuidanceTour>{
       ),
     ],
   ),
-  'organization_start': GuidanceTour(
-    'organization_start',
-    'Thiết lập cơ sở',
-    'organization',
-    [
-      GuidedTourStep(
-        'Chuẩn bị đội ngũ',
-        'Mời nhân viên, hoàn tất xác minh và phân công đúng dịch vụ cho từng người. Kiểm tra lịch làm và khu vực phục vụ của cơ sở.',
-      ),
-      GuidedTourStep(
-        'Điều phối nhận đơn',
-        'Theo dõi nhân viên hoạt động, lịch hẹn và ví cơ sở. Công tắc tổng kiểm soát việc nhận đơn của cơ sở; nhân viên quản lý trạng thái cá nhân theo quyền được cấp.',
-      ),
-    ],
-  ),
-  'worker_start': GuidanceTour(
-    'worker_start',
-    'Bắt đầu làm việc tại cơ sở',
-    'worker',
-    [
-      GuidedTourStep(
-        'Kiểm tra quyền thực hiện',
-        'Kiểm tra tư cách thành viên, chuyên môn đã xác minh và các dịch vụ được cơ sở phân công.',
-      ),
-      GuidedTourStep(
-        'Lịch và trạng thái cá nhân',
-        'Xem lịch cá nhân, bán kính được phép và bật hoạt động khi sẵn sàng. Nếu bị chặn, kiểm tra thiết lập hoặc liên hệ chủ cơ sở.',
-      ),
-      GuidedTourStep(
-        'Thực hiện đơn',
-        'Nhận đơn được giao, cập nhật hành trình, ảnh trước/sau và thanh toán theo quy trình. Ví và cấu hình cơ sở thuộc quyền của chủ cơ sở.',
-      ),
-    ],
-  ),
 };

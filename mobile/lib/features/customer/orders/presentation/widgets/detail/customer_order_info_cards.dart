@@ -1,88 +1,192 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/common/order_status_badge.dart';
 
 import '../../../domain/entities/customer_order_entity.dart';
 
-class CustomerOrderServiceTimeCard extends StatelessWidget {
-  final CustomerOrderEntity order;
+BoxDecoration _cleanCardDecoration() => BoxDecoration(
+  color: Colors.white,
+  borderRadius: BorderRadius.circular(14),
+  border: Border.all(color: const Color(0xFFE5E7EB)),
+);
 
-  const CustomerOrderServiceTimeCard({super.key, required this.order});
+Widget _sectionLabel(String text) {
+  return Text(
+    text,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      color: Color(0xFF64748B),
+    ),
+  );
+}
+
+/// Khối gộp thống nhất toàn bộ "Thông tin đơn hàng" (Trạng thái, Mã đơn, Dịch vụ,
+/// Thời gian, Ghi chú, Địa chỉ & Người nhận) vào 1 thẻ gọn gàng ở đầu màn hình.
+class OrderSummaryCard extends StatelessWidget {
+  final CustomerOrderEntity order;
+  final String? statusOverride;
+  final String? cancellationStatusOverride;
+  final String? statusLabel;
+  final String? addressOverride;
+
+  const OrderSummaryCard({
+    super.key,
+    required this.order,
+    this.statusOverride,
+    this.cancellationStatusOverride,
+    this.statusLabel,
+    this.addressOverride,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final status = statusOverride ?? order.status;
+    final cancellationStatus =
+        cancellationStatusOverride ?? order.cancellationRequest?.status;
+    final rawId = order.id.trim();
+    final shortId = rawId.length > 8
+        ? '#${rawId.substring(0, 8).toUpperCase()}'
+        : rawId.isNotEmpty
+        ? '#${rawId.toUpperCase()}'
+        : '';
     final isAsap = order.bookingType == 'ASAP';
     final timeStr = isAsap
         ? 'Phục vụ làm ngay (ASAP)'
         : (order.scheduledAt != null
-              ? DateFormat('HH:mm - dd/MM/yyyy').format(order.scheduledAt!)
+              ? AppDateFormats.hmDashDmy.format(order.scheduledAt!.toLocal())
               : 'Đã hẹn trước');
+    final acceptedAddOns = order.addOnSnapshot?.accepted ?? const [];
+    final totalDurationMinutes =
+        order.durationMinutes +
+        acceptedAddOns.fold<int>(0, (sum, item) => sum + item.durationMinutes);
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: _cleanCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 1. Tiêu đề + Mã đơn + Trạng thái
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.content_cut_rounded,
-                size: 17,
-                color: Color(0xFF0F766E),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      statusLabel ?? 'Thông tin đơn hàng',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                    if (shortId.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Mã đơn $shortId',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  order.serviceName,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
+              Flexible(
+                child: OrderStatusBadge(
+                  status: status,
+                  cancellationStatus: cancellationStatus,
+                  isCompact: true,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+
+          // 2. Dịch vụ & Thời gian
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(
-                  Icons.schedule_rounded,
-                  size: 15,
-                  color: Color(0xFF64748B),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: const Color(0xFFCCFBF1)),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Center(
+                    child: LambeIconWidget(
+                      iconStr: order.serviceIconUrl,
+                      size: 22,
+                      imageSize: 44,
+                      imageFit: BoxFit.cover,
+                      color: const Color(0xFF0F766E),
+                      fallbackIcon: Icons.spa_rounded,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
-                child: Wrap(
-                  spacing: 4,
-                  runSpacing: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      timeStr,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: isAsap
-                            ? const Color(0xFFD97706)
-                            : const Color(0xFF0F766E),
+                      order.serviceName,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
+                        height: 1.25,
                       ),
                     ),
-                    const Text('•', style: TextStyle(color: Color(0xFFCBD5E1))),
-                    Text(
-                      '${order.durationMinutes} phút',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: Color(0xFF64748B),
-                      ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          timeStr,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                        const Text(
+                          '•',
+                          style: TextStyle(color: Color(0xFFCBD5E1)),
+                        ),
+                        Text(
+                          '$totalDurationMinutes phút',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -91,137 +195,69 @@ class CustomerOrderServiceTimeCard extends StatelessWidget {
           ),
           if (order.customerNote != null &&
               order.customerNote!.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.edit_note_rounded,
-                  size: 16,
-                  color: Color(0xFF64748B),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Ghi chú: ${order.customerNote!}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF475569),
-                    ),
-                  ),
-                ),
-              ],
+            const SizedBox(height: 10),
+            Text(
+              'Ghi chú: ${order.customerNote!}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF475569),
+                height: 1.35,
+              ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class CustomerOrderAddressCard extends StatelessWidget {
-  final CustomerOrderEntity order;
-  final String? addressOverride;
-
-  const CustomerOrderAddressCard({
-    super.key,
-    required this.order,
-    this.addressOverride,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.location_on_outlined,
-                size: 17,
-                color: Color(0xFF0F766E),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Địa chỉ & Người nhận',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-              ),
-            ],
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
           ),
-          const SizedBox(height: 10),
+
+          // 3. Địa chỉ & Người nhận
+          _sectionLabel('Địa chỉ & Người nhận'),
+          const SizedBox(height: 6),
           Text(
             addressOverride ??
                 order.addressLine ??
                 'Tại địa chỉ khách hàng cung cấp',
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 13.5,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF1E293B),
+              color: Color(0xFF0F172A),
+              height: 1.35,
             ),
           ),
           if (order.addressNote != null &&
               order.addressNote!.trim().isNotEmpty) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: 3),
             Text(
               'Chỉ dẫn: ${order.addressNote!}',
-              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
           ],
           const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(
-                  Icons.person_outline_rounded,
-                  size: 14,
-                  color: Color(0xFF64748B),
+              Text(
+                order.contactName ?? 'Khách hàng',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xFF475569),
                 ),
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Wrap(
-                  spacing: 4,
-                  runSpacing: 2,
-                  children: [
-                    Text(
-                      order.contactName ?? 'Khách hàng',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF475569),
-                      ),
-                    ),
-                    if (order.contactPhone != null &&
-                        order.contactPhone!.isNotEmpty) ...[
-                      const Text('•', style: TextStyle(color: Color(0xFFCBD5E1))),
-                      Text(
-                        order.contactPhone!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF0F766E),
-                        ),
-                      ),
-                    ],
-                  ],
+              if (order.contactPhone != null &&
+                  order.contactPhone!.isNotEmpty) ...[
+                const Text('•', style: TextStyle(color: Color(0xFFCBD5E1))),
+                Text(
+                  order.contactPhone!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF0F766E),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ],
@@ -265,19 +301,19 @@ class CustomerOrderPricingCard extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: isBold ? FontWeight.w700 : FontWeight.w400,
               color: isBold ? const Color(0xFF0F172A) : const Color(0xFF64748B),
             ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 12),
         Text(
           value,
           style: TextStyle(
             fontSize: isBold ? 14 : 13,
             fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
-            color: valueColor ?? const Color(0xFF1E293B),
+            color: valueColor ?? const Color(0xFF0F172A),
           ),
         ),
       ],
@@ -288,56 +324,36 @@ class CustomerOrderPricingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final formatter = currencyFormatter ?? CurrencyUtils.vndCurrency;
     final hasVoucherDiscount = order.discountAmount > 0;
+    final acceptedAddOns = order.addOnSnapshot?.accepted ?? const [];
+    final addOnsTotal = acceptedAddOns.fold<int>(
+      0,
+      (sum, item) => sum + item.priceAmount,
+    );
     final subtotal =
         order.subtotalAmount ??
-        (order.servicePriceAmount + order.travelFeeAmount);
+        (order.servicePriceAmount + addOnsTotal + order.travelFeeAmount);
     final isPlatformVoucher = order.voucherIssuer == 'PLATFORM';
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: _cleanCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.receipt_long_rounded,
-                size: 17,
-                color: Color(0xFF0F766E),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Chi tiết thanh toán',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+          _sectionLabel('Chi tiết thanh toán'),
+          const SizedBox(height: 12),
           _buildRow(
             'Giá dịch vụ',
             formatter.format(order.servicePriceAmount),
           ),
           for (final item in order.addOnSnapshot?.accepted ?? []) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             _buildRow(
               '${item.serviceName} (phát sinh)',
               formatter.format(item.priceAmount),
             ),
           ],
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           _buildRow(
             order.travelDistanceKm != null && order.travelDistanceKm! > 0
                 ? 'Phí di chuyển (${order.travelDistanceKm!.toStringAsFixed(1)} km)'
@@ -347,16 +363,16 @@ class CustomerOrderPricingCard extends StatelessWidget {
                 : formatter.format(order.travelFeeAmount),
             valueColor: order.travelFeeAmount == 0
                 ? const Color(0xFF16A34A)
-                : const Color(0xFF1E293B),
+                : const Color(0xFF0F172A),
           ),
           if (hasVoucherDiscount) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             _buildRow(
               'Tạm tính',
               formatter.format(subtotal),
               valueColor: const Color(0xFF64748B),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -364,55 +380,33 @@ class CustomerOrderPricingCard extends StatelessWidget {
                   child: Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 6,
+                    runSpacing: 2,
                     children: [
                       const Text(
                         'Giảm giá voucher',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           color: Color(0xFF64748B),
                         ),
                       ),
                       if (order.voucherCode != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xFFCBD5E1)),
-                          ),
-                          child: Text(
-                            order.voucherCode!,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF334155),
-                            ),
+                        Text(
+                          order.voucherCode!,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF334155),
                           ),
                         ),
                       if (order.voucherIssuer != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
+                        Text(
+                          isPlatformVoucher ? '(Sàn)' : '(Thợ)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
                             color: isPlatformVoucher
-                                ? const Color(0xFFCCFBF1)
-                                : const Color(0xFFEDE9FE),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            isPlatformVoucher ? 'Sàn' : 'Thợ',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: isPlatformVoucher
-                                  ? const Color(0xFF0F766E)
-                                  : const Color(0xFF7C3AED),
-                            ),
+                                ? const Color(0xFF0F766E)
+                                : const Color(0xFF7C3AED),
                           ),
                         ),
                     ],
@@ -431,8 +425,8 @@ class CustomerOrderPricingCard extends StatelessWidget {
             ),
           ],
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFE5E7EB)),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -441,8 +435,8 @@ class CustomerOrderPricingCard extends StatelessWidget {
                 child: Text(
                   'Tổng tiền mặt COD',
                   style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
                     color: Color(0xFF0F172A),
                   ),
                 ),
@@ -459,7 +453,10 @@ class CustomerOrderPricingCard extends StatelessWidget {
             ],
           ),
           if (showEarningsBreakdown) ...[
-            const SizedBox(height: 8),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+            ),
             if (platformFundedAmount > 0) ...[
               _buildRow(
                 'Trợ giá từ sàn',
@@ -505,30 +502,15 @@ class CustomerOrderReviewSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0FDF4),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFBBF7D0)),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: _cleanCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF15803D),
-                  ),
-                ),
-              ),
+              Expanded(child: _sectionLabel(title)),
               const SizedBox(width: 8),
               Row(
                 children: List.generate(
@@ -538,17 +520,21 @@ class CustomerOrderReviewSummaryCard extends StatelessWidget {
                         ? Icons.star_rounded
                         : Icons.star_outline_rounded,
                     size: 16,
-                    color: const Color(0xFF0F766E),
+                    color: const Color(0xFFEAB308),
                   ),
                 ),
               ),
             ],
           ),
           if (review.comment != null && review.comment!.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               '“${review.comment!}”',
-              style: const TextStyle(fontSize: 12.5, color: Color(0xFF166534)),
+              style: const TextStyle(
+                fontSize: 13,
+                color: Color(0xFF334155),
+                height: 1.4,
+              ),
             ),
           ],
         ],

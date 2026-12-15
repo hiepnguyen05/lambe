@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/provider_services_providers.dart';
 import '../../domain/provider_offering.dart';
@@ -91,7 +91,10 @@ class ProviderServiceDetailScreen extends ConsumerWidget {
               if (offering.description != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(offering.description!),
+                  child: Text(
+                    offering.description!,
+                    textAlign: TextAlign.justify,
+                  ),
                 ),
               if (offering.blockerCode != null)
                 Padding(

@@ -17,6 +17,7 @@ import { AuditService } from '../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import { ObservabilityMetrics } from '../../../infrastructure/observability/observability-metrics.service';
 import type {
+  IncomingOrdersQueryDto,
   CancelOrderDto,
   CreateOrderDto,
   OrderQueryDto,
@@ -40,7 +41,6 @@ import { scheduledOrderOverdueAt } from '../domain/order-time.policy';
 import { calculateDistanceKm } from '../../discovery/domain/distance';
 import type { OrderLocationDto } from '../dto/order-location.dto';
 import {
-  assertAssignedMemberActive,
   orderServingUserId,
   providerOrderReadWhere,
   servingOrderWhere,
@@ -146,6 +146,29 @@ export class OrdersService {
     };
   }
 
+  async findIncomingOrders(userId: string, query: IncomingOrdersQueryDto) {
+    const limit = query.orderId ? 1 : 10;
+    const rows = await this.prisma.serviceOrder.findMany({
+      where: {
+        ...providerOrderReadWhere(userId),
+        id: query.orderId ?? (query.cursor ? { gt: query.cursor } : undefined),
+        status: 'PENDING_PROVIDER',
+        providerResponseDeadlineAt: { gt: new Date() },
+      },
+      orderBy: { id: 'asc' },
+      take: query.orderId ? 1 : limit + 1,
+      select: {
+        id: true, bookingType: true, serviceName: true, totalAmount: true,
+        commissionAmount: true, platformFundedAmount: true, durationMinutes: true,
+        expectedStartAt: true, expectedEndAt: true, addressDistrictName: true,
+        travelDistanceKm: true, providerResponseDeadlineAt: true,
+        customer: { select: { fullName: true } },
+      },
+    });
+    const data = rows.slice(0, limit);
+    return { success: true, data, meta: { nextCursor: rows.length > limit ? data.at(-1)?.id : null } };
+  }
+
   async findUpcomingProviderOrders(userId: string) {
     const data = await this.prisma.serviceOrder.findMany({
       where: {
@@ -196,13 +219,11 @@ export class OrdersService {
       where: { id },
       select: {
         providerServiceId: true,
-        assignedMemberId: true,
         bookingType: true,
       },
     });
     const liveOrigin = await this.eligibility.captureOrigin({
       providerServiceId: originOrder.providerServiceId,
-      memberId: originOrder.assignedMemberId ?? undefined,
       bookingType: originOrder.bookingType,
     });
     const order = await this.prisma.$transaction(async (transaction) => {
@@ -211,8 +232,7 @@ export class OrdersService {
         id,
         {
           providerId: provider.id,
-        },
-        userId,
+        }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -251,7 +271,6 @@ export class OrdersService {
         current.customerId,
         {
           providerServiceId: current.providerServiceId,
-          memberId: current.assignedMemberId ?? undefined,
           customerAddressId: current.customerAddressId ?? '',
           bookingType: current.bookingType,
           scheduledAt: current.scheduledAt?.toISOString(),
@@ -371,8 +390,7 @@ export class OrdersService {
         id,
         {
           providerId: provider.id,
-        },
-        userId,
+        }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -384,7 +402,6 @@ export class OrdersService {
           addressLatitude: true,
           addressLongitude: true,
           expectedStartAt: true,
-          assignedMemberId: true,
           scheduledAt: true,
           cancellationRequest: { select: { status: true } },
           evidence: { select: { type: true } },
@@ -448,8 +465,7 @@ export class OrdersService {
       await this.lockProviderForOrder(
         transaction,
         id,
-        owner ? { providerId: owner.id } : { customerId },
-        owner ? customerId : undefined,
+        owner ? { providerId: owner.id } : { customerId }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -591,8 +607,7 @@ export class OrdersService {
       await this.lockProviderForOrder(
         transaction,
         id,
-        { providerId: provider.id },
-        userId,
+        { providerId: provider.id }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -674,8 +689,7 @@ export class OrdersService {
         id,
         {
           providerId: provider.id,
-        },
-        userId,
+        }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -814,13 +828,7 @@ export class OrdersService {
   ) {
     const provider = await this.findProvider(userId, id);
     if (toStatus === ServiceOrderStatus.EN_ROUTE) {
-      const owned = await this.prisma.serviceOrder.findUniqueOrThrow({
-        where: { id },
-        select: { assignedMemberId: true },
-      });
-      // Receiving online is independent of an already accepted member job. Its GPS goes through order tracking.
-      if (!owned.assignedMemberId)
-        await this.eligibility.assertOnline(provider.id);
+      await this.eligibility.assertOnline(provider.id);
     }
     const order = await this.prisma.$transaction(async (transaction) => {
       await this.lockProviderForOrder(
@@ -828,8 +836,7 @@ export class OrdersService {
         id,
         {
           providerId: provider.id,
-        },
-        userId,
+        }
       );
       await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
@@ -841,7 +848,6 @@ export class OrdersService {
           addressLatitude: true,
           addressLongitude: true,
           expectedStartAt: true,
-          assignedMemberId: true,
           scheduledAt: true,
           cancellationRequest: { select: { status: true } },
           evidence: { select: { type: true } },
@@ -892,8 +898,7 @@ export class OrdersService {
           transaction,
           provider.id,
           id,
-          current.expectedStartAt,
-          current.assignedMemberId,
+          current.expectedStartAt
         );
       }
       if (
@@ -1000,25 +1005,18 @@ export class OrdersService {
     transaction: Prisma.TransactionClient,
     id: string,
     owner: { providerId: string } | { customerId: string },
-    actorUserId?: string,
   ) {
     const order = await transaction.serviceOrder.findFirst({
       where: { id, ...owner },
       select: {
         providerId: true,
-        assignedMemberId: true,
-        assignedMemberVersion: true,
-        assignedMemberUserId: true,
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
     await this.calendar.lockProvider(
       transaction,
-      order.providerId,
-      order.assignedMemberId,
+      order.providerId
     );
-    if (actorUserId)
-      await assertAssignedMemberActive(transaction, order, actorUserId);
     await this.calendar.releaseExpired(
       transaction,
       order.providerId,

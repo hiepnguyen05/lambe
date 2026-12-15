@@ -41,43 +41,8 @@ export class ChatQueryService {
 
   async inbox(userId: string, query: InboxQueryDto) {
     const limit = query.limit ?? 20;
-    const member =
-      query.view === 'provider'
-        ? await this.prisma.providerMember.findFirst({
-            where: { userId, status: 'ACTIVE', canProvideServices: true },
-            select: { id: true, membershipVersion: true },
-          })
-        : null;
     const side: Prisma.ChatConversationWhereInput =
-      query.view === 'customer'
-        ? { customerId: userId }
-        : {
-            OR: [
-              { provider: { userId } },
-              ...(member
-                ? [
-                    {
-                      bookingOrder: {
-                        assignedMemberUserId: userId,
-                        assignedMemberId: member.id,
-                        assignedMemberVersion: member.membershipVersion,
-                        assignedMember: {
-                          id: member.id,
-                          membershipVersion: member.membershipVersion,
-                          status: 'ACTIVE' as const,
-                          canProvideServices: true,
-                          user: { status: 'ACTIVE' as const },
-                          provider: {
-                            status: 'ACTIVE' as const,
-                            user: { status: 'ACTIVE' as const },
-                          },
-                        },
-                      },
-                    },
-                  ]
-                : []),
-            ],
-          };
+      query.view === 'customer' ? { customerId: userId } : { provider: { userId } };
     let boundary: { lastMessageAt: Date; id: string } | undefined;
     if (query.cursor) {
       try {

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/app_cached_image.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
 
 import '../../../domain/entities/partner_profile_entity.dart';
 
@@ -342,26 +342,32 @@ class PartnerProfileHeaderCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.visibility_outlined,
-                                color: AppColors.primary,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Xem hồ sơ công khai (Khách xem)',
-                                style: theme.textTheme.labelMedium?.copyWith(
+                          Expanded(
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.visibility_outlined,
                                   color: AppColors.primary,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
+                                  size: 18,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Xem hồ sơ công khai (Khách xem)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           const Icon(
                             Icons.arrow_forward_ios_rounded,
                             color: AppColors.outline,

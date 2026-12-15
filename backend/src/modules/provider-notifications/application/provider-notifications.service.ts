@@ -12,8 +12,6 @@ const noticeSelect = {
   id: true,
   providerId: true,
   event: true,
-  memberId: true,
-  membershipVersion: true,
   readAt: true,
   resolvedAt: true,
   createdAt: true,
@@ -134,9 +132,7 @@ export class ProviderNotificationsService {
       deepLink:
         row.event === 'WALLET_LOW_BALANCE'
           ? '/provider/wallet'
-          : row.memberId
-            ? `/provider/members/${row.memberId}`
-            : '/provider/account',
+          : '/provider/account',
     };
   }
 }

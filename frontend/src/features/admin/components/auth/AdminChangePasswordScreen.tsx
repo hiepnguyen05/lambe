@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom'
 import { KeyRound, Loader2 } from 'lucide-react'
 import { apiRequest } from '../../../../lib/api-client'
 import { ROUTES } from '../../../../app/routes'
-import { useAdminAuth } from '../../hooks/useAdminAuth'
+import { useAdminAuth } from '../../hooks/auth/useAdminAuth'
 
 export function AdminChangePasswordScreen() {
   const { account, logout } = useAdminAuth()

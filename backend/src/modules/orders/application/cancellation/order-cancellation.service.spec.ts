@@ -10,7 +10,11 @@ describe('OrderCancellationService support stale cancellation', () => {
     assignedMemberUserId: null,
     provider: { userId: 'provider-user-id' },
     status: ServiceOrderStatus.ARRIVED,
+    expectedStartAt: new Date(Date.now() - 4 * 60 * 60_000),
+    arrivedAt: new Date(Date.now() - 2 * 60 * 60_000),
+    updatedAt: new Date(Date.now() - 2 * 60 * 60_000),
     cancellationRequest: null,
+    rescheduleRequests: [],
   };
 
   function fixture() {
@@ -37,6 +41,7 @@ describe('OrderCancellationService support stale cancellation', () => {
     };
     const prisma = {
       $transaction: jest.fn((fn: (client: unknown) => unknown) => fn(tx)),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: order.id }]),
     };
     const wallet = { release: jest.fn().mockResolvedValue(undefined) };
     const calendar = {
@@ -108,6 +113,60 @@ describe('OrderCancellationService support stale cancellation', () => {
         {},
       ),
     ).rejects.toThrow('Trạng thái đơn không còn phù hợp');
+    expect(wallet.release).not.toHaveBeenCalled();
+  });
+
+  it('automatically cancels an overdue unstarted order and releases its hold', async () => {
+    const { service, tx, wallet, calendar } = fixture();
+    await service.cancelUnstartedOverdueOrders();
+    expect(wallet.release).toHaveBeenCalledWith(
+      tx,
+      order,
+      'UNSTARTED_ORDER_TIMEOUT',
+    );
+    expect(calendar.release).toHaveBeenCalledWith(tx, order.id);
+    const [update] = tx.serviceOrder.update.mock.calls[0] as unknown as [
+      { data: { status: string } },
+    ];
+    const [closedAlerts] = tx.orderOperationalAlert.updateMany.mock
+      .calls[0] as unknown as [{ data: { status: string } }];
+    expect(update.data.status).toBe(ServiceOrderStatus.CANCELLED);
+    expect(closedAlerts.data.status).toBe('RESOLVED');
+    expect(tx.orderNotification.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not automatically cancel an order that started before the worker locked it', async () => {
+    const { service, tx, wallet } = fixture();
+    tx.serviceOrder.findFirst.mockResolvedValue({
+      ...order,
+      status: ServiceOrderStatus.IN_PROGRESS,
+    });
+    await service.cancelUnstartedOverdueOrders();
+    expect(wallet.release).not.toHaveBeenCalled();
+    expect(tx.serviceOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('gives an arrived provider an hour and leaves pending cancellation to support', async () => {
+    const { service, tx, wallet } = fixture();
+    tx.serviceOrder.findFirst.mockResolvedValue({
+      ...order,
+      arrivedAt: new Date(Date.now() - 30 * 60_000),
+    });
+    await service.cancelUnstartedOverdueOrders();
+    expect(wallet.release).not.toHaveBeenCalled();
+
+    tx.serviceOrder.findFirst.mockResolvedValue({
+      ...order,
+      cancellationRequest: { status: 'SUPPORT_REVIEW' },
+    });
+    await service.cancelUnstartedOverdueOrders();
+    expect(wallet.release).not.toHaveBeenCalled();
+
+    tx.serviceOrder.findFirst.mockResolvedValue({
+      ...order,
+      rescheduleRequests: [{ status: 'PENDING' }],
+    });
+    await service.cancelUnstartedOverdueOrders();
     expect(wallet.release).not.toHaveBeenCalled();
   });
 });

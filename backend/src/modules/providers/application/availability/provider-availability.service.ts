@@ -87,14 +87,15 @@ export class ProviderAvailabilityService {
 
   async getStatus(userId: string) {
     const provider = await this.findProvider(userId);
-    const session = await this.prisma.providerAvailabilitySession.findFirst({
-      where: { providerId: provider.id, endedAt: null },
-      orderBy: { startedAt: 'desc' },
-      select: { id: true, startedAt: true, lastHeartbeatAt: true },
-    });
     const blocker = this.receivingBlocker(provider);
-    const online =
-      !blocker && session ? await this.locations.isOnline(provider.id) : false;
+    const session = blocker
+      ? null
+      : await this.prisma.providerAvailabilitySession.findFirst({
+          where: { providerId: provider.id, endedAt: null },
+          orderBy: { startedAt: 'desc' },
+          select: { id: true, startedAt: true, lastHeartbeatAt: true },
+        });
+    const online = session ? await this.locations.isOnline(provider.id) : false;
     return {
       success: true,
       data: {

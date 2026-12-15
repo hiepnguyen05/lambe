@@ -6,7 +6,12 @@ import '../../domain/exceptions/auth_flow_exception.dart';
 import './auth_identity_datasource.dart';
 
 class FirebaseAuthIdentityDataSource implements AuthIdentityDataSource {
+  static const String _googleServerClientId =
+      '430572073413-9lsv8a7gd88duqris9v92g5di18hqd68.apps.googleusercontent.com';
+  static Future<void>? _googleInitFuture;
+
   final FirebaseAuth? _providedFirebaseAuth;
+  final GoogleSignIn? _providedGoogleSignIn;
   final GoogleSignIn _googleSignIn;
   final FacebookAuth _facebookAuth;
 
@@ -18,8 +23,24 @@ class FirebaseAuthIdentityDataSource implements AuthIdentityDataSource {
     GoogleSignIn? googleSignIn,
     FacebookAuth? facebookAuth,
   }) : _providedFirebaseAuth = firebaseAuth,
+       _providedGoogleSignIn = googleSignIn,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
        _facebookAuth = facebookAuth ?? FacebookAuth.instance;
+
+  Future<void> _ensureGoogleSignInInitialized() async {
+    if (_providedGoogleSignIn != null) return;
+    final pending = _googleInitFuture ??= _googleSignIn.initialize(
+      serverClientId: _googleServerClientId,
+    );
+    try {
+      await pending;
+    } catch (_) {
+      if (identical(_googleInitFuture, pending)) {
+        _googleInitFuture = null;
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<void> sendOtp(
@@ -68,6 +89,7 @@ class FirebaseAuthIdentityDataSource implements AuthIdentityDataSource {
   @override
   Future<String?> signInWithGoogle() async {
     try {
+      await _ensureGoogleSignInInitialized();
       final googleUser = await _googleSignIn.authenticate();
       final credential = GoogleAuthProvider.credential(
         idToken: googleUser.authentication.idToken,
@@ -108,9 +130,15 @@ class FirebaseAuthIdentityDataSource implements AuthIdentityDataSource {
 
   @override
   Future<void> signOut() async {
-    await _firebaseAuth.signOut();
-    await _facebookAuth.logOut();
-    await _googleSignIn.signOut();
+    for (final signOutStep in <Future<void> Function()>[
+      _firebaseAuth.signOut,
+      _facebookAuth.logOut,
+      _googleSignIn.signOut,
+    ]) {
+      try {
+        await signOutStep();
+      } catch (_) {}
+    }
   }
 
   Future<void> _authenticateWithCredential(

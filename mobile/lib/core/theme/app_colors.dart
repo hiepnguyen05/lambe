@@ -65,4 +65,9 @@ class AppColors {
   static const Color starAmber = Color(0xFFF59E0B);
   static const Color hotBadgeBg = Color(0xFFFEF3C7);
   static const Color hotBadgeText = Color(0xFF92400E);
+
+  // Category & Service Icon Tokens (matching Web bg-teal-50 / border-teal-100 / #0F766E)
+  static const Color categoryIconBg = Color(0xFFF0FDFA);
+  static const Color categoryIconBorder = Color(0xFFCCFBF1);
+  static const Color categoryIconFg = Color(0xFF0F766E);
 }

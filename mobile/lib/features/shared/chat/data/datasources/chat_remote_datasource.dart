@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+
 import 'package:dio/dio.dart';
 
 import 'package:mobile/core/constants/api_endpoints.dart';
@@ -95,15 +97,21 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
         message: message,
       );
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(e, fallback: 'Không thể mở cuộc trò chuyện.'),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể mở cuộc trò chuyện.',
       );
     }
   }
 
   @override
   Future<({List<ChatConversationEntity> conversations, String? nextCursor})>
-  getInbox({required String view, String? cursor, int limit = 20}) async {
+  getInbox({
+    required String view,
+    String? cursor,
+    int limit = 20,
+    CancelToken? cancelToken,
+  }) async {
     try {
       final response = await _dio.get(
         ApiEndpoints.meConversations,
@@ -112,6 +120,7 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
           if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
           'limit': limit,
         },
+        cancelToken: cancelToken,
       );
       final resMap = response.data is Map<String, dynamic>
           ? response.data as Map<String, dynamic>
@@ -147,8 +156,9 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
 
       return (conversations: conversations, nextCursor: nextCursor);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(e, fallback: 'Không thể tải danh sách tin nhắn.'),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải danh sách tin nhắn.',
       );
     }
   }
@@ -159,6 +169,7 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
     int? beforeSequence,
     int? afterSequence,
     int limit = 50,
+    CancelToken? cancelToken,
   }) async {
     try {
       final response = await _dio.get(
@@ -168,6 +179,7 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
           if (afterSequence != null) 'afterSequence': afterSequence,
           'limit': limit,
         },
+        cancelToken: cancelToken,
       );
       final resMap = response.data is Map<String, dynamic>
           ? response.data as Map<String, dynamic>
@@ -199,7 +211,10 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
 
       return (messages: messages, nextCursor: nextCursor);
     } on DioException catch (e) {
-      throw Exception(ExceptionHandler.extractMessage(e, fallback: 'Không thể tải tin nhắn.'));
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải tin nhắn.',
+      );
     }
   }
 
@@ -227,7 +242,10 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
           : data;
       return ChatMessageEntity.fromJson(messageJson);
     } on DioException catch (e) {
-      throw Exception(ExceptionHandler.extractMessage(e, fallback: 'Không thể gửi tin nhắn.'));
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể gửi tin nhắn.',
+      );
     }
   }
 
@@ -241,12 +259,12 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
       final formData = FormData();
       formData.fields.add(MapEntry('clientMessageId', clientMessageId));
       for (final image in images) {
-        formData.files.add(
-          MapEntry(
-            'files',
-            MultipartFile.fromBytes(image.bytes, filename: image.fileName),
-          ),
-        );
+        final path = image.filePath;
+        final multipart =
+            path != null && path.isNotEmpty && await File(path).exists()
+            ? await MultipartFile.fromFile(path, filename: image.fileName)
+            : MultipartFile.fromBytes(image.bytes, filename: image.fileName);
+        formData.files.add(MapEntry('files', multipart));
       }
       final response = await _dio.post(
         ApiEndpoints.meConversationImages(conversationId),
@@ -258,7 +276,7 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
           : data;
       return ChatMessageEntity.fromJson(messageJson);
     } on DioException catch (e) {
-      throw Exception(ExceptionHandler.extractMessage(e, fallback: 'Không thể gửi ảnh.'));
+      throw ExceptionHandler.extractFailure(e, fallback: 'Không thể gửi ảnh.');
     }
   }
 
@@ -275,7 +293,10 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
       final data = ApiResponseParser.dataMap(response);
       return (data['lastReadSequence'] as num?)?.toInt() ?? lastReadSequence;
     } on DioException catch (e) {
-      throw Exception(ExceptionHandler.extractMessage(e, fallback: 'Không thể cập nhật đã đọc.'));
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể cập nhật đã đọc.',
+      );
     }
   }
 
@@ -288,8 +309,9 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
       final data = ApiResponseParser.dataMap(response);
       return data['blockedByMe'] == true;
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(e, fallback: 'Không thể chặn cuộc trò chuyện.'),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể chặn cuộc trò chuyện.',
       );
     }
   }
@@ -303,7 +325,7 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
       final data = ApiResponseParser.dataMap(response);
       return data['blockedByMe'] != true;
     } on DioException catch (e) {
-      throw Exception(ExceptionHandler.extractMessage(e, fallback: 'Không thể bỏ chặn.'));
+      throw ExceptionHandler.extractFailure(e, fallback: 'Không thể bỏ chặn.');
     }
   }
 
@@ -326,8 +348,9 @@ class DioChatRemoteDataSource implements ChatRemoteDataSource {
       final data = ApiResponseParser.dataMap(response);
       return data['id']?.toString() ?? '';
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(e, fallback: 'Không thể gửi báo cáo vi phạm.'),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể gửi báo cáo vi phạm.',
       );
     }
   }

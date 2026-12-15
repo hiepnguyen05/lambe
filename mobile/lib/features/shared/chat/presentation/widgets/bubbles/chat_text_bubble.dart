@@ -23,7 +23,7 @@ class ChatTextBubble extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 12),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.76,
+          maxWidth: MediaQuery.sizeOf(context).width * 0.76,
         ),
         decoration: BoxDecoration(
           color: isMine ? AppColors.primary : AppColors.surfaceContainerLowest,

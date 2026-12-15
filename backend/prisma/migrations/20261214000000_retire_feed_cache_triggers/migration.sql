@@ -1,0 +1,10 @@
+BEGIN;
+DROP TRIGGER IF EXISTS feed_cache_post_change ON feed_posts;
+DROP TRIGGER IF EXISTS feed_cache_post_services_change ON feed_post_services;
+DROP TRIGGER IF EXISTS feed_cache_provider_change ON provider_profiles;
+DROP TRIGGER IF EXISTS feed_cache_user_change ON users;
+DROP TRIGGER IF EXISTS feed_cache_offering_change ON provider_services;
+DROP TRIGGER IF EXISTS feed_cache_service_change ON services;
+DROP TRIGGER IF EXISTS feed_cache_category_change ON service_categories;
+DROP FUNCTION IF EXISTS queue_feed_cache_change();
+COMMIT;

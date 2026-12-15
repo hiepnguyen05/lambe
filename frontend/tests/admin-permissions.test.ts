@@ -11,6 +11,6 @@ test('admin-only catalog and internal administration stay restricted', () => {
 test('operational roles match backend access', () => {
   assert.equal(canAccessFeature(['SUPPORT'], 'orderAlerts'), true)
   assert.equal(canAccessFeature(['MODERATOR'], 'orderAlerts'), false)
-  assert.equal(canAccessFeature(['KYC_REVIEWER'], 'memberKyc'), true)
+  assert.equal(canAccessFeature(['KYC_REVIEWER'], 'providerApplications'), true)
   assert.equal(canAccessFeature(['SERVICE_REVIEWER'], 'serviceChanges'), true)
 })

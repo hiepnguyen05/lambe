@@ -38,13 +38,12 @@ class _ServiceShimmerSkeletonState extends State<ServiceShimmerSkeleton>
     return FadeTransition(
       opacity: _opacityAnim,
       child: RepaintBoundary(
-        child: ListView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          itemCount: 4,
-          itemBuilder: (context, index) {
-            return Container(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(4, (_) {
+              return Container(
               margin: const EdgeInsets.only(bottom: 14),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -124,8 +123,9 @@ class _ServiceShimmerSkeletonState extends State<ServiceShimmerSkeleton>
                   ),
                 ],
               ),
-            );
-          },
+              );
+            }),
+          ),
         ),
       ),
     );

@@ -1,5 +1,5 @@
 import { Search, X, FilterX } from 'lucide-react';
-import { useAdminCategories } from '../../../hooks/useAdminCategories';
+import { useAdminCategories } from '../../../hooks/catalog/useAdminCategories';
 
 interface ServiceFiltersProps {
   searchQuery: string;

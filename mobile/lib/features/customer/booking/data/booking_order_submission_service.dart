@@ -96,11 +96,9 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
           .map((v) => VoucherEntity.fromJson(v))
           .toList();
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể lấy danh sách ưu đãi khả dụng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể lấy danh sách ưu đãi khả dụng.',
       );
     }
   }
@@ -148,11 +146,9 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
               'Thợ không thể nhận đơn vào khung giờ này.',
         );
       }
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể lấy báo giá dịch vụ, vui lòng thử lại.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể lấy báo giá dịch vụ, vui lòng thử lại.',
       );
     }
   }
@@ -214,11 +210,9 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
       return order;
     } on DioException catch (e) {
       if (e.response?.statusCode == 409) resetIdempotencyKey();
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể đặt lịch, vui lòng thử lại.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể đặt lịch, vui lòng thử lại.',
       );
     }
   }

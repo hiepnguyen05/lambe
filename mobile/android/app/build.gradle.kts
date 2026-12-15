@@ -34,6 +34,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    androidResources {
+        localeFilters += listOf("vi", "en")
+    }
+
     defaultConfig {
         applicationId = "com.lambe.mobile"
         // You can update the following values to match your application needs.

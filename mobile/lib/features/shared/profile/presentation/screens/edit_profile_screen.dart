@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_cached_image.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../utils/profile_avatar_uploader.dart';
@@ -47,18 +47,26 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
 
     setState(() => _isSavingProfile = true);
-    await ref
-        .read(authNotifierProvider.notifier)
-        .updateProfile(
-          fullName: _nameController.text.trim(),
-          gender: _selectedGender,
-        );
+    try {
+      await ref
+          .read(authNotifierProvider.notifier)
+          .updateProfile(
+            fullName: _nameController.text.trim(),
+            gender: _selectedGender,
+          );
+    } finally {
+      if (mounted) {
+        setState(() => _isSavingProfile = false);
+      }
+    }
     if (!mounted) return;
-    setState(() => _isSavingProfile = false);
 
     final state = ref.read(authNotifierProvider);
     if (state.hasError) {
-      AppDialog.showErrorDialog(context, message: state.error.toString());
+      AppDialog.showErrorDialog(
+        context,
+        message: state.error.toString().replaceFirst('Exception: ', ''),
+      );
     } else {
       AppDialog.showMessageDialog(
         context,
@@ -71,16 +79,21 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(authNotifierProvider, (_, next) {
+      final loadedUser = next.valueOrNull;
+      if (!_seededFromUser && loadedUser != null) {
+        _seededFromUser = true;
+        if (_nameController.text.isEmpty && loadedUser.fullName != null) {
+          _nameController.text = loadedUser.fullName!;
+        }
+        if (_selectedGender == null && loadedUser.gender != null) {
+          setState(() => _selectedGender = loadedUser.gender);
+        }
+      }
+    });
+
     final authState = ref.watch(authNotifierProvider);
     final user = authState.valueOrNull;
-
-    if (!_seededFromUser && user != null) {
-      _seededFromUser = true;
-      if (_nameController.text.isEmpty && user.fullName != null) {
-        _nameController.text = user.fullName!;
-      }
-      _selectedGender ??= user.gender;
-    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -115,7 +128,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               child: Row(
                 children: [
                   GestureDetector(
-                    onTap: authState.isLoading
+                    onTap: (authState.isLoading || _isSavingProfile)
                         ? null
                         : () => pickAndUploadProfileAvatar(context, ref),
                     child: Stack(
@@ -219,7 +232,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         ),
                         const SizedBox(height: 8),
                         InkWell(
-                          onTap: authState.isLoading
+                          onTap: (authState.isLoading || _isSavingProfile)
                               ? null
                               : () => pickAndUploadProfileAvatar(context, ref),
                           borderRadius: BorderRadius.circular(20),

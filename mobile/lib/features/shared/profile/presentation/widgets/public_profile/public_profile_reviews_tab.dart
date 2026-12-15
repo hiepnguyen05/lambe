@@ -4,15 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/error/app_failure.dart';
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
 import 'package:mobile/features/provider/reviews/data/provider_reviews_repository.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
 
 class PublicProfileReviewsTab extends ConsumerStatefulWidget {
   final PartnerPublicProfileEntity profile;
+  final bool asSliver;
 
   const PublicProfileReviewsTab({
     super.key,
     required this.profile,
+    this.asSliver = false,
   });
 
   @override
@@ -123,7 +126,7 @@ class _PublicProfileReviewsTabState
     final profile = widget.profile;
     final reviews = _reviews;
 
-    return Column(
+    final headerWidget = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Summary Rating Header
@@ -213,40 +216,96 @@ class _PublicProfileReviewsTabState
             ],
           ),
         ),
-
         const SizedBox(height: 14),
+      ],
+    );
 
-        // Reviews List
-        if (reviews.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: AppColors.outlineVariant.withValues(alpha: 0.3),
+    final emptyReviewsWidget = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppColors.outlineVariant.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.rate_review_outlined,
+            size: 40,
+            color: AppColors.outline.withValues(alpha: 0.6),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Chuyên viên chưa có đánh giá nào từ khách hàng.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final footerWidgets = <Widget>[
+      if (_loadError != null) ...[
+        const SizedBox(height: 10),
+        Text(
+          _loadError!,
+          style: const TextStyle(fontSize: 12, color: AppColors.error),
+        ),
+      ],
+      if (_canLoadMore) ...[
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            onPressed: _loadingMore ? null : _loadMore,
+            child: _loadingMore
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(_loadError != null ? 'Thử lại' : 'Xem thêm đánh giá'),
+          ),
+        ),
+      ],
+    ];
+
+    if (widget.asSliver) {
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(child: headerWidget),
+          if (reviews.isEmpty)
+            SliverToBoxAdapter(child: emptyReviewsWidget)
+          else ...[
+            SliverList.separated(
+              itemCount: reviews.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) => _buildReviewCard(reviews[index]),
+            ),
+            if (footerWidgets.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: footerWidgets,
+                ),
               ),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.rate_review_outlined,
-                  size: 40,
-                  color: AppColors.outline.withValues(alpha: 0.6),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Chuyên viên chưa có đánh giá nào từ khách hàng.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          )
+          ],
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        headerWidget,
+        if (reviews.isEmpty)
+          emptyReviewsWidget
         else ...[
           ListView.separated(
             shrinkWrap: true,
@@ -258,29 +317,7 @@ class _PublicProfileReviewsTabState
               return _buildReviewCard(review);
             },
           ),
-          if (_loadError != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              _loadError!,
-              style: const TextStyle(fontSize: 12, color: AppColors.error),
-            ),
-          ],
-          if (_canLoadMore) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: _loadingMore ? null : _loadMore,
-                child: _loadingMore
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(_loadError != null ? 'Thử lại' : 'Xem thêm đánh giá'),
-              ),
-            ),
-          ],
+          ...footerWidgets,
         ],
       ],
     );
@@ -319,11 +356,12 @@ class _PublicProfileReviewsTabState
                 child: ClipOval(
                   child: review.customerAvatar != null &&
                           review.customerAvatar!.isNotEmpty
-                      ? Image.network(
-                          review.customerAvatar!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              _buildCustomerAvatarFallback(review.customerName),
+                      ? AppCachedImage.avatar(
+                          imageUrl: review.customerAvatar,
+                          size: 36,
+                          errorWidget: _buildCustomerAvatarFallback(
+                            review.customerName,
+                          ),
                         )
                       : _buildCustomerAvatarFallback(review.customerName),
                 ),

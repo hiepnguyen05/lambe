@@ -61,10 +61,14 @@ final bookingCandidatesProvider =
 
       final dio = ref.watch(dioProvider);
 
+      final cancel = CancelToken();
+      ref.onDispose(cancel.cancel);
+
       if (draft.rematchSourceOrderId case final sourceId?) {
         final response = await dio.get(
           ApiEndpoints.rematchCandidates(sourceId),
           queryParameters: {'radiusKm': 30, 'limit': 20},
+          cancelToken: cancel,
         );
         final data = ApiResponseParser.dataMap(response);
         final list = data['candidates'] as List<dynamic>? ?? const [];
@@ -82,8 +86,6 @@ final bookingCandidatesProvider =
         );
       }
 
-      final cancel = CancelToken();
-      ref.onDispose(() => cancel.cancel());
       return ref
           .watch(providerDiscoveryRepositoryProvider)
           .search(

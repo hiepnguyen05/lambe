@@ -32,35 +32,6 @@ enum Gender {
 
 enum ProviderType {
   INDIVIDUAL
-  ORGANIZATION
-}
-
-enum ProviderMemberRole {
-  OWNER
-  WORKER
-}
-
-enum ProviderMemberStatus {
-  PENDING_VERIFICATION
-  ACTIVE
-  SUSPENDED
-  LEFT
-}
-
-enum ProviderMemberInvitationStatus {
-  PENDING
-  ACCEPTED
-  DECLINED
-  EXPIRED
-  REVOKED
-}
-
-enum ProviderMemberVerificationStatus {
-  DRAFT
-  PENDING_REVIEW
-  NEEDS_CHANGES
-  APPROVED
-  REJECTED
 }
 
 enum ProviderApplicationStatus {
@@ -123,50 +94,6 @@ enum ProviderServiceChangeStatus {
   APPROVED
   REJECTED
   WITHDRAWN
-}
-
-enum FeedPostStatus {
-  PUBLISHED
-  HIDDEN
-  DELETED
-}
-
-enum FeedModerationStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum FeedRecommendationStatus {
-  INELIGIBLE
-  ELIGIBLE
-}
-
-enum FeedOrganizationReviewStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum FeedMediaKind {
-  IMAGE
-  VIDEO
-}
-
-enum FeedReportReason {
-  SPAM
-  INAPPROPRIATE
-  PRIVACY
-  MISLEADING
-  OTHER
-}
-
-enum FeedReportResolution {
-  DISMISSED
-  POST_HIDDEN
-  NO_VIOLATION
-  CONTENT_RESTRICTED
-  CONTENT_REMOVED
 }
 
 enum ChatMessageKind {
@@ -380,52 +307,40 @@ enum WalletTopUpStatus {
 }
 
 model User {
-  guidanceProgress            UserGuidanceProgress[]
-  feedNotices                 FeedNotice[]
-  feedCommentReports          FeedCommentReport[]
-  id                          String                     @id @default(uuid())
-  phone                       String                     @unique
-  firebaseUid                 String?                    @unique
-  phoneVerifiedAt             DateTime                   @default(now())
-  fullName                    String?
-  avatarUrl                   String?
-  avatarPublicId              String?
-  status                      UserStatus                 @default(ACTIVE)
-  createdAt                   DateTime                   @default(now())
-  updatedAt                   DateTime                   @updatedAt
-  roles                       UserRoleAssignment[]
-  providerApplications        ProviderApplication[]
-  providerProfile             ProviderProfile?
-  providerMemberships         ProviderMember[]
-  sentProviderInvitations     ProviderMemberInvitation[] @relation("ProviderInvitationSender")
-  answeredProviderInvitations ProviderMemberInvitation[] @relation("ProviderInvitationResponder")
-  providerIdentityClaims      ProviderIdentityClaim[]
-  customerProfile             CustomerProfile?
-  customerAddresses           CustomerAddress[]
-  customerOrders              ServiceOrder[]             @relation("CustomerOrders")
-  voucherRedemptions          VoucherRedemption[]
-  orderNotifications          OrderNotification[]
-  safetyReports               OrderSafetyReport[]
-  safetyEvidence              OrderSafetyEvidence[]
-  orderReviews                OrderReview[]
-  auditLogs                   AuditLog[]
-  sessions                    UserSession[]
-  pushDevices                 UserPushDevice[]
-  pushOutbox                  PushOutbox[]
-  providerAccountSignal       ProviderAccountSignal?
-  customerChats               ChatConversation[]         @relation("CustomerChats")
-  sentChatMessages            ChatMessage[]              @relation("ChatSender")
-  chatParticipantStates       ChatParticipantState[]
-  chatReports                 ChatReport[]
-  aiConversations             AiConversation[]
-  aiActionEvents              AiActionEvent[]
-  aiUsageEntries              AiUsageEntry[]
-  feedLikes                   FeedLike[]
-  feedSaves                   FeedSave[]
-  feedComments                FeedComment[]
-  feedReports                 FeedReport[]
-  feedEngagements             FeedEngagement[]
-  providerFollows             ProviderFollow[]
+  guidanceProgress       UserGuidanceProgress[]
+  id                     String                  @id @default(uuid())
+  phone                  String                  @unique
+  firebaseUid            String?                 @unique
+  phoneVerifiedAt        DateTime                @default(now())
+  fullName               String?
+  avatarUrl              String?
+  avatarPublicId         String?
+  status                 UserStatus              @default(ACTIVE)
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  roles                  UserRoleAssignment[]
+  providerApplications   ProviderApplication[]
+  providerProfile        ProviderProfile?
+  providerIdentityClaims ProviderIdentityClaim[]
+  customerProfile        CustomerProfile?
+  customerAddresses      CustomerAddress[]
+  customerOrders         ServiceOrder[]          @relation("CustomerOrders")
+  voucherRedemptions     VoucherRedemption[]
+  orderNotifications     OrderNotification[]
+  safetyReports          OrderSafetyReport[]
+  safetyEvidence         OrderSafetyEvidence[]
+  orderReviews           OrderReview[]
+  auditLogs              AuditLog[]
+  sessions               UserSession[]
+  pushDevices            UserPushDevice[]
+  pushOutbox             PushOutbox[]
+  customerChats          ChatConversation[]      @relation("CustomerChats")
+  sentChatMessages       ChatMessage[]           @relation("ChatSender")
+  chatParticipantStates  ChatParticipantState[]
+  chatReports            ChatReport[]
+  aiConversations        AiConversation[]
+  aiActionEvents         AiActionEvent[]
+  aiUsageEntries         AiUsageEntry[]
 
   @@map("users")
 }
@@ -629,7 +544,6 @@ model InternalAccount {
   serviceSuggestionsReviewed     ProviderServiceSuggestion[]
   providerServiceChangesReviewed ProviderServiceChangeRequest[]
   closedSafetyIncidents          OrderSafetyIncident[]          @relation("SafetyIncidentClosedBy")
-  feedReportsReviewed            FeedReport[]                   @relation("FeedReportReviewedBy")
   orderAlertsAcknowledged        OrderOperationalAlert[]        @relation("OrderAlertAcknowledgedBy")
   orderAlertsResolved            OrderOperationalAlert[]        @relation("OrderAlertResolvedBy")
 
@@ -866,43 +780,38 @@ model CustomerAddress {
 }
 
 model ProviderApplication {
-  id                         String                               @id @default(uuid())
-  userId                     String
-  providerType               ProviderType
-  status                     ProviderApplicationStatus            @default(DRAFT)
-  revisionNumber             Int                                  @default(0)
-  legalFullName              String?
-  birthDate                  DateTime?                            @db.Date
-  gender                     Gender?
-  email                      String?
-  biography                  String?
-  nationalIdEncrypted        String?
-  nationalIdHash             String?
-  nationalIdLast4            String?
-  experienceYears            Int?
-  organizationName           String?
-  taxCode                    String?
-  businessRegistrationNumber String?
-  registeredAddress          String?
-  representativeName         String?
-  submittedAt                DateTime?
-  reviewedAt                 DateTime?
-  reviewedById               String?
-  decisionReason             String?
-  withdrawnAt                DateTime?
-  createdAt                  DateTime                             @default(now())
-  updatedAt                  DateTime                             @updatedAt
-  user                       User                                 @relation(fields: [userId], references: [id], onDelete: Restrict)
-  reviewedBy                 InternalAccount?                     @relation("ProviderApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
-  revisions                  ProviderApplicationRevision[]
-  checks                     ProviderApplicationCheck[]
-  documents                  ProviderApplicationDocument[]
-  services                   ProviderApplicationService[]
-  serviceSuggestions         ProviderServiceSuggestion[]
-  termsAcceptances           ProviderApplicationTermsAcceptance[]
-  grantedRoles               UserRoleAssignment[]
-  providerProfile            ProviderProfile?
-  providerServices           ProviderService[]
+  id                  String                               @id @default(uuid())
+  userId              String
+  providerType        ProviderType
+  status              ProviderApplicationStatus            @default(DRAFT)
+  revisionNumber      Int                                  @default(0)
+  legalFullName       String?
+  birthDate           DateTime?                            @db.Date
+  gender              Gender?
+  email               String?
+  biography           String?
+  nationalIdEncrypted String?
+  nationalIdHash      String?
+  nationalIdLast4     String?
+  experienceYears     Int?
+  submittedAt         DateTime?
+  reviewedAt          DateTime?
+  reviewedById        String?
+  decisionReason      String?
+  withdrawnAt         DateTime?
+  createdAt           DateTime                             @default(now())
+  updatedAt           DateTime                             @updatedAt
+  user                User                                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reviewedBy          InternalAccount?                     @relation("ProviderApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  revisions           ProviderApplicationRevision[]
+  checks              ProviderApplicationCheck[]
+  documents           ProviderApplicationDocument[]
+  services            ProviderApplicationService[]
+  serviceSuggestions  ProviderServiceSuggestion[]
+  termsAcceptances    ProviderApplicationTermsAcceptance[]
+  grantedRoles        UserRoleAssignment[]
+  providerProfile     ProviderProfile?
+  providerServices    ProviderService[]
 
   @@index([userId, status])
   @@index([status, submittedAt])
@@ -1065,8 +974,6 @@ model ProviderApplicationTermsAcceptance {
 }
 
 model ProviderProfile {
-  feedPostingBlocked       Boolean                           @default(false)
-  feedPostingBlockReason   String?                           @db.VarChar(500)
   id                       String                            @id @default(uuid())
   userId                   String                            @unique
   sourceApplicationId      String                            @unique
@@ -1081,7 +988,6 @@ model ProviderProfile {
   serviceAreaLongitude     Float?
   serviceRadiusKm          Int?
   setupCompletedAt         DateTime?
-  acceptingMemberOrders    Boolean                           @default(true)
   workingHours             ProviderWorkingHour[]
   availabilitySessions     ProviderAvailabilitySession[]
   createdAt                DateTime                          @default(now())
@@ -1095,210 +1001,12 @@ model ProviderProfile {
   calendarBlocks           ProviderCalendarBlock[]
   chatConversations        ChatConversation[]
   vouchers                 Voucher[]
-  feedPosts                FeedPost[]
   operationalNotifications ProviderOperationalNotification[]
   notificationCounter      ProviderNotificationCounter?
-  followers                ProviderFollow[]
   serviceChangeRequests    ProviderServiceChangeRequest[]
-  members                  ProviderMember[]
-  memberInvitations        ProviderMemberInvitation[]
 
   @@index([status])
   @@map("provider_profiles")
-}
-
-model ProviderMember {
-  id                   String                              @id @default(uuid())
-  providerId           String
-  userId               String
-  role                 ProviderMemberRole
-  status               ProviderMemberStatus                @default(PENDING_VERIFICATION)
-  canProvideServices   Boolean                             @default(false)
-  membershipVersion    Int                                 @default(1)
-  availabilityVersion  Int                                 @default(0)
-  receivingRadiusKm    Int?
-  suspendedAt          DateTime?
-  suspensionReason     String?
-  suspendedFromStatus  ProviderMemberStatus?
-  suspensionSource     String?
-  displayName          String?
-  avatarUrl            String?
-  joinedAt             DateTime                            @default(now())
-  leftAt               DateTime?
-  createdAt            DateTime                            @default(now())
-  updatedAt            DateTime                            @updatedAt
-  provider             ProviderProfile                     @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  user                 User                                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  verifications        ProviderMemberVerification[]
-  services             ProviderMemberService[]
-  workingHours         ProviderMemberWorkingHour[]
-  timeOffs             ProviderMemberTimeOff[]
-  availabilitySessions ProviderMemberAvailabilitySession[]
-  assignedOrders       ServiceOrder[]
-  orderReviews         OrderReview[]
-  feedPosts            FeedPost[]
-  calendarBlocks       ProviderCalendarBlock[]
-
-  // A partial unique index in SQL reserves one serving membership per user.
-  @@unique([providerId, userId])
-  @@index([userId, status])
-  @@index([providerId, status, role])
-  @@index([providerId, joinedAt, id])
-  @@map("provider_members")
-}
-
-model ProviderMemberService {
-  id                String          @id @default(uuid())
-  memberId          String
-  membershipVersion Int
-  providerServiceId String
-  enabled           Boolean         @default(true)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
-  member            ProviderMember  @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  providerService   ProviderService @relation(fields: [providerServiceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-
-  @@unique([memberId, membershipVersion, providerServiceId], map: "provider_member_services_assignment_key")
-  @@index([providerServiceId, enabled])
-  @@map("provider_member_services")
-}
-
-model ProviderMemberWorkingHour {
-  id                String         @id @default(uuid())
-  memberId          String
-  membershipVersion Int
-  dayOfWeek         Int
-  startMinute       Int
-  endMinute         Int
-  member            ProviderMember @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-
-  @@unique([memberId, membershipVersion, dayOfWeek, startMinute], map: "provider_member_hours_start_key")
-  @@map("provider_member_working_hours")
-}
-
-model ProviderMemberTimeOff {
-  id                String         @id @default(uuid())
-  memberId          String
-  membershipVersion Int
-  startAt           DateTime
-  endAt             DateTime
-  reason            String?
-  cancelledAt       DateTime?
-  createdAt         DateTime       @default(now())
-  member            ProviderMember @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-
-  // Match the 63-byte PostgreSQL index name from the additive migration.
-  @@index([memberId, membershipVersion, startAt, endAt], map: "provider_member_time_offs_memberId_membershipVersion_startAt_en")
-  @@map("provider_member_time_offs")
-}
-
-model ProviderMemberAvailabilitySession {
-  id                String         @id @default(uuid())
-  memberId          String
-  membershipVersion Int
-  version           Int
-  startedAt         DateTime       @default(now())
-  lastHeartbeatAt   DateTime       @default(now())
-  lastCapturedAt    DateTime
-  endedAt           DateTime?
-  endReason         String?
-  member            ProviderMember @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-
-  @@unique([memberId, version])
-  @@index([memberId, endedAt])
-  @@index([endedAt, lastHeartbeatAt], map: "provider_member_availability_sessions_endedAt_lastHeartbeatAt_i")
-  @@map("provider_member_availability_sessions")
-}
-
-model ProviderMemberVerification {
-  id                          String                               @id @default(uuid())
-  memberId                    String
-  membershipVersion           Int
-  status                      ProviderMemberVerificationStatus     @default(DRAFT)
-  revisionNumber              Int                                  @default(0)
-  legalFullName               String?
-  birthDate                   DateTime?                            @db.Date
-  gender                      Gender?
-  experienceYears             Int?
-  nationalIdEncrypted         String?
-  nationalIdHash              String?
-  nationalIdLast4             String?
-  requestedProviderServiceIds String[]                             @default([])
-  termsVersion                String?
-  termsAcceptedAt             DateTime?
-  submittedAt                 DateTime?
-  reviewedAt                  DateTime?
-  reviewedById                String?
-  decisionReason              String?
-  createdAt                   DateTime                             @default(now())
-  updatedAt                   DateTime                             @updatedAt
-  member                      ProviderMember                       @relation(fields: [memberId], references: [id], onDelete: Restrict)
-  documents                   ProviderMemberDocument[]
-  revisions                   ProviderMemberVerificationRevision[]
-
-  @@unique([memberId, membershipVersion])
-  @@index([status, submittedAt, id])
-  @@map("provider_member_verifications")
-}
-
-model ProviderMemberDocument {
-  id                String                     @id @default(uuid())
-  verificationId    String
-  type              ProviderDocumentType
-  providerServiceId String?
-  publicId          String                     @unique
-  fileFormat        String
-  deliveryType      String                     @default("authenticated")
-  expiresAt         DateTime?
-  status            ReviewStatus               @default(PENDING)
-  reviewNote        String?
-  reviewedAt        DateTime?
-  reviewedById      String?
-  supersededAt      DateTime?
-  createdAt         DateTime                   @default(now())
-  verification      ProviderMemberVerification @relation(fields: [verificationId], references: [id], onDelete: Restrict)
-  providerService   ProviderService?           @relation(fields: [providerServiceId], references: [id], onDelete: Restrict)
-
-  @@index([verificationId, supersededAt, type])
-  @@index([providerServiceId, expiresAt])
-  @@map("provider_member_documents")
-}
-
-model ProviderMemberVerificationRevision {
-  id             String                     @id @default(uuid())
-  verificationId String
-  revisionNumber Int
-  snapshot       Json
-  submittedAt    DateTime                   @default(now())
-  verification   ProviderMemberVerification @relation(fields: [verificationId], references: [id], onDelete: Restrict)
-
-  @@unique([verificationId, revisionNumber], map: "provider_member_verification_revisions_revision_key")
-  @@map("provider_member_verification_revisions")
-}
-
-model ProviderMemberInvitation {
-  id                String                         @id @default(uuid())
-  providerId        String
-  invitedByUserId   String
-  phone             String
-  tokenHash         String                         @unique
-  status            ProviderMemberInvitationStatus @default(PENDING)
-  expiresAt         DateTime
-  respondedByUserId String?
-  respondedAt       DateTime?
-  revokedAt         DateTime?
-  lastSentAt        DateTime                       @default(now())
-  createdAt         DateTime                       @default(now())
-  updatedAt         DateTime                       @updatedAt
-  provider          ProviderProfile                @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  invitedBy         User                           @relation("ProviderInvitationSender", fields: [invitedByUserId], references: [id], onDelete: Restrict)
-  respondedBy       User?                          @relation("ProviderInvitationResponder", fields: [respondedByUserId], references: [id], onDelete: Restrict)
-
-  // SQL also enforces one PENDING invitation per organization and phone.
-  @@index([providerId, createdAt, id])
-  @@index([phone, status, expiresAt])
-  @@index([phone, createdAt, id])
-  @@map("provider_member_invitations")
 }
 
 model ProviderAvailabilitySession {
@@ -1356,19 +1064,17 @@ model ProviderWalletSignal {
 }
 
 model ProviderOperationalNotification {
-  id                String          @id @default(uuid())
-  providerId        String
-  userId            String
-  event             String          @db.VarChar(80)
-  memberId          String?
-  membershipVersion Int?
-  readAt            DateTime?
-  resolvedAt        DateTime?
-  publishedAt       DateTime?
-  pushQueuedAt      DateTime?
-  streamSequence    BigInt?
-  createdAt         DateTime        @default(now())
-  provider          ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  id             String          @id @default(uuid())
+  providerId     String
+  userId         String
+  event          String          @db.VarChar(80)
+  readAt         DateTime?
+  resolvedAt     DateTime?
+  publishedAt    DateTime?
+  pushQueuedAt   DateTime?
+  streamSequence BigInt?
+  createdAt      DateTime        @default(now())
+  provider       ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
 
   @@unique([providerId, streamSequence], map: "provider_notification_stream_key")
   @@index([userId, createdAt, id])
@@ -1377,15 +1083,6 @@ model ProviderOperationalNotification {
   @@index([publishedAt, createdAt])
   @@index([pushQueuedAt, createdAt])
   @@map("provider_operational_notifications")
-}
-
-model ProviderAccountSignal {
-  userId    String   @id
-  updatedAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([updatedAt, userId])
-  @@map("provider_account_signals")
 }
 
 model ProviderNotificationCounter {
@@ -1401,7 +1098,7 @@ model WalletTopUpRequest {
   walletId      String
   amount        Int
   status        WalletTopUpStatus @default(CREATED)
-  provider      String            @default("MOMO")
+  provider      String
   orderId       String            @unique
   requestId     String            @unique
   orderInfo     String
@@ -1444,10 +1141,7 @@ model ProviderService {
   orders              ServiceOrder[]
   chatMessages        ChatMessage[]
   orderAddOns         OrderAddOn[]
-  feedPostLinks       FeedPostService[]
   changeRequests      ProviderServiceChangeRequest[]
-  memberDocuments     ProviderMemberDocument[]
-  memberAssignments   ProviderMemberService[]
 
   @@unique([providerId, serviceId])
   @@index([serviceId, status])
@@ -1502,311 +1196,6 @@ model ProviderServiceChangeDocument {
   @@map("provider_service_change_documents")
 }
 
-model FeedPost {
-  safetyScore                  Int                           @default(0)
-  safetyLabels                 String[]                      @default([])
-  safetyCheckedAt              DateTime?
-  notices                      FeedNotice[]
-  moderationStatus             FeedModerationStatus          @default(PENDING)
-  recommendationStatus         FeedRecommendationStatus      @default(INELIGIBLE)
-  moderationPolicyCode         String?                       @db.VarChar(60)
-  moderationNote               String?                       @db.VarChar(500)
-  moderationReviewedAt         DateTime?
-  moderationReviewedById       String?
-  moderationDecisions          FeedModerationDecision[]
-  moderationAppeals            FeedModerationAppeal[]
-  id                           String                        @id @default(uuid())
-  createdByUserId              String?
-  clientRequestId              String?
-  requestHash                  String?
-  providerId                   String
-  authorMemberId               String?
-  authorMembershipVersion      Int?
-  authorRole                   ProviderMemberRole?
-  authorDisplayName            String?
-  authorAvatarUrl              String?
-  revisionNumber               Int                           @default(1)
-  organizationReviewStatus     FeedOrganizationReviewStatus?
-  organizationReviewedByUserId String?
-  organizationReviewedAt       DateTime?
-  organizationReviewNote       String?                       @db.VarChar(500)
-  caption                      String                        @db.VarChar(2000)
-  includesCustomer             Boolean                       @default(false)
-  status                       FeedPostStatus                @default(PUBLISHED)
-  hasCustomerConsent           Boolean                       @default(false)
-  createdAt                    DateTime                      @default(now())
-  updatedAt                    DateTime                      @updatedAt
-  provider                     ProviderProfile               @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  authorMember                 ProviderMember?               @relation(fields: [authorMemberId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "feed_author_member_fkey")
-  media                        FeedPostMedia[]
-  services                     FeedPostService[]
-  likes                        FeedLike[]
-  saves                        FeedSave[]
-  comments                     FeedComment[]
-  reports                      FeedReport[]
-  engagements                  FeedEngagement[]
-
-  @@unique([createdByUserId, clientRequestId], map: "feed_post_creator_request_key")
-  @@index([status, createdAt(sort: Desc), id(sort: Desc)])
-  @@index([providerId, status, createdAt(sort: Desc)])
-  @@index([authorMemberId, authorMembershipVersion, createdAt, id], map: "feed_author_version_created_idx")
-  @@index([providerId, organizationReviewStatus, createdAt, id], map: "feed_organization_review_created_idx")
-  @@index([moderationStatus, createdAt, id], map: "feed_moderation_queue_idx")
-  @@map("feed_posts")
-}
-
-model FeedModerationDecision {
-  id                   String                   @id @default(uuid())
-  postId               String
-  revisionNumber       Int
-  status               FeedModerationStatus
-  recommendationStatus FeedRecommendationStatus
-  policyCode           String?                  @db.VarChar(60)
-  note                 String?                  @db.VarChar(500)
-  reviewerId           String?
-  source               String                   @db.VarChar(30)
-  createdAt            DateTime                 @default(now())
-  post                 FeedPost                 @relation(fields: [postId], references: [id], onDelete: Restrict)
-
-  @@index([postId, createdAt])
-  @@map("feed_moderation_decisions")
-}
-
-model FeedModerationAppeal {
-  id             String    @id @default(uuid())
-  postId         String
-  revisionNumber Int
-  userId         String
-  reason         String    @db.VarChar(1000)
-  status         String    @default("PENDING") @db.VarChar(20)
-  reviewedById   String?
-  reviewedAt     DateTime?
-  note           String?   @db.VarChar(500)
-  createdAt      DateTime  @default(now())
-  post           FeedPost  @relation(fields: [postId], references: [id], onDelete: Restrict)
-
-  @@unique([postId, revisionNumber])
-  @@index([status, createdAt])
-  @@map("feed_moderation_appeals")
-}
-
-model FeedPostMedia {
-  sha256          String?       @db.VarChar(64)
-  deliveryType    String        @default("upload") @db.VarChar(20)
-  id              String        @id @default(uuid())
-  postId          String
-  kind            FeedMediaKind
-  publicId        String        @unique
-  secureUrl       String
-  format          String
-  width           Int?
-  height          Int?
-  durationSeconds Float?
-  position        Int
-  post            FeedPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
-
-  @@unique([postId, position])
-  @@map("feed_post_media")
-}
-
-model FeedEngagement {
-  id            String   @id @default(uuid())
-  userId        String
-  postId        String
-  clientEventId String
-  kind          String   @db.VarChar(30)
-  durationMs    Int?
-  createdAt     DateTime @default(now())
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  post          FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, clientEventId])
-  @@index([userId, createdAt], map: "feed_engagements_user_created_idx")
-  @@index([postId, createdAt], map: "feed_engagements_post_created_idx")
-  @@map("feed_engagements")
-}
-
-model FeedCacheState {
-  id      String @id
-  version BigInt @default(1)
-
-  @@map("feed_cache_state")
-}
-
-model FeedCacheEvent {
-  sequence       BigInt    @id
-  eventType      String    @db.VarChar(60)
-  postId         String?
-  providerId     String?
-  revisionNumber Int?
-  oldCacheKey    String?
-  attempts       Int       @default(0)
-  availableAt    DateTime  @default(now())
-  lockedUntil    DateTime?
-  processedAt    DateTime?
-  createdAt      DateTime  @default(now())
-
-  @@index([processedAt, availableAt, sequence], map: "feed_cache_events_processed_available_idx")
-  @@index([processedAt, createdAt], map: "feed_cache_events_processed_created_idx")
-  @@map("feed_cache_events")
-}
-
-model FeedMediaCleanup {
-  deliveryType String        @default("upload") @db.VarChar(20)
-  id           String        @id @default(uuid())
-  publicId     String        @unique
-  kind         FeedMediaKind
-  attempts     Int           @default(0)
-  availableAt  DateTime      @default(now())
-  lockedUntil  DateTime?
-  completedAt  DateTime?
-  failedAt     DateTime?
-  lastError    String?       @db.VarChar(500)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-
-  @@index([completedAt, failedAt, availableAt])
-  @@map("feed_media_cleanup")
-}
-
-model FeedPostService {
-  postId            String
-  providerServiceId String
-  post              FeedPost        @relation(fields: [postId], references: [id], onDelete: Cascade)
-  providerService   ProviderService @relation(fields: [providerServiceId], references: [id], onDelete: Restrict)
-
-  @@id([postId, providerServiceId])
-  @@index([providerServiceId])
-  @@map("feed_post_services")
-}
-
-model FeedLike {
-  postId    String
-  userId    String
-  createdAt DateTime @default(now())
-  post      FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([postId, userId])
-  @@index([userId, createdAt(sort: Desc)])
-  @@map("feed_likes")
-}
-
-model FeedSave {
-  postId    String
-  userId    String
-  createdAt DateTime @default(now())
-  post      FeedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([postId, userId])
-  @@index([userId, createdAt(sort: Desc)])
-  @@map("feed_saves")
-}
-
-model ProviderFollow {
-  providerId String
-  userId     String
-  createdAt  DateTime        @default(now())
-  provider   ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([providerId, userId])
-  @@index([userId, createdAt(sort: Desc)])
-  @@map("provider_follows")
-}
-
-model FeedComment {
-  moderationHidden Boolean             @default(false)
-  reports          FeedCommentReport[]
-  id               String              @id @default(uuid())
-  postId           String
-  userId           String
-  parentId         String?
-  text             String              @db.VarChar(1000)
-  deletedAt        DateTime?
-  createdAt        DateTime            @default(now())
-  post             FeedPost            @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user             User                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  parent           FeedComment?        @relation("FeedReplies", fields: [parentId], references: [id], onDelete: Restrict)
-  replies          FeedComment[]       @relation("FeedReplies")
-
-  @@index([postId, createdAt, id])
-  @@index([parentId])
-  @@map("feed_comments")
-}
-
-model FeedReport {
-  revisionNumber Int                   @default(1)
-  policyCode     String?               @db.VarChar(60)
-  note           String?               @db.VarChar(500)
-  id             String                @id @default(uuid())
-  postId         String
-  userId         String
-  reason         FeedReportReason
-  detail         String?               @db.VarChar(500)
-  createdAt      DateTime              @default(now())
-  resolution     FeedReportResolution?
-  reviewedAt     DateTime?
-  reviewedById   String?
-  post           FeedPost              @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reviewedBy     InternalAccount?      @relation("FeedReportReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
-
-  @@unique([postId, userId, revisionNumber])
-  @@index([createdAt(sort: Desc)])
-  @@index([resolution, createdAt(sort: Desc)])
-  @@map("feed_reports")
-}
-
-model FeedBlockedMedia {
-  sha256         String   @db.VarChar(64)
-  postId         String
-  revisionNumber Int
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-
-  @@id([sha256, postId, revisionNumber])
-  @@map("feed_blocked_media")
-}
-
-model FeedNotice {
-  transportQueuedAt DateTime?
-  id                String    @id @default(uuid())
-  userId            String
-  postId            String
-  event             String    @db.VarChar(60)
-  sourceKey         String    @unique @db.VarChar(200)
-  detail            String    @db.VarChar(1000)
-  managed           Boolean   @default(false)
-  readAt            DateTime?
-  createdAt         DateTime  @default(now())
-  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  post              FeedPost  @relation(fields: [postId], references: [id], onDelete: Restrict)
-
-  @@index([userId, createdAt, id])
-  @@map("feed_notices")
-}
-
-model FeedCommentReport {
-  id           String           @id @default(uuid())
-  commentId    String
-  userId       String
-  reason       FeedReportReason
-  detail       String?          @db.VarChar(500)
-  resolution   String?          @db.VarChar(30)
-  reviewedById String?
-  reviewedAt   DateTime?
-  note         String?          @db.VarChar(500)
-  createdAt    DateTime         @default(now())
-  comment      FeedComment      @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([commentId, userId])
-  @@index([resolution, createdAt, id])
-  @@map("feed_comment_reports")
-}
-
 model ServiceOrder {
   id                         String                    @id @default(uuid())
   bookingGroupId             String                    @default(uuid())
@@ -1814,11 +1203,6 @@ model ServiceOrder {
   customerId                 String
   providerId                 String
   providerServiceId          String
-  assignedMemberId           String?
-  assignedMemberVersion      Int?
-  assignedMemberUserId       String?
-  assignedMemberName         String?
-  assignedMemberAvatarUrl    String?
   providerDisplayName        String?
   providerAvatarUrl          String?
   cashCollectedByUserId      String?
@@ -1886,7 +1270,6 @@ model ServiceOrder {
   customer                   User                      @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
   provider                   ProviderProfile           @relation(fields: [providerId], references: [id], onDelete: Restrict)
   providerService            ProviderService           @relation(fields: [providerServiceId], references: [id], onDelete: Restrict)
-  assignedMember             ProviderMember?           @relation(fields: [assignedMemberId], references: [id], onDelete: Restrict)
   customerAddress            CustomerAddress?          @relation(fields: [customerAddressId], references: [id], onDelete: SetNull)
   statusHistory              OrderStatusHistory[]
   walletHold                 WalletHold?
@@ -1902,7 +1285,6 @@ model ServiceOrder {
   addOns                     OrderAddOn[]
   contactAttempts            OrderContactAttempt[]
   conversation               ChatConversation?         @relation(fields: [conversationId], references: [id], onDelete: Restrict)
-  bookingChat                ChatConversation?         @relation("BookingChatContext")
   chatMessages               ChatMessage[]
   operationalAlerts          OrderOperationalAlert[]
 
@@ -1912,10 +1294,7 @@ model ServiceOrder {
   @@index([customerId, createdAt])
   @@index([customerId, status, providerResponseDeadlineAt])
   @@index([providerId, status, scheduledAt])
-  @@index([assignedMemberId, status, expectedStartAt], map: "orders_member_status_start_idx")
-  @@index([assignedMemberUserId, createdAt, id], map: "orders_assignee_history_idx")
   @@index([providerId, completedAt, id], map: "orders_provider_completed_idx")
-  @@index([assignedMemberId, completedAt, id], map: "orders_member_completed_idx")
   @@index([conversationId, createdAt])
   @@index([status, providerResponseDeadlineAt])
   @@index([createdAt(sort: Desc)])
@@ -1989,24 +1368,21 @@ model VoucherRedemption {
 }
 
 model ChatConversation {
-  id             String                 @id @default(uuid())
-  customerId     String
-  providerId     String
-  scopeKey       String                 @default("CONSULTATION")
-  bookingOrderId String?                @unique(map: "chat_booking_order_key")
-  lastSequence   Int                    @default(0)
-  lastMessageAt  DateTime               @default(now())
-  createdAt      DateTime               @default(now())
-  updatedAt      DateTime               @updatedAt
-  customer       User                   @relation("CustomerChats", fields: [customerId], references: [id], onDelete: Restrict)
-  provider       ProviderProfile        @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  messages       ChatMessage[]
-  participants   ChatParticipantState[]
-  reports        ChatReport[]
-  orders         ServiceOrder[]
-  bookingOrder   ServiceOrder?          @relation("BookingChatContext", fields: [bookingOrderId], references: [id], onDelete: Restrict, map: "chat_booking_order_fkey")
+  id            String                 @id @default(uuid())
+  customerId    String
+  providerId    String
+  lastSequence  Int                    @default(0)
+  lastMessageAt DateTime               @default(now())
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  customer      User                   @relation("CustomerChats", fields: [customerId], references: [id], onDelete: Restrict)
+  provider      ProviderProfile        @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  messages      ChatMessage[]
+  participants  ChatParticipantState[]
+  reports       ChatReport[]
+  orders        ServiceOrder[]
 
-  @@unique([customerId, providerId, scopeKey], map: "chat_pair_scope_key")
+  @@unique([customerId, providerId])
   @@index([customerId, lastMessageAt])
   @@index([providerId, lastMessageAt])
   @@map("chat_conversations")
@@ -2166,24 +1542,18 @@ model OrderSafetyEvidence {
 }
 
 model OrderReview {
-  id                String          @id @default(uuid())
-  orderId           String          @unique
-  customerId        String
-  providerId        String
-  memberId          String?
-  membershipVersion Int?
-  memberDisplayName String?
-  memberAvatarUrl   String?
-  rating            Int
-  comment           String?
-  createdAt         DateTime        @default(now())
-  order             ServiceOrder    @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  customer          User            @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  provider          ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  member            ProviderMember? @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  id         String          @id @default(uuid())
+  orderId    String          @unique
+  customerId String
+  providerId String
+  rating     Int
+  comment    String?
+  createdAt  DateTime        @default(now())
+  order      ServiceOrder    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer   User            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  provider   ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
 
   @@index([providerId, createdAt, id])
-  @@index([memberId, createdAt, id])
   @@map("order_reviews")
 }
 
@@ -2264,7 +1634,6 @@ model OrderContactAttempt {
 model ProviderCalendarBlock {
   id               String          @id @default(uuid())
   providerId       String
-  memberId         String?
   orderId          String?         @unique
   startAt          DateTime
   endAt            DateTime
@@ -2275,11 +1644,9 @@ model ProviderCalendarBlock {
   reason           String?
   createdAt        DateTime        @default(now())
   provider         ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  member           ProviderMember? @relation(fields: [memberId], references: [id], onDelete: Restrict)
   order            ServiceOrder?   @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@index([providerId, active, startAt])
-  @@index([memberId, active, startAt], map: "calendar_member_active_start_idx")
   @@index([active, holdExpiresAt])
   @@map("provider_calendar_blocks")
 }

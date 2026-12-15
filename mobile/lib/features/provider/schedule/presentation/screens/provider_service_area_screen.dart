@@ -1,11 +1,10 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mobile/core/network/network_exceptions.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/app_mini_map.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/map/app_mini_map.dart';
 import 'package:mobile/features/provider/location/di/provider_location_providers.dart';
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
 import 'package:mobile/features/shared/profile/di/partner_profile_providers.dart';
@@ -37,9 +36,7 @@ class _ProviderServiceAreaScreenState
     _load();
   }
 
-  String _message(Object error) => error is DioException
-      ? ExceptionHandler.extractMessage(error)
-      : error.toString().replaceFirst('Exception: ', '');
+  String _message(Object error) => ExceptionHandler.userMessage(error);
 
   Future<void> _load() async {
     try {

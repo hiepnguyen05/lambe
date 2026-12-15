@@ -65,42 +65,4 @@ export class UpdateProviderApplicationDto {
   @Max(80)
   @IsOptional()
   experienceYears?: number | null;
-
-  @ApiPropertyOptional({ example: 'Lambe Beauty Studio' })
-  @Transform(trimOptionalString)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(200)
-  @IsOptional()
-  organizationName?: string | null;
-
-  @ApiPropertyOptional()
-  @Transform(trimOptionalString)
-  @IsString()
-  @MaxLength(30)
-  @IsOptional()
-  taxCode?: string | null;
-
-  @ApiPropertyOptional()
-  @Transform(trimOptionalString)
-  @IsString()
-  @MaxLength(50)
-  @IsOptional()
-  businessRegistrationNumber?: string | null;
-
-  @ApiPropertyOptional()
-  @Transform(trimOptionalString)
-  @IsString()
-  @MinLength(5)
-  @MaxLength(500)
-  @IsOptional()
-  registeredAddress?: string | null;
-
-  @ApiPropertyOptional()
-  @Transform(trimOptionalString)
-  @IsString()
-  @MinLength(2)
-  @MaxLength(100)
-  @IsOptional()
-  representativeName?: string | null;
 }

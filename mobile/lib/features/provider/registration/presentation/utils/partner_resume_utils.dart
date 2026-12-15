@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'package:mobile/core/error/app_failure.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+
+import '../../di/partner_providers.dart';
 import '../../domain/entities/provider_application_entity.dart';
 
 String partnerRouteForStep(PartnerApplicationStep step) {
@@ -10,6 +16,43 @@ String partnerRouteForStep(PartnerApplicationStep step) {
     PartnerApplicationStep.expertise => '/partner/expertise',
     PartnerApplicationStep.submit => '/partner/submit',
   };
+}
+
+Future<void> startIndividualPartnerRegistration(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final notifier = ref.read(partnerNotifierProvider.notifier);
+  final success = await notifier.createApplication('INDIVIDUAL');
+  if (success && context.mounted) {
+    context.push('/partner/info');
+    return;
+  }
+  if (!context.mounted) return;
+
+  final error = ref.read(partnerNotifierProvider).error;
+  if (error is AppFailure && error.statusCode == 409) {
+    final application = await notifier.loadLatestApplication();
+    if (!context.mounted) return;
+    if (application != null && application.isEditable) {
+      final shouldResume = await showPartnerResumeDialog(context);
+      if (shouldResume && context.mounted) {
+        context.push(partnerRouteForStep(application.resumeStep));
+      }
+      return;
+    }
+    if (application != null && !application.isEditable) {
+      context.push('/partner/status');
+      return;
+    }
+  }
+
+  if (context.mounted) {
+    AppDialog.showErrorDialog(
+      context,
+      message: error?.toString() ?? 'Không thể tạo hồ sơ đăng ký.',
+    );
+  }
 }
 
 Future<bool> showPartnerResumeDialog(BuildContext context) async {

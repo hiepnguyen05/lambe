@@ -8,8 +8,7 @@ export function orderNotificationScope(
     order: {
       OR: [
         { customerId: userId },
-        { assignedMemberId: null, provider: { userId } },
-        { assignedMemberUserId: userId },
+        { provider: { userId } },
       ],
     },
   };
@@ -19,20 +18,8 @@ export const orderPushAudienceSelect = {
   customerId: true,
   status: true,
   providerResponseDeadlineAt: true,
-  assignedMemberId: true,
-  assignedMemberUserId: true,
-  assignedMemberVersion: true,
   provider: {
     select: { userId: true, status: true, user: { select: { status: true } } },
-  },
-  assignedMember: {
-    select: {
-      userId: true,
-      status: true,
-      membershipVersion: true,
-      canProvideServices: true,
-      user: { select: { status: true } },
-    },
   },
 } satisfies Prisma.ServiceOrderSelect;
 
@@ -58,15 +45,5 @@ export function canReceiveOrderPush(
     order.provider.user.status !== 'ACTIVE'
   )
     return false;
-  if (!order.assignedMemberId) return order.provider.userId === userId;
-  const member = order.assignedMember;
-  return (
-    order.assignedMemberUserId === userId &&
-    !!member &&
-    member.userId === userId &&
-    member.membershipVersion === order.assignedMemberVersion &&
-    member.status === 'ACTIVE' &&
-    member.canProvideServices &&
-    member.user.status === 'ACTIVE'
-  );
+  return order.provider.userId === userId;
 }

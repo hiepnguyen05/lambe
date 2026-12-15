@@ -144,10 +144,7 @@ describe('Mail outbox', () => {
       }),
     );
   });
-  it.each([
-    'order-alert:alert-id:initial:staff-id',
-    'feed-cache-alert:hour:staff-id',
-  ])(
+  it.each(['order-alert:alert-id:initial:staff-id'])(
     'drops an internal alert email after staff access is revoked: %s',
     async (deduplicationKey) => {
       const { service, prisma, mail, message } = context();

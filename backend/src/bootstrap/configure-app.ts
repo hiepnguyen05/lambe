@@ -19,19 +19,35 @@ export function configureApp(app: INestApplication): void {
     false,
   );
 
-  if (trustProxy !== false && app.getHttpAdapter().getType() === 'express') {
+  if (app.getHttpAdapter().getType() === 'express') {
     const express = app.getHttpAdapter().getInstance() as {
+      disable?: (name: string) => void;
       set(name: string, value: number | string): void;
     };
-    express.set('trust proxy', trustProxy);
+    express.disable?.('x-powered-by');
+    if (trustProxy !== false) {
+      express.set('trust proxy', trustProxy);
+    }
   }
 
   app.setGlobalPrefix('api');
   app.use(requestIdMiddleware);
-  app.use((_request: Request, response: Response, next: NextFunction) => {
+  app.use((request: Request, response: Response, next: NextFunction) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
+    if (nodeEnv === 'production') {
+      response.setHeader(
+        'Strict-Transport-Security',
+        'max-age=31536000; includeSubDomains',
+      );
+    }
+    if (request.path?.startsWith('/api')) {
+      response.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+    }
     next();
   });
   app.enableCors({

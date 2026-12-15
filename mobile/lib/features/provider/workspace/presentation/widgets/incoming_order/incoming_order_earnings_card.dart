@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 class IncomingOrderEarningsCard extends StatelessWidget {
   final int earningsAmount;
@@ -17,7 +17,7 @@ class IncomingOrderEarningsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currencyFormat = NumberFormat('#,###', 'vi_VN');
+    final currencyFormat = CurrencyUtils.vndDecimal;
 
     return Container(
       padding: const EdgeInsets.all(14),

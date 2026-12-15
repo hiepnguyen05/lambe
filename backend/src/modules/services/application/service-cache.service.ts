@@ -3,7 +3,32 @@ import {
   CACHE_STORE,
   type CacheStore,
 } from '../../../infrastructure/cache/cache-store';
-import { MARKETPLACE_CACHE_KEYS } from '../../../common/cache/marketplace-cache.constants';
+import {
+  MARKETPLACE_CACHE_KEYS,
+  serviceReviewSummaryCacheKey,
+} from '../../../common/cache/marketplace-cache.constants';
+
+const REVIEW_SUMMARY_TTL_SECONDS = 90;
+
+export interface ServiceReviewSummary {
+  count: number;
+  averageRating: number | null;
+}
+
+function isReviewSummary(value: unknown): value is ServiceReviewSummary {
+  if (typeof value !== 'object' || value === null) return false;
+  const { count, averageRating } = value as Partial<ServiceReviewSummary>;
+  return (
+    typeof count === 'number' &&
+    Number.isSafeInteger(count) &&
+    (count === 0
+      ? averageRating === null
+      : count > 0 &&
+        typeof averageRating === 'number' &&
+        averageRating >= 1 &&
+        averageRating <= 5)
+  );
+}
 
 @Injectable()
 export class ServiceCacheService {
@@ -19,5 +44,34 @@ export class ServiceCacheService {
 
   invalidateActive(): Promise<void> {
     return this.cache.delete(MARKETPLACE_CACHE_KEYS.activeServices);
+  }
+
+  async getReviewSummaries(
+    serviceIds: readonly string[],
+  ): Promise<Map<string, ServiceReviewSummary>> {
+    if (!serviceIds.length) return new Map();
+    const values = await this.cache
+      .getMany<unknown>(serviceIds.map(serviceReviewSummaryCacheKey))
+      .catch(() => []);
+    const summaries = new Map<string, ServiceReviewSummary>();
+    serviceIds.forEach((id, index) => {
+      const value = values[index];
+      if (isReviewSummary(value)) summaries.set(id, value);
+    });
+    return summaries;
+  }
+
+  async setReviewSummaries(
+    summaries: ReadonlyMap<string, ServiceReviewSummary>,
+  ): Promise<void> {
+    await Promise.allSettled(
+      Array.from(summaries, ([id, summary]) =>
+        this.cache.set(
+          serviceReviewSummaryCacheKey(id),
+          summary,
+          REVIEW_SUMMARY_TTL_SECONDS,
+        ),
+      ),
+    );
   }
 }

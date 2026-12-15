@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../domain/entities/app_notification_entity.dart';
 import '../providers/notifications_providers.dart';
 
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/core/error/app_failure.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class NotificationCard extends ConsumerWidget {
   final AppNotificationEntity notification;
@@ -29,11 +29,11 @@ class NotificationCard extends ConsumerWidget {
     } else if (difference.inMinutes < 60) {
       return '${difference.inMinutes} phút trước';
     } else if (difference.inHours < 24 && now.day == time.day) {
-      return 'Hôm nay, ${DateFormat('HH:mm').format(time.toLocal())}';
+      return 'Hôm nay, ${AppDateFormats.hm.format(time.toLocal())}';
     } else if (difference.inDays < 2) {
-      return 'Hôm qua, ${DateFormat('HH:mm').format(time.toLocal())}';
+      return 'Hôm qua, ${AppDateFormats.hm.format(time.toLocal())}';
     } else {
-      return DateFormat('HH:mm - dd/MM/yyyy').format(time.toLocal());
+      return AppDateFormats.hmDashDmy.format(time.toLocal());
     }
   }
 

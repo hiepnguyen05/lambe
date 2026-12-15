@@ -109,7 +109,7 @@ describe('ObservabilityMetrics', () => {
 
   it('accepts only fixed worker/outcome labels and returns independent snapshots', () => {
     const metrics = new ObservabilityMetrics();
-    metrics.recordCacheLookup('feedPosts', 'hits');
+    metrics.recordCacheLookup('discovery', 'hits');
     metrics.recordCacheLookup('private-key' as 'other', 'hits');
     metrics.recordCacheLookup('constructor' as 'other', 'misses');
     metrics.recordCacheLookup('other', 'secret-result' as 'hits');
@@ -123,7 +123,7 @@ describe('ObservabilityMetrics', () => {
     expect(metrics.snapshot().push.sent).toBe(0);
     expect(snapshot.workers.push.runs).toBe(1);
     expect(snapshot.push['token-invalid']).toBe(1);
-    expect(snapshot.redis.cacheLookups.feedPosts.hits).toBe(1);
+    expect(snapshot.redis.cacheLookups.discovery.hits).toBe(1);
     expect(snapshot.redis.cacheLookups.other).toEqual({
       hits: 0,
       misses: 0,

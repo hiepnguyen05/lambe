@@ -8,7 +8,6 @@ import {
   Prisma,
   ProviderApplicationSection,
   ProviderApplicationStatus,
-  ProviderType,
   ReviewStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
@@ -42,11 +41,6 @@ export class ProviderApplicationsService {
   ) {}
 
   async create(userId: string, dto: CreateProviderApplicationDto) {
-    if (dto.providerType === ProviderType.ORGANIZATION) {
-      throw new BadRequestException(
-        'Hệ thống hiện tại chỉ tiếp nhận đăng ký đối tác cá nhân.',
-      );
-    }
     try {
       const application = await this.prisma.$transaction(
         async (transaction) => {
@@ -62,18 +56,6 @@ export class ProviderApplicationsService {
           });
           if (profile)
             throw new ConflictException('Tài khoản đã là nhà cung cấp.');
-          const membership = await transaction.providerMember.findFirst({
-            where: {
-              userId,
-              canProvideServices: true,
-              status: { not: 'LEFT' },
-            },
-            select: { id: true },
-          });
-          if (membership)
-            throw new ConflictException(
-              'Bạn đang có membership cung cấp dịch vụ; cần kết thúc trước khi đăng ký đối tác riêng.',
-            );
           const existing = await transaction.providerApplication.findFirst({
             where: {
               userId,
@@ -85,20 +67,13 @@ export class ProviderApplicationsService {
                 ],
               },
             },
-            select: { id: true, status: true, providerType: true },
+            select: { id: true, status: true },
           });
           if (existing) {
-            // Cho phép chuyển đổi loại hình nếu hồ sơ còn ở trạng thái nháp hoặc cần bổ sung
             if (
               existing.status === ProviderApplicationStatus.DRAFT ||
               existing.status === ProviderApplicationStatus.NEEDS_CHANGES
             ) {
-              if (existing.providerType !== dto.providerType) {
-                await transaction.providerApplication.update({
-                  where: { id: existing.id },
-                  data: { providerType: dto.providerType },
-                });
-              }
               return transaction.providerApplication.findUniqueOrThrow({
                 where: { id: existing.id },
                 select: applicantProviderApplicationSelect,
@@ -142,7 +117,7 @@ export class ProviderApplicationsService {
 
   async update(id: string, userId: string, dto: UpdateProviderApplicationDto) {
     const application = await this.findOwned(id, userId);
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
     const sections = this.profileSectionsFor(dto);
     if (!sections.length) {
       throw new BadRequestException('Không có dữ liệu hồ sơ cần cập nhật.');
@@ -159,7 +134,7 @@ export class ProviderApplicationsService {
       const updated = await this.prisma.$transaction(async (transaction) => {
         await lockProviderApplication(transaction, id, userId);
         const current = await this.findOwned(id, userId, transaction);
-        assertApplicationEditable(current.status);
+        assertApplicationEditable(current);
         assertProviderSectionsEditable(current, sections);
         if (protectedNationalId)
           await claimProviderIdentity(
@@ -220,14 +195,14 @@ export class ProviderApplicationsService {
     request: { ipAddress?: string; userAgent?: string },
   ) {
     const application = await this.findOwned(id, userId);
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
     assertProviderSectionsEditable(application, [
       ProviderApplicationSection.TERMS,
     ]);
     const acceptance = await this.prisma.$transaction(async (transaction) => {
       await lockProviderApplication(transaction, id, userId);
       const current = await this.findOwned(id, userId, transaction);
-      assertApplicationEditable(current.status);
+      assertApplicationEditable(current);
       assertProviderSectionsEditable(current, [
         ProviderApplicationSection.TERMS,
       ]);
@@ -277,7 +252,7 @@ export class ProviderApplicationsService {
           'Không tìm thấy hồ sơ đăng ký nhà cung cấp.',
         );
       }
-      assertApplicationEditable(application.status);
+      assertApplicationEditable(application);
       assertProviderSubmissionComplete(application);
       if (application.nationalIdHash)
         await claimProviderIdentity(
@@ -339,10 +314,7 @@ export class ProviderApplicationsService {
           applicationId: id,
           userId,
           email: application.email,
-          displayName:
-            application.providerType === 'INDIVIDUAL'
-              ? application.legalFullName
-              : application.organizationName,
+          displayName: application.legalFullName,
           revisionNumber: nextRevision,
         },
         transaction,
@@ -407,11 +379,6 @@ export class ProviderApplicationsService {
       'gender',
       'email',
       'nationalIdNumber',
-      'organizationName',
-      'taxCode',
-      'businessRegistrationNumber',
-      'registeredAddress',
-      'representativeName',
     ];
     const expertiseFields: (keyof UpdateProviderApplicationDto)[] = [
       'biography',

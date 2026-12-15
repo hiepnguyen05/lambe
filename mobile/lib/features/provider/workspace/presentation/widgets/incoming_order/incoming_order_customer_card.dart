@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/core/widgets/app_cached_image.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
 
 class IncomingOrderCustomerCard extends StatelessWidget {
   final String customerName;

@@ -25,7 +25,10 @@ export default defineConfig({
           if (id.includes('node_modules/@tanstack/react-query')) {
             return 'vendor-query'
           }
-          if (id.includes('node_modules/lucide-react')) {
+          if (
+            id.includes('node_modules/lucide-react') &&
+            !id.includes('node_modules/lucide-react/dist/esm/icons/')
+          ) {
             return 'vendor-icons'
           }
         },

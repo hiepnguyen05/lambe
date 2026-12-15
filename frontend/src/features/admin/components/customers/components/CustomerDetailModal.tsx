@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, X } from 'lucide-react'
 import { apiRequest } from '../../../../../lib/api-client'
-import type { AdminCustomer } from '../../../hooks/useCustomers'
+import type { AdminCustomer } from '../../../hooks/operations/useCustomers'
 
 interface CustomerAddress {
   id: string

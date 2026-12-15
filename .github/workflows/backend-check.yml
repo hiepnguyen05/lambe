@@ -1,0 +1,97 @@
+name: Backend check
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-check.yml'
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-check.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_password
+          POSTGRES_DB: lambe_booking_test_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lambe_booking_test_ci"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres_password@localhost:5432/lambe_booking_test_ci
+      TEST_DATABASE_URL: postgresql://postgres:postgres_password@localhost:5432/lambe_booking_test_ci
+      DIRECT_URL: postgresql://postgres:postgres_password@localhost:5432/lambe_booking_test_ci
+      JWT_SECRET: ci-user-synthetic-key-never-production-2026
+      INTERNAL_JWT_SECRET: ci-internal-synthetic-key-never-production-2026
+      FIREBASE_ENABLED: 'false'
+      REDIS_ENABLED: 'true'
+      REDIS_URL: redis://localhost:6379/15
+      MAIL_ENABLED: 'false'
+      CLOUDINARY_ENABLED: 'false'
+      KYC_ENCRYPTION_KEY: BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm run prisma:deploy
+      - run: npm run check
+      - run: npm run test:ops-monitor
+      - run: npm run test:e2e -- --runInBand
+      - run: npm run test:booking
+      - run: npm run test:ai-consultation
+      - run: npm run test:organization-booking
+      - name: Organization chat integration
+        run: npm run test:organization-chat
+        timeout-minutes: 15
+      - name: Organization finance integration
+        run: npm run test:organization-finance
+        timeout-minutes: 15
+      - name: Organization reviews integration
+        run: npm run test:organization-reviews
+        timeout-minutes: 15
+      - name: Provider members integration
+        run: npm run test:provider-members
+        timeout-minutes: 15
+      - name: Provider notifications integration
+        run: npm run test:provider-notifications
+        timeout-minutes: 15
+      - name: Redis recovery integration
+        run: npx jest --config ./test/jest-redis-recovery.json --runInBand
+        timeout-minutes: 15
+      - name: Redis reply deadlines and reconnect integration
+        run: npm run test:redis-deadline
+        timeout-minutes: 5
+      - name: Enforce unit coverage thresholds
+        run: npm run test:cov -- --runInBand
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage/
+          if-no-files-found: ignore

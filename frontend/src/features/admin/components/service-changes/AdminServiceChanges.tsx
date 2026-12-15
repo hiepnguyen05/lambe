@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, LoaderCircle, RefreshCw, X } from 'lucide-react'
 import { apiRequest } from '../../../../lib/api-client'
 import { useDialog } from '../../../../components/ui/dialog-context'
-import { useAdminAuth } from '../../hooks/useAdminAuth'
+import { useAdminAuth } from '../../hooks/auth/useAdminAuth'
 import { ServiceFormModal, type ServiceFormPayload } from '../services/ServiceFormModal'
 
 interface ChangeRequest {

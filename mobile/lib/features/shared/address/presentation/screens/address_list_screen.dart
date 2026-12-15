@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 
 import '../../di/address_providers.dart';
 import '../../domain/entities/address_entity.dart';
@@ -42,7 +42,7 @@ class AddressListScreen extends ConsumerWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(32),
                 children: [
-                  SizedBox(height: MediaQuery.of(context).size.height * 0.14),
+                  SizedBox(height: MediaQuery.sizeOf(context).height * 0.14),
                   Center(
                     child: Container(
                       width: 76,

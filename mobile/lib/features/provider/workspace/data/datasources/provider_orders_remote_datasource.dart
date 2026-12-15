@@ -8,7 +8,10 @@ abstract class ProviderOrdersRemoteDataSource {
   Future<List<Map<String, dynamic>>> getUpcomingOrders({
     CancelToken? cancelToken,
   });
-  Future<List<Map<String, dynamic>>> getPendingOrders();
+  Future<List<Map<String, dynamic>>> getPendingOrders({
+    String? orderId,
+    Set<String> skipped = const {},
+  });
   Future<List<Map<String, dynamic>>> getAllProviderOrders({String? status});
   Future<Map<String, dynamic>> getProviderOrderDetail(String orderId);
   Future<Map<String, dynamic>> acceptOrder(String orderId);
@@ -71,40 +74,46 @@ class DioProviderOrdersRemoteDataSource
   }
 
   @override
-  Future<List<Map<String, dynamic>>> getPendingOrders() async {
-    try {
+  Future<List<Map<String, dynamic>>> getPendingOrders({
+    String? orderId,
+    Set<String> skipped = const {},
+  }) async {
+    String? cursor;
+    do {
       final response = await _dio.get(
-        ApiEndpoints.meProviderOrders,
-        queryParameters: {'status': 'PENDING_PROVIDER'},
+        '${ApiEndpoints.meProviderOrders}/incoming',
+        queryParameters: {
+          if (orderId != null) 'orderId': orderId,
+          if (cursor != null) 'cursor': cursor,
+        },
       );
-      final list = ApiResponseParser.dataList(response);
-      return list.whereType<Map<String, dynamic>>().toList();
-    } catch (e) {
-      if (e is DioException &&
-          (e.response?.statusCode == 404 || e.response?.statusCode == 401)) {
-        return [];
-      }
-      rethrow;
-    }
+      final rows = ApiResponseParser.dataList(response)
+          .whereType<Map<String, dynamic>>()
+          .where((row) => !skipped.contains(row['id']))
+          .toList();
+      if (rows.isNotEmpty || orderId != null) return rows;
+      cursor = response.data['meta']?['nextCursor'] as String?;
+    } while (cursor != null);
+    return [];
   }
 
   @override
   Future<List<Map<String, dynamic>>> getAllProviderOrders({
     String? status,
+    CancelToken? cancelToken,
   }) async {
     try {
       final response = await _dio.get(
         ApiEndpoints.meProviderOrders,
         queryParameters: status != null ? {'status': status} : null,
+        cancelToken: cancelToken,
       );
       final list = ApiResponseParser.dataList(response);
       return list.whereType<Map<String, dynamic>>().toList();
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tải danh sách đơn của thợ.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải danh sách đơn của thợ.',
       );
     }
   }
@@ -115,11 +124,9 @@ class DioProviderOrdersRemoteDataSource
       final response = await _dio.get(ApiEndpoints.meProviderOrder(orderId));
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tải chi tiết đơn hàng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải chi tiết đơn hàng.',
       );
     }
   }
@@ -132,11 +139,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể nhận đơn hàng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể nhận đơn hàng.',
       );
     }
   }
@@ -153,11 +158,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể từ chối đơn hàng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể từ chối đơn hàng.',
       );
     }
   }
@@ -174,8 +177,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(e, fallback: 'Không thể hủy đơn hàng.'),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể hủy đơn hàng.',
       );
     }
   }
@@ -188,11 +192,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể cập nhật bắt đầu di chuyển.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể cập nhật bắt đầu di chuyển.',
       );
     }
   }
@@ -217,11 +219,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể cập nhật đã đến nơi.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể cập nhật đã đến nơi.',
       );
     }
   }
@@ -234,11 +234,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể cập nhật bắt đầu dịch vụ.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể cập nhật bắt đầu dịch vụ.',
       );
     }
   }
@@ -251,11 +249,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tạm dừng công việc.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tạm dừng công việc.',
       );
     }
   }
@@ -268,11 +264,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tiếp tục công việc.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tiếp tục công việc.',
       );
     }
   }
@@ -289,11 +283,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể hoàn thành đơn hàng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể hoàn thành đơn hàng.',
       );
     }
   }
@@ -325,11 +317,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response);
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tải ảnh bằng chứng lên.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải ảnh bằng chứng lên.',
       );
     }
   }
@@ -339,11 +329,9 @@ class DioProviderOrdersRemoteDataSource
     try {
       await _dio.post(ApiEndpoints.providerOrderContactAttempt(orderId));
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể ghi nhận liên hệ khách.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể ghi nhận liên hệ khách.',
       );
     }
   }
@@ -364,11 +352,9 @@ class DioProviderOrdersRemoteDataSource
         data: body,
       );
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể gửi yêu cầu hủy đơn.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể gửi yêu cầu hủy đơn.',
       );
     }
   }
@@ -384,11 +370,9 @@ class DioProviderOrdersRemoteDataSource
       );
       return ApiResponseParser.dataMap(response)['url']?.toString();
     } on DioException catch (e) {
-      throw Exception(
-        ExceptionHandler.extractMessage(
-          e,
-          fallback: 'Không thể tải ảnh bằng chứng.',
-        ),
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể tải ảnh bằng chứng.',
       );
     }
   }

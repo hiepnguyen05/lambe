@@ -14,7 +14,7 @@ import '../data/provider_location_device.dart';
 final providerLocationCoordinatorProvider =
     ChangeNotifierProvider<ProviderLocationCoordinator>((ref) {
       ref.watch(authNotifierProvider.select((v) => v.valueOrNull?.id));
-      final dashboard = ref.watch(providerDashboardRemoteDataSourceProvider);
+      final dashboard = ref.watch(providerDashboardRepositoryProvider);
       final tracking = ref.watch(orderTrackingRemoteDataSourceProvider);
       var active = true;
       ref.onDispose(() => active = false);

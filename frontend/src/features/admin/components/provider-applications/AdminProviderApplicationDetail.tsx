@@ -1,14 +1,14 @@
 import { useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { LoaderCircle, CheckCircle2 } from "lucide-react";
-import { useAdminAuth } from "../../hooks/useAdminAuth";
+import { useAdminAuth } from "../../hooks/auth/useAdminAuth";
 import {
   type ApproveServiceSuggestionInput,
   type ProviderApplicationSection,
   type ProviderServiceSuggestion,
   useProviderDocumentPreviews,
   useProviderApplicationDetail,
-} from "../../hooks/useProviderApplications";
+} from "../../hooks/providers/useProviderApplications";
 import { InlineError } from "./components/ProviderApplicationUi";
 import { ReviewDialog } from "./components/ReviewDialog";
 import { ServiceSuggestionServiceForm } from "./components/ServiceSuggestionServiceForm";
@@ -22,7 +22,7 @@ import {
   SuggestionsSection,
   ApprovalSidebar,
 } from "./components/ApplicationSections";
-import { useApplicationReviewActions } from "../../hooks/useApplicationReviewActions";
+import { useApplicationReviewActions } from "../../hooks/providers/useApplicationReviewActions";
 
 const requiredSections: ProviderApplicationSection[] = [
   "IDENTITY",

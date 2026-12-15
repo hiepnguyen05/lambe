@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:mobile/core/widgets/app_dialog.dart';
-import 'package:mobile/core/widgets/order_countdown.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/core/widgets/common/order_countdown.dart';
 
 import '../../domain/entities/topup_response_entity.dart';
 import '../widgets/topup/sepay_payment_cards.dart';
@@ -40,6 +40,12 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
     super.dispose();
   }
 
+  static bool _isAllowedSepayUri(Uri uri) {
+    if (uri.scheme != 'https' || uri.userInfo.isNotEmpty) return false;
+    final host = uri.host.toLowerCase();
+    return host == 'sepay.vn' || host.endsWith('.sepay.vn');
+  }
+
   Future<void> _openSepayCheckout() async {
     final urlStr = currentTopUp.payUrl;
     if (urlStr == null || urlStr.isEmpty) {
@@ -50,7 +56,14 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
       return;
     }
 
-    final uri = Uri.parse(urlStr);
+    final uri = Uri.tryParse(urlStr.trim());
+    if (uri == null || !_isAllowedSepayUri(uri)) {
+      AppDialog.error(
+        context,
+        message: 'Liên kết thanh toán SePay không hợp lệ.',
+      );
+      return;
+    }
     try {
       final launched = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
       if (!launched) {

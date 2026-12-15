@@ -14,8 +14,6 @@ export const GUIDANCE_TOUR_IDS = [
   'provider_order_work',
   'provider_order_settlement',
   'provider_order_complete',
-  'organization_start',
-  'worker_start',
 ] as const;
 
 export class GuidanceTourParamDto {

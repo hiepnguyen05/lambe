@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/features/shared/tracking/domain/order_tracking_snapshot.dart';
 
 import '../../../domain/entities/customer_order_entity.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class CustomerOrderTrackingStepper extends StatelessWidget {
   final CustomerOrderEntity order;
@@ -30,9 +30,7 @@ class CustomerOrderTrackingStepper extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: const BoxDecoration(
         color: AppColors.surfaceContainerLowest,
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFE2E8F0)),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       child: Row(
         children: List.generate(steps.length, (index) {
@@ -51,8 +49,8 @@ class CustomerOrderTrackingStepper extends StatelessWidget {
                         color: index == 0
                             ? Colors.transparent
                             : (isDone || isCurrent
-                                ? AppColors.primary
-                                : const Color(0xFFE2E8F0)),
+                                  ? AppColors.primary
+                                  : const Color(0xFFE2E8F0)),
                       ),
                     ),
                     _StepNode(isDone: isDone, isCurrent: isCurrent),
@@ -62,8 +60,8 @@ class CustomerOrderTrackingStepper extends StatelessWidget {
                         color: index == steps.length - 1
                             ? Colors.transparent
                             : (isDone
-                                ? AppColors.primary
-                                : const Color(0xFFE2E8F0)),
+                                  ? AppColors.primary
+                                  : const Color(0xFFE2E8F0)),
                       ),
                     ),
                   ],
@@ -81,9 +79,7 @@ class CustomerOrderTrackingStepper extends StatelessWidget {
                           : (isDone ? FontWeight.w600 : FontWeight.w500),
                       color: isCurrent
                           ? AppColors.onBackground
-                          : (isDone
-                                ? AppColors.primary
-                                : AppColors.textMuted),
+                          : (isDone ? AppColors.primary : AppColors.textMuted),
                     ),
                   ),
                 ),
@@ -198,7 +194,7 @@ class CustomerOrderStatusHeroCard extends StatelessWidget {
       title = 'Chuyên viên đã nhận lịch';
       final when = order.expectedStartAt ?? order.scheduledAt;
       subtitle = when != null
-          ? 'Dự kiến phục vụ lúc ${DateFormat('HH:mm · dd/MM').format(when.toLocal())}'
+          ? 'Dự kiến phục vụ lúc ${AppDateFormats.hmDotDm.format(when.toLocal())}'
           : 'Chuyên viên đang chuẩn bị để xuất phát';
       icon = Icons.event_available_rounded;
       accent = AppColors.primary;
@@ -240,7 +236,7 @@ class CustomerOrderStatusHeroCard extends StatelessWidget {
       } else {
         title = 'Đang thực hiện dịch vụ';
         subtitle = order.startedAt != null
-            ? 'Bắt đầu lúc ${DateFormat('HH:mm').format(order.startedAt!.toLocal())} · Dự kiến ${order.durationMinutes} phút'
+            ? 'Bắt đầu lúc ${AppDateFormats.hm.format(order.startedAt!.toLocal())} · Dự kiến ${order.durationMinutes} phút'
             : 'Chuyên viên đang phục vụ đơn hàng của bạn';
         icon = Icons.content_cut_rounded;
         accent = AppColors.primary;
@@ -315,10 +311,7 @@ class CustomerOrderStatusHeroCard extends StatelessWidget {
               ],
             ),
           ),
-          if (trailingChip != null) ...[
-            const SizedBox(width: 8),
-            trailingChip,
-          ],
+          if (trailingChip != null) ...[const SizedBox(width: 8), trailingChip],
         ],
       ),
     );
@@ -372,13 +365,39 @@ class _LiveWorkTimerChip extends StatefulWidget {
   State<_LiveWorkTimerChip> createState() => _LiveWorkTimerChipState();
 }
 
-class _LiveWorkTimerChipState extends State<_LiveWorkTimerChip> {
+class _LiveWorkTimerChipState extends State<_LiveWorkTimerChip>
+    with WidgetsBindingObserver {
   Timer? _timer;
+  bool _foreground = true;
+  bool _tickerEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _syncTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled != enabled) {
+      _tickerEnabled = enabled;
+      _syncTicker();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final fg = state == AppLifecycleState.resumed;
+    if (_foreground != fg) {
+      _foreground = fg;
+      _syncTicker();
+    }
   }
 
   @override
@@ -392,7 +411,8 @@ class _LiveWorkTimerChipState extends State<_LiveWorkTimerChip> {
 
   void _syncTicker() {
     _timer?.cancel();
-    if (widget.workPausedAt == null) {
+    _timer = null;
+    if (_foreground && _tickerEnabled && widget.workPausedAt == null) {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
@@ -401,6 +421,7 @@ class _LiveWorkTimerChipState extends State<_LiveWorkTimerChip> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -422,15 +443,21 @@ class _LiveWorkTimerChipState extends State<_LiveWorkTimerChip> {
   @override
   Widget build(BuildContext context) {
     final paused = widget.workPausedAt != null;
-    return _StatusPill(
-      text: paused ? 'Tạm dừng · ${_formattedElapsed()}' : _formattedElapsed(),
-      color: paused ? const Color(0xFFB45309) : AppColors.primary,
-      bg: paused ? const Color(0xFFFEF3C7) : const Color(0xFFCCFBF1),
+    return RepaintBoundary(
+      child: _StatusPill(
+        text: paused
+            ? 'Tạm dừng · ${_formattedElapsed()}'
+            : _formattedElapsed(),
+        color: paused ? const Color(0xFFB45309) : AppColors.primary,
+        bg: paused ? const Color(0xFFFEF3C7) : const Color(0xFFCCFBF1),
+      ),
     );
   }
 }
 
 class CustomerOrderServiceSummaryCard extends StatelessWidget {
+  static final _whenFormat = AppDateFormats.hmDotDmy;
+
   final CustomerOrderEntity order;
 
   const CustomerOrderServiceSummaryCard({super.key, required this.order});
@@ -450,7 +477,7 @@ class CustomerOrderServiceSummaryCard extends StatelessWidget {
     final totalDuration = order.durationMinutes + extraMinutes;
     final when = order.expectedStartAt ?? order.scheduledAt;
     final whenText = when != null
-        ? DateFormat('HH:mm · dd/MM/yyyy').format(when.toLocal())
+        ? _whenFormat.format(when.toLocal())
         : 'Đặt ngay';
 
     return Container(
@@ -478,10 +505,7 @@ class CustomerOrderServiceSummaryCard extends StatelessWidget {
             trailing: '$totalDuration phút',
           ),
           const SizedBox(height: 8),
-          _InfoLine(
-            icon: Icons.schedule_rounded,
-            label: whenText,
-          ),
+          _InfoLine(icon: Icons.schedule_rounded, label: whenText),
           const SizedBox(height: 8),
           _InfoLine(
             icon: Icons.location_on_outlined,
@@ -576,11 +600,7 @@ class _InfoLine extends StatelessWidget {
   final String label;
   final String? trailing;
 
-  const _InfoLine({
-    required this.icon,
-    required this.label,
-    this.trailing,
-  });
+  const _InfoLine({required this.icon, required this.label, this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -631,11 +651,7 @@ class _AmountRow extends StatelessWidget {
   final String value;
   final Color? valueColor;
 
-  const _AmountRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _AmountRow({required this.label, required this.value, this.valueColor});
 
   @override
   Widget build(BuildContext context) {
@@ -645,10 +661,7 @@ class _AmountRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.textMuted,
-            ),
+            style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

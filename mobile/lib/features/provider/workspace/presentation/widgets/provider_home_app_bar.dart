@@ -1,12 +1,10 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:mobile/core/location/user_location_provider.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/chat/di/chat_providers.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 import 'package:mobile/features/provider/location/di/provider_location_providers.dart';
@@ -61,17 +59,13 @@ class ProviderHomeAppBar extends ConsumerWidget {
       surfaceTintColor: Colors.transparent,
       titleSpacing: 16,
       toolbarHeight: 64,
-      flexibleSpace: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.4,
-                  ),
-                ),
+      flexibleSpace: Container(
+        decoration: BoxDecoration(
+          color: colorScheme.surface.withValues(alpha: 0.97),
+          border: Border(
+            bottom: BorderSide(
+              color: colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.4,
               ),
             ),
           ),

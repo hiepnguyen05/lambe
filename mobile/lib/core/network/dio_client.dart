@@ -17,6 +17,7 @@ final refreshDioProvider = Provider<Dio>((ref) {
     BaseOptions(
       baseUrl: ApiEndpoints.baseUrl,
       connectTimeout: ApiEndpoints.connectionTimeout,
+      sendTimeout: ApiEndpoints.sendTimeout,
       receiveTimeout: ApiEndpoints.receiveTimeout,
       contentType: 'application/json',
     ),
@@ -29,6 +30,7 @@ final dioProvider = Provider<Dio>((ref) {
   final options = BaseOptions(
     baseUrl: ApiEndpoints.baseUrl,
     connectTimeout: ApiEndpoints.connectionTimeout,
+    sendTimeout: ApiEndpoints.sendTimeout,
     receiveTimeout: ApiEndpoints.receiveTimeout,
     contentType: 'application/json',
   );
@@ -46,8 +48,8 @@ final dioProvider = Provider<Dio>((ref) {
   }
 
   Future<String?> performTokenRefresh() async {
-    final refreshToken = await secureStorage.getRefreshToken();
-    if (refreshToken == null || refreshToken.isEmpty) {
+    final initialRefreshToken = await secureStorage.getRefreshToken();
+    if (initialRefreshToken == null || initialRefreshToken.isEmpty) {
       await handleSessionExpired();
       return null;
     }
@@ -55,8 +57,14 @@ final dioProvider = Provider<Dio>((ref) {
     try {
       final res = await refreshDio.post<Map<String, dynamic>>(
         ApiEndpoints.refreshToken,
-        data: {'refreshToken': refreshToken},
+        data: {'refreshToken': initialRefreshToken},
       );
+      // Guard against logout or account switch while refresh request was in flight.
+      final currentRefreshToken = await secureStorage.getRefreshToken();
+      if (currentRefreshToken != initialRefreshToken) {
+        return null;
+      }
+
       final payload = res.data?['data'];
       if (payload is Map<String, dynamic>) {
         final newAccess = payload['accessToken'] as String?;
@@ -74,7 +82,10 @@ final dioProvider = Provider<Dio>((ref) {
     } on DioException catch (e) {
       final status = e.response?.statusCode;
       if (status == 400 || status == 401 || status == 403 || status == 404) {
-        await handleSessionExpired();
+        final currentRefreshToken = await secureStorage.getRefreshToken();
+        if (currentRefreshToken == initialRefreshToken) {
+          await handleSessionExpired();
+        }
       }
       return null;
     } catch (_) {
@@ -160,16 +171,18 @@ final dioProvider = Provider<Dio>((ref) {
   );
 
   // Interceptor để dễ debug API (Chỉ chạy trên Debug Mode)
-  dio.interceptors.add(
-    LogInterceptor(
-      request: kDebugMode,
-      requestHeader: false,
-      requestBody: false,
-      responseHeader: false,
-      responseBody: false,
-      error: kDebugMode,
-    ),
-  );
+  if (kDebugMode) {
+    dio.interceptors.add(
+      LogInterceptor(
+        request: true,
+        requestHeader: false,
+        requestBody: false,
+        responseHeader: false,
+        responseBody: false,
+        error: true,
+      ),
+    );
+  }
 
   return dio;
 });

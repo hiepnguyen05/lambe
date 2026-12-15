@@ -1,5 +1,5 @@
 import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useAdminLogin } from '../../hooks/useAdminLogin';
+import { useAdminLogin } from '../../hooks/auth/useAdminLogin';
 
 export function AdminLoginForm() {
   const {

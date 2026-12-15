@@ -3,7 +3,7 @@ import type {
   ApproveServiceSuggestionInput,
   ProviderDocument,
   ProviderServiceSuggestion,
-} from "../../../hooks/useProviderApplications";
+} from "../../../hooks/providers/useProviderApplications";
 import {
   ServiceFormModal,
   type ServiceFormPayload,

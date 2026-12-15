@@ -19,26 +19,8 @@ export const aiConsultationResultExample = {
     },
   ],
   suggestedProviders: providerSearchExample.data,
-  suggestedPosts: [
-    {
-      id: uuidExample,
-      provider: {
-        id: uuidExample,
-        displayName: 'Minh Hair Artist',
-        avatarUrl: null,
-      },
-      service: { id: uuidExample, name: 'Cắt tóc nam' },
-      mediaKind: 'IMAGE',
-      thumbnailUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
-      mediaUrl: 'https://res.cloudinary.com/demo/image/upload/sample.jpg',
-    },
-  ],
+  suggestedPosts: [],
   nextActions: [
-    {
-      type: 'VIEW_INSPIRATION',
-      label: 'Xem mẫu tham khảo',
-      targetId: uuidExample,
-    },
     { type: 'VIEW_SERVICE', label: 'Xem dịch vụ', targetId: uuidExample },
     { type: 'FIND_PROVIDER', label: 'Xem chuyên viên', targetId: uuidExample },
     { type: 'CREATE_QUOTE', label: 'Xem báo giá' },

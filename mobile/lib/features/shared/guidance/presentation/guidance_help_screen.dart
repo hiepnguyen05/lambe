@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
-import 'package:mobile/features/provider/members/presentation/providers/worker_workspace_notifier.dart';
-import 'package:mobile/features/shared/profile/di/partner_profile_providers.dart';
 import 'package:mobile/features/provider/workspace/presentation/widgets/provider_setup_checklist.dart';
 
 import '../application/guidance_controller.dart';
@@ -15,22 +13,9 @@ class GuidanceHelpScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authNotifierProvider).valueOrNull;
     final provider = user?.roles.contains('PROVIDER') == true;
-    final worker =
-        ref.watch(isOrganizationFeatureEnabledProvider) &&
-        ref.watch(workerWorkspaceProvider).isWorkerInOrganization;
-    final organization = provider && ref.watch(isOrganizationProvider);
-    final audience = worker
-        ? 'worker'
-        : organization
-        ? 'organization'
-        : 'provider';
     final tours = guidanceTours.values.where(
       (tour) =>
-          tour.audience == 'customer' ||
-          ((provider || worker) &&
-              (tour.audience == audience ||
-                  (tour.audience == 'provider' &&
-                      tour.id != 'provider_start'))),
+          tour.audience == 'customer' || (provider && tour.audience == 'provider'),
     );
     final progress = ref.watch(guidanceProgressProvider).valueOrNull ?? {};
     return Scaffold(
@@ -44,7 +29,7 @@ class GuidanceHelpScreen extends ConsumerWidget {
               'Xem lại bất kỳ lúc nào. Hướng dẫn minh họa không tạo đơn hoặc thực hiện giao dịch.',
             ),
           ),
-          if (provider && !worker && !organization)
+          if (provider)
             ListTile(
               leading: const Icon(Icons.checklist),
               title: const Text('Kiểm tra thiết lập nhận đơn'),

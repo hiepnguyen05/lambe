@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/lambe_icon_widget.dart';
+import 'package:mobile/core/widgets/feedback/app_press_scale.dart';
+import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
+
 import '../../domain/entities/service_item_entity.dart';
 
 /// Thẻ dịch vụ gọn gàng dành riêng cho màn hình Danh Sách Dịch Vụ ([CategoryServicesScreen]).
@@ -20,20 +22,20 @@ class CategoryServiceCard extends StatelessWidget {
     this.onTap,
   });
 
-  String _formatPrice(int amount) {
-    return NumberFormat.decimalPattern('vi_VN').format(amount);
-  }
-
   @override
   Widget build(BuildContext context) {
     final duration = service.defaultDurationMinutes > 0
         ? '${service.defaultDurationMinutes} phút'
         : '45 phút';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8), // Tinh gọn khoảng cách giữa các thẻ
+    return AppPressScale(
+      child: Container(
+        margin: const EdgeInsets.only(
+          bottom: 8,
+        ), // Tinh gọn khoảng cách giữa các thẻ
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLowest, // bg-surface-container-lowest (#FFFFFF)
+        color: AppColors
+            .surfaceContainerLowest, // bg-surface-container-lowest (#FFFFFF)
         borderRadius: BorderRadius.circular(16), // rounded-2xl
         border: Border.all(
           color: AppColors.outlineVariant.withValues(alpha: 0.20),
@@ -54,7 +56,10 @@ class CategoryServiceCard extends StatelessWidget {
           onTap: onTap ?? onBookNow,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11), // Đệm gọn gàng
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 11,
+            ), // Đệm gọn gàng
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -69,8 +74,9 @@ class CategoryServiceCard extends StatelessWidget {
                       height: 48,
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        color: AppColors.primaryFixed.withValues(alpha: 0.32),
+                        color: AppColors.categoryIconBg,
                         borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.categoryIconBorder),
                       ),
                       child: Center(
                         child: LambeIconWidget(
@@ -80,12 +86,11 @@ class CategoryServiceCard extends StatelessWidget {
                           size: 24,
                           imageSize: 48,
                           imageFit: BoxFit.cover,
-                          color: AppColors.primary,
+                          color: AppColors.categoryIconFg,
                         ),
                       ),
                     ),
                     const SizedBox(width: 12), // gap-3 (12px)
-
                     // Cột thông tin dịch vụ
                     Expanded(
                       child: Column(
@@ -156,11 +161,15 @@ class CategoryServiceCard extends StatelessWidget {
                                   ),
                                 ),
                               ] else
-                                const Text(
-                                  'Chưa có đánh giá',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.outline,
+                                const Flexible(
+                                  child: Text(
+                                    'Chưa có đánh giá',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.outline,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -174,34 +183,41 @@ class CategoryServiceCard extends StatelessWidget {
 
                 // 2. Khối chân thẻ: Đơn giá Bắt đầu từ + Nút "Đặt ngay" tinh gọn
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // Giá dịch vụ (từ [Giá]đ)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        const Text(
-                          'từ ',
-                          style: TextStyle(
-                            fontSize: 11, // font-label-sm
-                            color: AppColors.outline, // text-outline (#6E7977)
-                            fontWeight: FontWeight.w400,
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          const Text(
+                            'từ ',
+                            style: TextStyle(
+                              fontSize: 11, // font-label-sm
+                              color:
+                                  AppColors.outline, // text-outline (#6E7977)
+                              fontWeight: FontWeight.w400,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '${_formatPrice(service.minPriceAmount)}đ',
-                          style: const TextStyle(
-                            fontSize: 16, // font-headline-sm 16px gọn gàng
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primaryContainer, // #0F766E
-                            letterSpacing: -0.2,
+                          Flexible(
+                            child: Text(
+                              '${CurrencyUtils.vndDecimal.format(service.minPriceAmount)}đ',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16, // font-headline-sm 16px gọn gàng
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryContainer, // #0F766E
+                                letterSpacing: -0.2,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
 
                     // Nút Đặt ngay gọn gàng (px-4 py-1.5)
                     InkWell(
@@ -217,7 +233,9 @@ class CategoryServiceCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(100),
                           boxShadow: [
                             BoxShadow(
-                              color: AppColors.primaryContainer.withValues(alpha: 0.22),
+                              color: AppColors.primaryContainer.withValues(
+                                alpha: 0.22,
+                              ),
                               blurRadius: 4,
                               offset: const Offset(0, 1),
                             ),
@@ -231,7 +249,8 @@ class CategoryServiceCard extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 12, // font-label-md (12px)
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.onPrimary, // text-on-primary (#FFFFFF)
+                                color: AppColors
+                                    .onPrimary, // text-on-primary (#FFFFFF)
                               ),
                             ),
                             SizedBox(width: 4),
@@ -250,6 +269,7 @@ class CategoryServiceCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -10,21 +10,23 @@ import {
   type UploadApiResponse,
 } from 'cloudinary';
 import { Readable } from 'stream';
+import { isSafeSvgBuffer } from '../../common/http/files/image-upload.validation';
 import type {
   MediaDeliveryType,
   MediaStorage,
+  UploadImageOptions,
   UploadResult,
 } from '../../modules/upload/application/media-storage.port';
-import type { FeedMediaStorage } from '../../modules/social-feed/application/feed-media-storage.port';
 
 interface CloudinaryDestroyResponse {
   result?: string;
 }
 
 const MAX_PUBLISHED_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
 
 @Injectable()
-export class CloudinaryService implements MediaStorage, FeedMediaStorage {
+export class CloudinaryService implements MediaStorage {
   private readonly logger = new Logger(CloudinaryService.name);
   private readonly enabled: boolean;
   private readonly uploadPreset: string;
@@ -65,8 +67,19 @@ export class CloudinaryService implements MediaStorage, FeedMediaStorage {
     }
   }
 
-  async uploadImage(buffer: Buffer, folder: string): Promise<UploadResult> {
-    return this.upload(buffer, folder, this.uploadPreset, 'upload');
+  async uploadImage(
+    buffer: Buffer,
+    folder: string,
+    options?: UploadImageOptions,
+  ): Promise<UploadResult> {
+    return this.upload(
+      buffer,
+      folder,
+      this.uploadPreset,
+      'upload',
+      'strip_profile',
+      options?.allowSvg ?? false,
+    );
   }
 
   async uploadPrivateImage(
@@ -84,58 +97,6 @@ export class CloudinaryService implements MediaStorage, FeedMediaStorage {
       'authenticated',
       'strip_profile',
     );
-  }
-
-  async uploadFeedImage(buffer: Buffer, folder: string): Promise<UploadResult> {
-    return this.upload(
-      buffer,
-      folder,
-      this.uploadPreset,
-      'authenticated',
-      'force_strip',
-    );
-  }
-
-  async uploadFeedVideo(
-    buffer: Buffer,
-    folder: string,
-  ): Promise<UploadResult & { durationSeconds?: number }> {
-    this.assertEnabled();
-    return new Promise((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        {
-          folder,
-          resource_type: 'video',
-          type: 'authenticated',
-          allowed_formats: ['mp4'],
-          transformation: [{ flags: 'force_strip' }],
-        },
-        (error?: UploadApiErrorResponse, result?: UploadApiResponse) => {
-          if (error || !result) {
-            this.logger.error('cloudinary.video.upload_failed');
-            reject(
-              new ServiceUnavailableException(
-                'Video storage is temporarily unavailable',
-              ),
-            );
-            return;
-          }
-          resolve({
-            url: result.url,
-            secureUrl: result.secure_url,
-            publicId: result.public_id,
-            format: result.format,
-            width: result.width,
-            height: result.height,
-            durationSeconds:
-              typeof result.duration === 'number' ? result.duration : undefined,
-            resourceType: result.resource_type,
-            deliveryType: 'authenticated',
-          });
-        },
-      );
-      Readable.from(buffer).pipe(stream);
-    });
   }
 
   async publishPrivateImage(
@@ -178,45 +139,52 @@ export class CloudinaryService implements MediaStorage, FeedMediaStorage {
     });
   }
 
-  createFeedDownloadUrl(
-    publicId: string,
-    format: string,
-    kind: string,
-  ): string {
-    this.assertEnabled();
-    return cloudinary.utils.private_download_url(publicId, format, {
-      resource_type: kind === 'VIDEO' ? 'video' : 'image',
-      type: 'authenticated',
-      expires_at: Math.floor(Date.now() / 1000) + 300,
-      attachment: false,
-    });
-  }
-
   private async upload(
     buffer: Buffer,
     folder: string,
     preset: string,
     deliveryType: MediaDeliveryType,
     stripMetadata: false | 'strip_profile' | 'force_strip' = false,
+    allowSvg = false,
   ): Promise<UploadResult> {
     this.assertEnabled();
+    const isSvg = allowSvg && isSafeSvgBuffer(buffer);
+    const allowedFormats = allowSvg
+      ? ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg']
+      : ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        uploadStream.destroy();
+        this.logger.error('cloudinary.image.upload_timeout');
+        reject(
+          new ServiceUnavailableException(
+            'Image storage is temporarily unavailable',
+          ),
+        );
+      }, IMAGE_UPLOAD_TIMEOUT_MS);
+      timer.unref?.();
+
       const uploadStream = cloudinary.uploader.upload_stream(
         {
           folder,
           ...(preset && { upload_preset: preset }),
           resource_type: 'image',
           type: deliveryType,
-          allowed_formats:
-            deliveryType === 'authenticated'
-              ? ['jpg', 'jpeg', 'png', 'gif', 'webp']
-              : ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
-          ...(stripMetadata && {
-            transformation: [{ flags: stripMetadata }],
-          }),
+          timeout: IMAGE_UPLOAD_TIMEOUT_MS,
+          allowed_formats: allowedFormats,
+          ...(stripMetadata &&
+            !isSvg && {
+              transformation: [{ flags: stripMetadata }],
+            }),
         },
         (error?: UploadApiErrorResponse, result?: UploadApiResponse) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           if (error || !result) {
             this.logger.error('cloudinary.image.upload_failed');
             reject(
@@ -261,26 +229,6 @@ export class CloudinaryService implements MediaStorage, FeedMediaStorage {
       this.logger.error('cloudinary.image.delete_failed');
       throw new ServiceUnavailableException(
         'Image storage is temporarily unavailable',
-      );
-    }
-  }
-
-  async deleteFeedVideo(
-    publicId: string,
-    deliveryType: MediaDeliveryType = 'upload',
-  ): Promise<boolean> {
-    this.assertEnabled();
-    try {
-      const response = (await cloudinary.uploader.destroy(publicId, {
-        resource_type: 'video',
-        type: deliveryType,
-        invalidate: true,
-      })) as CloudinaryDestroyResponse;
-      return response.result === 'ok';
-    } catch {
-      this.logger.error('cloudinary.video.delete_failed');
-      throw new ServiceUnavailableException(
-        'Video storage is temporarily unavailable',
       );
     }
   }

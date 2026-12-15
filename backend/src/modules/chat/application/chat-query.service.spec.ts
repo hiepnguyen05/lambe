@@ -52,7 +52,6 @@ describe('ChatQueryService message paging', () => {
           OR: [
             { customerId: 'customer' },
             { provider: { userId: 'customer' } },
-            { bookingOrder: { assignedMemberUserId: 'customer' } },
           ],
         },
       }),

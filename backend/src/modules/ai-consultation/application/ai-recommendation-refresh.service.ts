@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import { AiRecommendationsService } from './ai-recommendations.service';
 import type { AiConsultationResult } from './ai-consultation.service';
 
 function object(value: unknown): Record<string, unknown> {
@@ -12,10 +11,7 @@ function object(value: unknown): Record<string, unknown> {
 
 @Injectable()
 export class AiRecommendationRefreshService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly recommendations: AiRecommendationsService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async refresh(result: AiConsultationResult) {
     return (await this.refreshMany([result]))[0];
@@ -29,11 +25,6 @@ export class AiRecommendationRefreshService {
         results.flatMap((r) => (r.suggestedServices ?? []).map((s) => s.id)),
       ),
     ];
-    const postIds = [
-      ...new Set(
-        results.flatMap((r) => (r.suggestedPosts ?? []).map((p) => p.id)),
-      ),
-    ];
     const providerServiceIds = [
       ...new Set(
         results.flatMap((r) =>
@@ -44,7 +35,7 @@ export class AiRecommendationRefreshService {
         ),
       ),
     ];
-    const [services, providerServices, posts] = await Promise.all([
+    const [services, providerServices] = await Promise.all([
       this.prisma.service.findMany({
         where: {
           id: { in: serviceIds },
@@ -64,7 +55,11 @@ export class AiRecommendationRefreshService {
         where: {
           id: { in: providerServiceIds },
           status: 'ACTIVE',
-          provider: { status: 'ACTIVE', user: { status: 'ACTIVE' } },
+          provider: {
+            providerType: 'INDIVIDUAL',
+            status: 'ACTIVE',
+            user: { status: 'ACTIVE' },
+          },
           service: { status: 'ACTIVE', category: { status: 'ACTIVE' } },
         },
         select: {
@@ -78,22 +73,14 @@ export class AiRecommendationRefreshService {
           },
         },
       }),
-      postIds.length
-        ? this.recommendations.posts(serviceIds, postIds)
-        : Promise.resolve([]),
     ]);
     const serviceMap = new Map(services.map((s) => [s.id, s]));
     const providerMap = new Map(providerServices.map((s) => [s.id, s]));
-    const postMap = new Map(posts.map((p) => [p.id, p]));
     return results.map((result) => {
       const suggestedServices = (result.suggestedServices ?? []).flatMap(
         (s) => serviceMap.get(s.id) ?? [],
       );
       const activeIds = new Set(suggestedServices.map((s) => s.id));
-      const suggestedPosts = (result.suggestedPosts ?? []).flatMap((p) => {
-        const current = postMap.get(p.id);
-        return current && activeIds.has(current.service.id) ? [current] : [];
-      });
       const suggestedProviders = (result.suggestedProviders ?? []).flatMap(
         (value) => {
           const provider = object(value),
@@ -133,7 +120,7 @@ export class AiRecommendationRefreshService {
               (action.type !== 'FIND_PROVIDER' || suggestedProviders.length > 0)
             );
           case 'VIEW_INSPIRATION':
-            return suggestedPosts.some((p) => p.id === action.targetId);
+            return false;
           case 'CREATE_QUOTE':
             return suggestedProviders.length > 0;
           case 'SELECT_ADDRESS':
@@ -149,13 +136,13 @@ export class AiRecommendationRefreshService {
           result.suggestedProviders ?? [],
           result.suggestedPosts ?? [],
         ],
-        [suggestedServices, suggestedProviders, suggestedPosts],
+        [suggestedServices, suggestedProviders, []],
       );
       return {
         ...result,
         suggestedServices,
         suggestedProviders,
-        suggestedPosts,
+        suggestedPosts: [],
         nextActions,
         suggestionsExpired: changed,
         conversionPrompt: activeIds.size ? result.conversionPrompt : null,

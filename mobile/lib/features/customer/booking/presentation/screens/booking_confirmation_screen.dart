@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import 'package:mobile/core/utils/currency_utils.dart';
-import 'package:mobile/core/widgets/app_dialog.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../providers/booking_confirmation_providers.dart';
@@ -17,6 +16,8 @@ import '../widgets/confirmation/booking_awaiting_dialog.dart';
 import '../widgets/confirmation/booking_details_cards.dart';
 import '../widgets/confirmation/booking_pricing_breakdown_card.dart';
 import '../widgets/confirmation/booking_voucher_picker_card.dart';
+
+import 'package:mobile/core/utils/date_formatters.dart';
 
 class BookingConfirmationScreen extends ConsumerStatefulWidget {
   const BookingConfirmationScreen({super.key});
@@ -36,6 +37,7 @@ class _BookingConfirmationScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final draft = ref.read(bookingDraftProvider);
       final user = ref.read(authNotifierProvider).valueOrNull;
 
@@ -366,7 +368,7 @@ class _BookingConfirmationScreenState
             16,
             12,
             16,
-            MediaQuery.of(context).padding.bottom + 12,
+            MediaQuery.paddingOf(context).bottom + 12,
           ),
           decoration: BoxDecoration(
             color: Colors.white,
@@ -497,7 +499,7 @@ class _BookingConfirmationScreenState
               spacing: 8,
               runSpacing: 6,
               children: quote.suggestedSlots.map((slot) {
-                final text = DateFormat('HH:mm - dd/MM').format(slot);
+                final text = AppDateFormats.hmDashDm.format(slot);
                 return InkWell(
                   onTap: () => _onSelectSuggestedSlot(slot),
                   borderRadius: BorderRadius.circular(8),

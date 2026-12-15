@@ -8,7 +8,6 @@ import {
   Prisma,
   ProviderApplicationSection,
   ProviderServiceSuggestionStatus,
-  ProviderType,
   ReviewStatus,
   ServiceCategoryStatus,
   ServiceStatus,
@@ -133,7 +132,6 @@ export class ReviewProviderServiceSuggestionService {
           application.experienceYears,
           application.documents,
           false,
-          application.providerType === ProviderType.ORGANIZATION,
         );
         await transaction.providerServiceSuggestion.update({
           where: { id: suggestionId },

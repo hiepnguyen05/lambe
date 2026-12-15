@@ -181,7 +181,7 @@ export class ProviderApplicationServicesService {
     });
     if (!application)
       throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
-    assertApplicationEditable(application.status);
+    assertApplicationEditable(application);
     return application;
   }
 

@@ -9,7 +9,7 @@ describe('configureApp', () => {
     corsOrigin?: string,
     trustProxy: false | number | string = false,
   ) => {
-    const express = { set: jest.fn() };
+    const express = { set: jest.fn(), disable: jest.fn() };
     const configService = {
       get: jest.fn((key: string) => {
         if (key === 'app.nodeEnv') return nodeEnv;
@@ -76,6 +76,7 @@ describe('configureApp', () => {
   it('configures Express trust proxy when explicitly enabled', () => {
     const { express } = createApp('production', 'https://lambe.vn', 1);
 
+    expect(express.disable).toHaveBeenCalledWith('x-powered-by');
     expect(express.set).toHaveBeenCalledWith('trust proxy', 1);
   });
 

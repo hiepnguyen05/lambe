@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
+import 'package:mobile/core/widgets/common/app_cached_image.dart';
+import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+
+import '../../../domain/entities/provider_order_entity.dart';
 
 class ProviderOrderSettlementCard extends StatelessWidget {
   final Map<String, dynamic> order;
@@ -27,20 +31,13 @@ class ProviderOrderSettlementCard extends StatelessWidget {
     this.completionBlocked = false,
   });
 
-  String _formatCurrency(num? amount) =>
-      amount == null ? '0đ' : CurrencyUtils.formatVnd(amount);
-
-  String _workDurationText() {
-    final startedRaw = order['startedAt']?.toString();
-    final startedAt =
-        startedRaw != null ? DateTime.tryParse(startedRaw)?.toLocal() : null;
+  String _workDurationText(ProviderOrderEntity entity) {
+    final startedAt = entity.startedAt;
     if (startedAt == null) return '--';
-    final pausedRaw = order['workPausedAt']?.toString();
-    final pausedAt =
-        pausedRaw != null ? DateTime.tryParse(pausedRaw)?.toLocal() : null;
-    final totalPausedSeconds = (order['totalPausedSeconds'] as num?)?.toInt() ?? 0;
-    final refEnd = pausedAt ?? DateTime.now();
-    var elapsed = refEnd.difference(startedAt) - Duration(seconds: totalPausedSeconds);
+    final refEnd = entity.workPausedAt ?? DateTime.now();
+    var elapsed =
+        refEnd.difference(startedAt) -
+        Duration(seconds: entity.totalPausedSeconds);
     if (elapsed.isNegative) elapsed = Duration.zero;
     final mins = elapsed.inMinutes;
     if (mins < 1) return '${elapsed.inSeconds} giây';
@@ -49,87 +46,26 @@ class ProviderOrderSettlementCard extends StatelessWidget {
     return '$mins phút';
   }
 
-  void _showPreview(BuildContext context, String url, String title) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.black,
-        insetPadding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 14),
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                ),
-              ],
-            ),
-            Flexible(
-              child: Image.network(
-                url,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'Không tải được ảnh',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  void _showPreview(BuildContext context, String url, String title) =>
+      AppDialog.imagePreview(context, url: url, title: title);
 
   @override
   Widget build(BuildContext context) {
-    final totalAmount = (order['totalAmount'] as num?) ?? 0;
-    final servicePrice = (order['servicePriceAmount'] as num?) ?? totalAmount;
-    final travelFee = (order['travelFeeAmount'] as num?) ?? 0;
-    final discountAmount = (order['discountAmount'] as num?) ?? 0;
-    final platformFundedAmount = (order['platformFundedAmount'] as num?) ?? 0;
-    final platformFee = (order['commissionAmount'] as num?)?.round() ?? 0;
-    final commissionRateBps = (order['commissionRateBps'] as num?)?.toInt() ?? 0;
-    final commissionPercent = commissionRateBps / 100;
-    final netEarnings = totalAmount + platformFundedAmount - platformFee;
+    final entity = ProviderOrderEntity.fromJson(order);
+    final totalAmount = entity.totalAmount;
+    final servicePrice = entity.servicePriceAmount;
+    final travelFee = entity.travelFeeAmount;
+    final discountAmount = entity.discountAmount;
+    final platformFundedAmount = entity.platformFundedAmount;
+    final platformFee = entity.commissionAmount;
+    final commissionRateBps = entity.commissionRateBps;
+    final netEarnings = entity.netEarnings;
 
-    final serviceName = order['serviceName']?.toString() ?? 'Dịch vụ';
-    final customer = (order['customer'] as Map<String, dynamic>?) ?? {};
-    final customerName =
-        order['contactName']?.toString() ??
-        customer['fullName']?.toString() ??
-        'Khách hàng';
-    final acceptedAddOns = (order['addOns'] as List? ?? [])
-        .whereType<Map>()
-        .where((row) => row['status'] == 'ACCEPTED')
-        .toList();
-    final evidenceList =
-        (order['evidence'] as List? ?? []).whereType<Map>().toList();
-    final beforeUrls = evidenceList
-        .where((e) => e['type'] == 'BEFORE_WORK')
-        .map((e) => e['filePath']?.toString() ?? '')
-        .where((url) => url.isNotEmpty)
-        .toList();
-    final afterUrls = evidenceList
-        .where((e) => e['type'] == 'AFTER_WORK')
-        .map((e) => e['filePath']?.toString() ?? '')
-        .where((url) => url.isNotEmpty)
-        .toList();
+    final serviceName = entity.serviceName;
+    final customerName = entity.customerName;
+    final acceptedAddOns = entity.acceptedAddOns;
+    final beforeUrls = entity.beforeWorkUrls;
+    final afterUrls = entity.afterWorkUrls;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -173,7 +109,7 @@ class ProviderOrderSettlementCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                _formatCurrency(totalAmount),
+                CurrencyUtils.formatVnd(totalAmount),
                 style: const TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w900,
@@ -216,7 +152,7 @@ class ProviderOrderSettlementCard extends StatelessWidget {
               const SizedBox(height: 10),
               _SummaryRow('Dịch vụ', serviceName),
               _SummaryRow('Khách hàng', customerName),
-              _SummaryRow('Thời gian thực hiện', _workDurationText()),
+              _SummaryRow('Thời gian thực hiện', _workDurationText(entity)),
               if (beforeUrls.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 const Text(
@@ -305,43 +241,43 @@ class ProviderOrderSettlementCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              _SummaryRow('Giá dịch vụ', _formatCurrency(servicePrice)),
+              _SummaryRow('Giá dịch vụ', CurrencyUtils.formatVnd(servicePrice)),
               for (final item in acceptedAddOns)
                 _SummaryRow(
-                  '${item['serviceName']} (phát sinh)',
-                  '+${_formatCurrency(item['priceAmount'] as num?)}',
+                  '${item.serviceName} (phát sinh)',
+                  '+${CurrencyUtils.formatVnd(item.priceAmount)}',
                 ),
               if (travelFee > 0)
-                _SummaryRow('Phí di chuyển', '+${_formatCurrency(travelFee)}'),
+                _SummaryRow('Phí di chuyển', '+${CurrencyUtils.formatVnd(travelFee)}'),
               if (discountAmount > 0)
                 _SummaryRow(
                   'Khuyến mại / Voucher',
-                  '-${_formatCurrency(discountAmount)}',
+                  '-${CurrencyUtils.formatVnd(discountAmount)}',
                   valueColor: const Color(0xFF16A34A),
                 ),
               const Divider(height: 18, color: Color(0xFFF1F5F9)),
               _SummaryRow(
                 'Tổng khách trả',
-                _formatCurrency(totalAmount),
+                CurrencyUtils.formatVnd(totalAmount),
                 isBold: true,
               ),
               if (platformFundedAmount > 0)
                 _SummaryRow(
                   'Sàn hoàn trợ giá voucher',
-                  '+${_formatCurrency(platformFundedAmount)}',
+                  '+${CurrencyUtils.formatVnd(platformFundedAmount)}',
                   valueColor: const Color(0xFF16A34A),
                 ),
               _SummaryRow(
                 commissionRateBps > 0
-                    ? 'Phí nền tảng (${commissionPercent.toStringAsFixed(1).replaceFirst('.0', '')}%)'
+                    ? 'Phí nền tảng (${entity.commissionPercentLabel})'
                     : 'Phí nền tảng',
-                '-${_formatCurrency(platformFee)}',
+                '-${CurrencyUtils.formatVnd(platformFee)}',
                 valueColor: const Color(0xFFDC2626),
               ),
               const Divider(height: 18, color: Color(0xFFF1F5F9)),
               _SummaryRow(
                 'Thu nhập ròng',
-                '+${_formatCurrency(netEarnings)}',
+                '+${CurrencyUtils.formatVnd(netEarnings)}',
                 isBold: true,
                 valueColor: AppColors.primary,
               ),
@@ -365,7 +301,9 @@ class ProviderOrderSettlementCard extends StatelessWidget {
           ),
           child: CheckboxListTile(
             value: cashReceivedChecked,
-            onChanged: (val) => onCashCheckChanged(val ?? false),
+            onChanged: isActionLoading
+                ? null
+                : (val) => onCashCheckChanged(val ?? false),
             activeColor: AppColors.primary,
             controlAffinity: ListTileControlAffinity.leading,
             contentPadding: const EdgeInsets.symmetric(
@@ -373,7 +311,7 @@ class ProviderOrderSettlementCard extends StatelessWidget {
               vertical: 4,
             ),
             title: Text(
-              'Xác nhận đã nhận đủ ${_formatCurrency(totalAmount)} tiền mặt',
+              'Xác nhận đã nhận đủ ${CurrencyUtils.formatVnd(totalAmount)} tiền mặt',
               style: const TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -499,17 +437,11 @@ class _EvidenceThumbSquare extends StatelessWidget {
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          url,
+        child: AppCachedImage.thumbnail(
+          imageUrl: url,
           width: 76,
           height: 76,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Container(
-            width: 76,
-            height: 76,
-            color: const Color(0xFFF1F5F9),
-            child: const Icon(Icons.broken_image_outlined),
-          ),
+          borderRadius: BorderRadius.circular(10),
         ),
       ),
     );
