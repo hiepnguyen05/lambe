@@ -35,7 +35,14 @@ describe('OrderCancellationService support stale cancellation', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       orderNotification: {
+        create: jest
+          .fn()
+          .mockResolvedValue({ id: 'notif-1', userId: 'provider-user-id' }),
         createMany: jest.fn().mockResolvedValue({ count: 2 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      orderCancellationRequest: {
+        update: jest.fn().mockResolvedValue({}),
       },
       $queryRaw: jest.fn().mockResolvedValue([{ id: order.id }]),
     };
@@ -168,5 +175,51 @@ describe('OrderCancellationService support stale cancellation', () => {
     });
     await service.cancelUnstartedOverdueOrders();
     expect(wallet.release).not.toHaveBeenCalled();
+  });
+
+  it('customer approval of bilateral cancellation releases wallet/calendar/voucher and resolves open alerts', async () => {
+    const { service, tx, wallet, calendar } = fixture();
+    tx.serviceOrder.findFirst.mockResolvedValue({
+      ...order,
+      walletHold: { id: 'hold-1', walletId: 'wallet-1', amount: 20_000, status: 'ACTIVE' },
+      cancellationRequest: {
+        status: 'PENDING_CUSTOMER',
+        reason: 'CUSTOMER_NO_SHOW',
+      },
+      customer: { id: 'customer-id', fullName: 'Khách', phone: '0900' },
+      statusHistory: [],
+    });
+    (tx.serviceOrder as Record<string, unknown>).findUniqueOrThrow = jest
+      .fn()
+      .mockResolvedValue({
+        ...order,
+        status: ServiceOrderStatus.CANCELLED,
+        customer: { id: 'customer-id', fullName: 'Khách', phone: '0900' },
+        statusHistory: [],
+      });
+
+    const result = await service.customerDecide(
+      'customer-id',
+      order.id,
+      { approve: true },
+      {},
+    );
+
+    expect(result.success).toBe(true);
+    expect(wallet.release).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: order.id }),
+      'CANCELLATION_APPROVED',
+    );
+    expect(calendar.release).toHaveBeenCalledWith(tx, order.id);
+    expect(tx.voucherRedemption.updateMany).toHaveBeenCalledWith({
+      where: { orderId: order.id, status: 'RESERVED' },
+      data: { status: 'RELEASED' },
+    });
+    expect(tx.orderOperationalAlert.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { orderId: order.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      }),
+    );
   });
 });

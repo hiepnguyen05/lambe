@@ -9,10 +9,17 @@ import { PrismaService } from './prisma.service';
     {
       provide: PrismaService,
       inject: [ObservabilityMetrics],
-      useFactory: (metrics: ObservabilityMetrics) =>
-        new PrismaService({}, (duration) =>
-          metrics.recordPostgresQuery(duration),
-        ),
+      useFactory: (metrics: ObservabilityMetrics) => {
+        const enableQueryEvents =
+          process.env.PRISMA_QUERY_METRICS === 'true' ||
+          process.env.NODE_ENV === 'development';
+        return new PrismaService(
+          {},
+          enableQueryEvents
+            ? (duration) => metrics.recordPostgresQuery(duration)
+            : undefined,
+        );
+      },
     },
   ],
   exports: [PrismaService],

@@ -64,29 +64,30 @@ export class OrderNotificationRelayService implements OnModuleInit {
     return runWithRequestId(undefined, async () => {
       const counts = { published: 0, errors: 0 };
       try {
-        const published = await this.prisma.$transaction(async (tx) => {
-          const rows = await tx.$queryRaw<
-            Array<{ id: string; userId: string }>
-          >(Prisma.sql`
-            SELECT "id", "userId"
-            FROM "order_notifications"
-            WHERE "publishedAt" IS NULL
-            ORDER BY "createdAt" ASC, "id" ASC
-            LIMIT 100
-            FOR UPDATE SKIP LOCKED
-          `);
-          let batchCount = 0;
-          for (const row of rows) {
-            await this.cache.publishOrderNotification(row.userId);
-            await tx.orderNotification.updateMany({
-              where: { id: row.id, publishedAt: null },
-              data: { publishedAt: new Date() },
-            });
-            batchCount++;
-          }
-          return batchCount;
-        });
-        counts.published = published;
+        const rows = await this.prisma.$queryRaw<
+          Array<{ id: string; userId: string }>
+        >(Prisma.sql`
+          SELECT "id", "userId"
+          FROM "order_notifications"
+          WHERE "publishedAt" IS NULL
+          ORDER BY "createdAt" ASC, "id" ASC
+          LIMIT 100
+        `);
+        if (rows.length) {
+          const uniqueUserIds = Array.from(
+            new Set(rows.map((row) => row.userId)),
+          );
+          await Promise.all(
+            uniqueUserIds.map((userId) =>
+              this.cache.publishOrderNotification(userId),
+            ),
+          );
+          await this.prisma.orderNotification.updateMany({
+            where: { id: { in: rows.map((row) => row.id) }, publishedAt: null },
+            data: { publishedAt: new Date() },
+          });
+          counts.published = rows.length;
+        }
       } catch {
         counts.errors++;
       } finally {

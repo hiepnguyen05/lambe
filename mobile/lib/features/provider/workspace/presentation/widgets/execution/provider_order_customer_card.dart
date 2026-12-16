@@ -91,7 +91,7 @@ class ProviderOrderCustomerCard extends StatelessWidget {
                           width: 44,
                           height: 44,
                           memCacheWidth: 132,
-                          memCacheHeight: 132,
+                          maxWidthDiskCache: 264,
                           fit: BoxFit.cover,
                           placeholder: (_, __) => const Icon(
                             Icons.person,

@@ -1,5 +1,8 @@
 import 'package:equatable/equatable.dart';
+import 'package:mobile/core/utils/vietnamese_search_utils.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
+
+final Expando<String> _serviceSearchIndexCache = Expando<String>();
 
 class ServiceCategorySummaryEntity extends Equatable {
   final String id;
@@ -141,6 +144,17 @@ class ServiceItemEntity extends Equatable {
     'requiresCertificate': requiresCertificate,
     'minExperienceYears': minExperienceYears,
   };
+
+  /// Chuỗi tìm kiếm đã chuẩn hóa tiếng Việt không dấu, chỉ tính 1 lần cho mỗi instance.
+  String get normalizedSearchIndex {
+    final cached = _serviceSearchIndexCache[this];
+    if (cached != null) return cached;
+    final built = VietnameseSearchUtils.normalize(
+      '$name ${description ?? ''} ${category.name}',
+    );
+    _serviceSearchIndexCache[this] = built;
+    return built;
+  }
 
   @override
   List<Object?> get props => [

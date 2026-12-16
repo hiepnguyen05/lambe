@@ -1,5 +1,6 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import {
+  InternalRole,
   ProviderApplicationStatus,
   ProviderDocumentType,
   ReviewStatus,
@@ -251,6 +252,38 @@ describe('ProviderApplicationDocumentsService', () => {
     expect(mediaStorage.deleteImage).toHaveBeenCalledWith(
       expect.any(String),
       'authenticated',
+    );
+  });
+
+  it('rejects preview gallery access for an unknown application without auditing', async () => {
+    const { service, prisma, audit } = createContext();
+    prisma.providerApplication.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.getInternalPreviewGallery(applicationId, userId, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('scopes SERVICE_REVIEWER document preview access to expertise documents only', async () => {
+    const { service, prisma } = createContext();
+
+    await service.getInternalPreviewGallery(applicationId, userId, {}, [
+      InternalRole.SERVICE_REVIEWER,
+    ]);
+
+    expect(prisma.providerApplicationDocument.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          applicationId,
+          type: {
+            in: [
+              ProviderDocumentType.PROFESSIONAL_CERTIFICATE,
+              ProviderDocumentType.PORTFOLIO,
+            ],
+          },
+        }) as object,
+      }),
     );
   });
 });

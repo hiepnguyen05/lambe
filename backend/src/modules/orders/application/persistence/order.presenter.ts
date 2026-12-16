@@ -101,6 +101,32 @@ export const orderViewInclude = {
   },
 } satisfies Prisma.ServiceOrderInclude;
 
+// Lean includes for paginated order lists: omit evidence and contactAttempts, and project minimal statusHistory fields.
+export const orderListInclude = {
+  provider: orderViewInclude.provider,
+  customer: orderViewInclude.customer,
+  providerService: orderViewInclude.providerService,
+  statusHistory: {
+    select: {
+      id: true,
+      fromStatus: true,
+      toStatus: true,
+      reason: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: 'asc' as const },
+  },
+  cancellationRequest: orderViewInclude.cancellationRequest,
+  review: orderViewInclude.review,
+  rescheduleRequests: orderViewInclude.rescheduleRequests,
+  addOns: orderViewInclude.addOns,
+} satisfies Prisma.ServiceOrderInclude;
+
+export const providerOrderListInclude = {
+  ...orderListInclude,
+  walletHold: { select: { amount: true, status: true } },
+} satisfies Prisma.ServiceOrderInclude;
+
 export const createdOrderInclude = {
   provider: orderViewInclude.provider,
   customer: orderViewInclude.customer,
@@ -135,7 +161,11 @@ type OrderViewRecord = Prisma.ServiceOrderGetPayload<{
   include: typeof orderViewInclude;
 }>;
 
-type PresentableOrderRecord = CreatedOrderRecord &
+type OrderListRecord = Prisma.ServiceOrderGetPayload<{
+  include: typeof orderListInclude;
+}>;
+
+type PresentableOrderRecord = Omit<CreatedOrderRecord, 'statusHistory'> &
   Partial<
     Pick<
       OrderViewRecord,
@@ -146,7 +176,8 @@ type PresentableOrderRecord = CreatedOrderRecord &
       | 'review'
       | 'contactAttempts'
     >
-  >;
+  > &
+  Partial<Pick<OrderListRecord, 'statusHistory' | 'review'>>;
 
 export type OrderRecord = Prisma.ServiceOrderGetPayload<{
   include: typeof orderInclude;
@@ -306,7 +337,7 @@ function presentProvider(provider: PresentableOrderRecord['provider']) {
 }
 
 function presentHistory(order: PresentableOrderRecord) {
-  return order.statusHistory.map((history) => ({
+  return (order.statusHistory ?? []).map((history) => ({
     id: history.id,
     fromStatus: history.fromStatus,
     toStatus: history.toStatus,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { canAccessFeature } from '../../auth/admin-permissions';
 import { useAdminAuth } from '../../hooks/auth/useAdminAuth';
 import { useDashboardAnalytics } from '../../hooks/operations/useDashboardAnalytics';
@@ -6,10 +6,25 @@ import type { DashboardPeriod } from '../../types/dashboard-analytics.types';
 import { DashboardFilterBar } from './components/DashboardFilterBar';
 import { DashboardKpiCards } from './components/DashboardKpiCards';
 import { OperationalAlertsTable } from './components/OperationalAlertsTable';
-import { OrderStatusDonutChart } from './components/OrderStatusDonutChart';
-import { RevenueTrendChart } from './components/RevenueTrendChart';
-import { TopCategoriesBarChart } from './components/TopCategoriesBarChart';
-import { UserGrowthChart } from './components/UserGrowthChart';
+
+const DashboardCharts = lazy(() =>
+  import('./components/DashboardCharts').then((m) => ({ default: m.DashboardCharts }))
+);
+
+function csvCell(value: string | number | null | undefined): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+function ChartsFallback() {
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-8" />
+      <div className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white lg:col-span-4" />
+    </div>
+  );
+}
 
 export function AdminDashboard() {
   const { account } = useAdminAuth();
@@ -25,17 +40,17 @@ export function AdminDashboard() {
     const kpis = data.kpis;
     const csvContent = [
       'Chỉ số,Giá trị',
-      `Tổng doanh thu (GMV),${kpis.gmv}`,
-      `Tổng đơn đặt lịch,${kpis.totalBookings}`,
-      `Tỷ lệ hoàn thành,${kpis.completionRate}%`,
-      `Đối tác hoạt động,${kpis.activeProviders}`,
-      `Cảnh báo khẩn cấp,${kpis.urgentAlertsCount}`,
+      `${csvCell('Tổng doanh thu (GMV)')},${csvCell(kpis.gmv)}`,
+      `${csvCell('Tổng đơn đặt lịch')},${csvCell(kpis.totalBookings)}`,
+      `${csvCell('Tỷ lệ hoàn thành')},${csvCell(`${kpis.completionRate}%`)}`,
+      `${csvCell('Đối tác hoạt động')},${csvCell(kpis.activeProviders)}`,
+      `${csvCell('Cảnh báo khẩn cấp')},${csvCell(kpis.urgentAlertsCount)}`,
       '',
       'Ngày,Doanh thu (VND),Lượng đơn',
-      ...data.revenueTrend.map((p) => `${p.date},${p.revenue},${p.orders}`),
+      ...data.revenueTrend.map((p) => `${csvCell(p.date)},${csvCell(p.revenue)},${csvCell(p.orders)}`),
       '',
       'Trạng thái,Số lượng,Tỷ lệ (%)',
-      ...data.statusDistribution.map((s) => `${s.label},${s.count},${s.percentage}%`),
+      ...data.statusDistribution.map((s) => `${csvCell(s.label)},${csvCell(s.count)},${csvCell(`${s.percentage}%`)}`),
     ].join('\n');
 
     const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
@@ -80,21 +95,10 @@ export function AdminDashboard() {
           {/* Top 5 KPI Metrics */}
           <DashboardKpiCards kpis={data.kpis} isLoading={isLoading} />
 
-          {/* Main Charts: Revenue Trend & Order Distribution */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-8">
-              <RevenueTrendChart data={data.revenueTrend} isLoading={isLoading} />
-            </div>
-            <div className="lg:col-span-4">
-              <OrderStatusDonutChart data={data.statusDistribution} isLoading={isLoading} />
-            </div>
-          </div>
-
-          {/* Secondary Charts: Top Categories & User Growth */}
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <TopCategoriesBarChart data={data.categoryBreakdown} isLoading={isLoading} />
-            <UserGrowthChart data={data.growthTrend} isLoading={isLoading} />
-          </div>
+          {/* Lazy-loaded Recharts bundle so non-order roles never download vendor-charts */}
+          <Suspense fallback={<ChartsFallback />}>
+            <DashboardCharts data={data} isLoading={isLoading} />
+          </Suspense>
         </>
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-xs">

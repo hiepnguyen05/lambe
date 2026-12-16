@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Header, Param } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { categoryExample } from '../../../common/openapi/api-examples';
 import {
@@ -14,6 +14,7 @@ export class PublicCategoriesController {
   constructor(private readonly categoriesQuery: CategoriesQueryService) {}
 
   @Get()
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   @ApiOperation({ summary: 'List active service categories' })
   @ApiStandardOk({
     description: 'Danh sách danh mục dịch vụ đang hoạt động.',
@@ -24,6 +25,7 @@ export class PublicCategoriesController {
   }
 
   @Get(':slug')
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   @ApiOperation({ summary: 'Get an active service category by slug' })
   @ApiStandardOk({
     description: 'Chi tiết danh mục dịch vụ đang hoạt động.',

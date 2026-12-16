@@ -45,24 +45,31 @@ export class OrderPushRelayService {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           take: 100,
         });
-        for (const row of rows) {
-          await this.prisma.$transaction(async (tx) => {
-            if (canReceiveOrderPush(row.order, row.userId, row.event))
-              await this.outbox.enqueue(tx, {
-                userId: row.userId,
-                sourceId: row.id,
-                event: row.event,
-                entityType: 'ORDER',
-                entityId: row.orderId,
-                recipientRole:
-                  row.order.customerId === row.userId ? 'CUSTOMER' : 'PROVIDER',
-              });
-            await tx.orderNotification.updateMany({
-              where: { id: row.id, pushQueuedAt: null },
-              data: { pushQueuedAt: new Date() },
-            });
+        if (!rows.length) continue;
+        const eligible = rows
+          .filter((row) =>
+            canReceiveOrderPush(row.order, row.userId, row.event),
+          )
+          .map((row) => ({
+            userId: row.userId,
+            sourceId: row.id,
+            event: row.event,
+            entityType: 'ORDER' as const,
+            entityId: row.orderId,
+            recipientRole: (row.order.customerId === row.userId
+              ? 'CUSTOMER'
+              : 'PROVIDER') as 'CUSTOMER' | 'PROVIDER',
+          }));
+        const ids = rows.map((row) => row.id);
+        await this.prisma.$transaction(async (tx) => {
+          if (eligible.length) {
+            await this.outbox.enqueueBatch(tx, eligible);
+          }
+          await tx.orderNotification.updateMany({
+            where: { id: { in: ids }, pushQueuedAt: null },
+            data: { pushQueuedAt: new Date() },
           });
-        }
+        });
       } while (this.rerunRequested);
     } catch (error: unknown) {
       this.logger.warn(

@@ -1,15 +1,25 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'crypto';
+import {
+  SESSION_REVOKED_AFTER_TTL_SECONDS,
+  internalSessionRevokedAfterKey,
+} from '../../../common/cache/session-cache.constants';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../infrastructure/cache/cache-store';
 import { MailOutboxService } from '../../../infrastructure/mail/mail-outbox.service';
 import { MailService } from '../../../infrastructure/mail/mail.service';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
@@ -26,6 +36,7 @@ export class InternalAccountSetupService {
     private readonly mail: MailService,
     private readonly outbox: MailOutboxService,
     private readonly audit: AuditService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   ensureMailAvailable(): void {
@@ -141,6 +152,13 @@ export class InternalAccountSetupService {
           where: { accountId: record.accountId, revokedAt: null },
           data: { revokedAt: new Date(), revokeReason: 'PASSWORD_RESET' },
         });
+        void this.cache
+          ?.set(
+            internalSessionRevokedAfterKey(record.accountId),
+            Date.now(),
+            SESSION_REVOKED_AFTER_TTL_SECONDS,
+          )
+          .catch(() => undefined);
         await this.audit.record(
           {
             actorInternalAccountId: record.accountId,
@@ -212,6 +230,13 @@ export class InternalAccountSetupService {
           where: { accountId: actor.accountId, revokedAt: null },
           data: { revokedAt: new Date(), revokeReason: 'PASSWORD_CHANGED' },
         });
+        void this.cache
+          ?.set(
+            internalSessionRevokedAfterKey(actor.accountId),
+            Date.now(),
+            SESSION_REVOKED_AFTER_TTL_SECONDS,
+          )
+          .catch(() => undefined);
         await this.audit.record(
           {
             actorInternalAccountId: actor.accountId,

@@ -1,17 +1,164 @@
-import type { LucideIcon } from 'lucide-react';
-import dynamicIconImports from 'lucide-react/dynamicIconImports.mjs';
+import {
+  Activity,
+  Award,
+  BadgeCheck,
+  Bath,
+  Bell,
+  Briefcase,
+  Brush,
+  BrushCleaning,
+  Building2,
+  Calendar,
+  Camera,
+  CheckCircle2,
+  Clock,
+  Coffee,
+  Crown,
+  Droplet,
+  Droplets,
+  Eye,
+  Feather,
+  Flame,
+  Flower,
+  Flower2,
+  Footprints,
+  Gem,
+  Gift,
+  Glasses,
+  Hand,
+  Heart,
+  HeartPulse,
+  Home,
+  Image,
+  LayoutGrid,
+  Leaf,
+  MapPin,
+  Medal,
+  MessageCircle,
+  Moon,
+  Paintbrush,
+  Palette,
+  Percent,
+  Phone,
+  Pill,
+  Pipette,
+  Scissors,
+  Shield,
+  ShieldCheck,
+  Shirt,
+  ShoppingBag,
+  Smile,
+  Sparkles,
+  SprayCan,
+  Star,
+  Stethoscope,
+  Store,
+  Sun,
+  Syringe,
+  Tag,
+  Thermometer,
+  Ticket,
+  Timer,
+  Toothbrush,
+  ToothbrushSparkles,
+  Trees,
+  Trophy,
+  User,
+  UserCheck,
+  Users,
+  Wand2,
+  WandSparkles,
+  Waves,
+  Wind,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 
-export type LucideIconName = keyof typeof dynamicIconImports;
+// Curated static beauty/spa/salon/UI registry: avoids importing lucide-react/dynamicIconImports.mjs
+// which previously emitted 1,840+ individual chunk files and a 149 KB icon map.
+const CURATED_LUCIDE_ICONS = {
+  activity: Activity,
+  award: Award,
+  'badge-check': BadgeCheck,
+  bath: Bath,
+  bell: Bell,
+  briefcase: Briefcase,
+  brush: Brush,
+  'brush-cleaning': BrushCleaning,
+  'building-2': Building2,
+  calendar: Calendar,
+  camera: Camera,
+  'check-circle-2': CheckCircle2,
+  clock: Clock,
+  coffee: Coffee,
+  crown: Crown,
+  droplet: Droplet,
+  droplets: Droplets,
+  eye: Eye,
+  feather: Feather,
+  flame: Flame,
+  flower: Flower,
+  'flower-2': Flower2,
+  footprints: Footprints,
+  gem: Gem,
+  gift: Gift,
+  glasses: Glasses,
+  hand: Hand,
+  heart: Heart,
+  'heart-pulse': HeartPulse,
+  home: Home,
+  image: Image,
+  'layout-grid': LayoutGrid,
+  leaf: Leaf,
+  'map-pin': MapPin,
+  medal: Medal,
+  'message-circle': MessageCircle,
+  moon: Moon,
+  paintbrush: Paintbrush,
+  palette: Palette,
+  percent: Percent,
+  phone: Phone,
+  pill: Pill,
+  pipette: Pipette,
+  scissors: Scissors,
+  shield: Shield,
+  'shield-check': ShieldCheck,
+  shirt: Shirt,
+  'shopping-bag': ShoppingBag,
+  smile: Smile,
+  sparkles: Sparkles,
+  'spray-can': SprayCan,
+  star: Star,
+  stethoscope: Stethoscope,
+  store: Store,
+  sun: Sun,
+  syringe: Syringe,
+  tag: Tag,
+  thermometer: Thermometer,
+  ticket: Ticket,
+  timer: Timer,
+  toothbrush: Toothbrush,
+  'toothbrush-sparkles': ToothbrushSparkles,
+  trees: Trees,
+  trophy: Trophy,
+  user: User,
+  'user-check': UserCheck,
+  users: Users,
+  'wand-2': Wand2,
+  'wand-sparkles': WandSparkles,
+  waves: Waves,
+  wind: Wind,
+  zap: Zap,
+} satisfies Record<string, LucideIcon>;
+
+export type LucideIconName = keyof typeof CURATED_LUCIDE_ICONS;
 
 const LUCIDE_ICON_URL_PATTERN =
   /^https?:\/\/(?:www\.)?lucide\.dev\/icons\/([a-zA-Z0-9_-]+)(?:[/?#].*)?$/i;
 
 const ALL_LUCIDE_ICON_NAMES = Object.keys(
-  dynamicIconImports,
+  CURATED_LUCIDE_ICONS,
 ) as LucideIconName[];
-
-const loadedIconCache = new Map<LucideIconName, LucideIcon>();
-const pendingIconLoads = new Map<LucideIconName, Promise<LucideIcon | null>>();
 
 export function extractLucideIconSlug(raw: string): string {
   const trimmed = raw.trim();
@@ -51,12 +198,12 @@ export function resolveLucideIconName(
     .replace(/[_\s]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
-  if (directKebab && Object.hasOwn(dynamicIconImports, directKebab)) {
+  if (directKebab && Object.hasOwn(CURATED_LUCIDE_ICONS, directKebab)) {
     return directKebab as LucideIconName;
   }
 
   const camelKebab = toKebabCaseIconName(slug);
-  if (camelKebab && Object.hasOwn(dynamicIconImports, camelKebab)) {
+  if (camelKebab && Object.hasOwn(CURATED_LUCIDE_ICONS, camelKebab)) {
     return camelKebab as LucideIconName;
   }
 
@@ -99,41 +246,11 @@ export function searchLucideIcons(
 export function getCachedLucideIcon(
   name: LucideIconName,
 ): LucideIcon | undefined {
-  return loadedIconCache.get(name);
+  return CURATED_LUCIDE_ICONS[name];
 }
 
 export function loadLucideIcon(
   name: LucideIconName,
 ): Promise<LucideIcon | null> {
-  const cached = loadedIconCache.get(name);
-  if (cached) {
-    return Promise.resolve(cached);
-  }
-
-  const pending = pendingIconLoads.get(name);
-  if (pending) {
-    return pending;
-  }
-
-  const importer = dynamicIconImports[name];
-  if (!importer) {
-    return Promise.resolve(null);
-  }
-
-  const promise = importer()
-    .then((mod) => {
-      const component = mod.default;
-      if (component) {
-        loadedIconCache.set(name, component);
-        return component;
-      }
-      return null;
-    })
-    .catch(() => null)
-    .finally(() => {
-      pendingIconLoads.delete(name);
-    });
-
-  pendingIconLoads.set(name, promise);
-  return promise;
+  return Promise.resolve(CURATED_LUCIDE_ICONS[name] ?? null);
 }

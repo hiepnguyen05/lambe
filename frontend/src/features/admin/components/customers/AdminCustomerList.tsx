@@ -12,6 +12,7 @@ export function AdminCustomerList() {
   const [detailCustomer, setDetailCustomer] = useState<AdminCustomer | null>(null);
   const {
     customers,
+    summary,
     totalCount,
     searchQuery, setSearchQuery,
     statusFilter, setStatusFilter,
@@ -101,7 +102,7 @@ export function AdminCustomerList() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={refetch}
+            onClick={() => void refetch()}
             disabled={isLoading}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition shadow-2xs disabled:opacity-50 cursor-pointer"
           >
@@ -111,7 +112,7 @@ export function AdminCustomerList() {
         </div>
       </div>
 
-      <CustomerStats />
+      <CustomerStats summary={summary} isLoading={isLoading} />
 
       {error && (
         <div className="bg-rose-50 text-rose-700 p-4 rounded-xl border border-rose-200 text-sm font-medium">

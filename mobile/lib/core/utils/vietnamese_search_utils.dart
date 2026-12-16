@@ -43,29 +43,46 @@ class VietnameseSearchUtils {
     return buffer.toString();
   }
 
+  static final RegExp _whitespaceRegex = RegExp(r'\s+');
+
+  /// Chuẩn hóa chuỗi sang chữ thường không dấu để cache/index một lần
+  static String normalize(String str) {
+    if (str.isEmpty) return '';
+    return removeDiacritics(str).toLowerCase();
+  }
+
+  /// Tách từ khóa đã chuẩn hóa một lần trước khi lọc danh sách
+  static List<String> tokenizeNormalized(String normalizedQuery) {
+    if (normalizedQuery.isEmpty) return const [];
+    return normalizedQuery
+        .split(_whitespaceRegex)
+        .where((w) => w.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// So khớp cực nhanh trên chuỗi nguồn đã chuẩn hóa sẵn
+  static bool matchesNormalized(
+    String normalizedSource,
+    String normalizedQuery,
+    List<String> queryWords,
+  ) {
+    if (normalizedQuery.isEmpty) return true;
+    if (normalizedSource.contains(normalizedQuery)) return true;
+    if (queryWords.length > 1) {
+      return queryWords.every(normalizedSource.contains);
+    }
+    return false;
+  }
+
   /// Kiểm tra chuỗi [source] có khớp với từ khóa tìm kiếm [query] không
   /// Hỗ trợ cả gõ có dấu lẫn không dấu, hỗ trợ tách từ thông minh
   static bool matches(String source, String query) {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return true;
 
-    final normalizedSource = removeDiacritics(source).toLowerCase();
-    final normalizedQuery = removeDiacritics(cleanQuery).toLowerCase();
-
-    // 1. Khớp chuỗi không dấu
-    if (normalizedSource.contains(normalizedQuery)) return true;
-
-    // 2. Khớp chuỗi nguyên bản
-    if (source.toLowerCase().contains(cleanQuery.toLowerCase())) return true;
-
-    // 3. Khớp từng từ (ví dụ gõ "cat nam" thì tìm được "Cắt tóc nam cơ bản")
-    final queryWords = normalizedQuery
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty);
-    if (queryWords.length > 1) {
-      return queryWords.every((word) => normalizedSource.contains(word));
-    }
-
-    return false;
+    final normalizedSource = normalize(source);
+    final normalizedQuery = normalize(cleanQuery);
+    final queryWords = tokenizeNormalized(normalizedQuery);
+    return matchesNormalized(normalizedSource, normalizedQuery, queryWords);
   }
 }

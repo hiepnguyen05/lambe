@@ -12,22 +12,15 @@ import {
   ServiceStatus,
   UserStatus,
   BookingType,
-  ServiceOrderStatus,
-  CustomerPricePreference,
-  ServiceTargetAudience,
 } from '@prisma/client';
+import { calculateDistanceKm } from '../../../common/utils/distance.util';
 import {
   PROVIDER_LOCATION_STORE,
   type ProviderLocationStore,
 } from '../../../infrastructure/location/provider-location.store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import {
-  presentReview,
-  publicReviewSelect,
-  type ReviewSummary,
-} from '../../orders/application/reviews/order-review.presenter';
+import { type ReviewSummary } from '../../orders/application/reviews/order-review.presenter';
 import { OrderReviewService } from '../../orders/application/reviews/order-review.service';
-import { ACCEPTED_OVERDUE_MINUTES } from '../../orders/domain/order-time.policy';
 import type {
   NearbyProvidersDto,
   ProviderSearchDto,
@@ -36,9 +29,13 @@ import {
   DiscoveryCacheService,
   type CachedAreaCandidate,
   type CachedCustomerOnboarding,
-  type CachedProviderServiceOffering,
   type CachedProviderSummary,
 } from './discovery-cache.service';
+import { PublicProviderProfileService } from './public-provider-profile.service';
+import {
+  hasActiveOnboarding,
+  selectOfferingForOnboarding,
+} from '../domain/onboarding-matching.policy';
 import { ScheduledProviderCandidatesService } from './scheduled-provider-candidates.service';
 import { BookingCalendarService } from '../../orders/application/scheduling/booking-calendar.service';
 import { OrderEligibilityService } from '../../orders/application/order-eligibility.service';
@@ -58,6 +55,7 @@ import {
   calculateTravelFee,
   estimateTravelDistanceKm,
 } from '../../orders/domain/travel-fee.policy';
+import { calculateCommission } from '../../orders/domain/commission.policy';
 
 @Injectable()
 export class ProviderDiscoveryService {
@@ -70,6 +68,8 @@ export class ProviderDiscoveryService {
     private readonly eligibility: OrderEligibilityService,
     @Optional() private readonly discoveryCache?: DiscoveryCacheService,
     @Optional() private readonly reviews?: OrderReviewService,
+    @Optional()
+    private readonly publicProfiles?: PublicProviderProfileService,
   ) {}
 
   async search(
@@ -204,7 +204,7 @@ export class ProviderDiscoveryService {
         if (
           !this.eligibility.canReceiveNewOrder(
             provider.wallet,
-            Math.ceil(service.priceAmount / 10),
+            calculateCommission(service.priceAmount),
           )
         )
           return [];
@@ -323,185 +323,15 @@ export class ProviderDiscoveryService {
     };
   }
 
-  async findPublicProfile(providerId: string) {
-    const provider = await this.prisma.providerProfile.findFirst({
-      where: {
-        id: providerId,
-        providerType: 'INDIVIDUAL',
-        status: ProviderProfileStatus.ACTIVE,
-        user: { status: UserStatus.ACTIVE },
-      },
-      select: {
-        id: true,
-        providerType: true,
-        displayName: true,
-        avatarUrl: true,
-        biography: true,
-        experienceYears: true,
-        serviceAreaName: true,
-        serviceRadiusKm: true,
-        _count: { select: { orders: { where: { status: 'SAFETY_HOLD' } } } },
-        workingHours: {
-          orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
-          select: { dayOfWeek: true, startMinute: true, endMinute: true },
-        },
-        services: {
-          where: {
-            status: ProviderServiceStatus.ACTIVE,
-            service: {
-              status: ServiceStatus.ACTIVE,
-              category: { status: ServiceCategoryStatus.ACTIVE },
-            },
-          },
-          orderBy: { createdAt: 'asc' },
-          select: {
-            id: true,
-            priceAmount: true,
-            durationMinutes: true,
-            description: true,
-            service: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                iconUrl: true,
-                coverImageUrl: true,
-                currencyCode: true,
-                targetAudience: true,
-                category: {
-                  select: { name: true, slug: true, iconUrl: true },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-    if (!provider) {
-      throw new NotFoundException(
-        'Không tìm thấy nhà cung cấp đang hoạt động.',
-      );
-    }
-    const { _count, ...publicProvider } = provider;
-    const online =
-      _count.orders === 0 &&
-      (await this.locations.isOnline(provider.id).catch(() => false));
-
-    const [stats, recentReviews] = await Promise.all([
-      this.loadPublicProviderStats(providerId),
-      this.prisma.orderReview.findMany({
-        where: { providerId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 5,
-        select: {
-          ...publicReviewSelect,
-          customer: {
-            select: {
-              id: true,
-              fullName: true,
-              avatarUrl: true,
-            },
-          },
-        },
-      }),
-    ]);
-
-    return {
-      success: true,
-      data: {
-        ...publicProvider,
-        serviceRadiusKm: provider.serviceRadiusKm ?? 5,
-        online,
-        stats,
-        reviews: recentReviews.map((r) => ({
-          ...presentReview(r),
-          createdAt: r.createdAt.toISOString(),
-          customerName: r.customer?.fullName ?? 'Khách hàng',
-          customerAvatar: r.customer?.avatarUrl,
-        })),
-      },
-    };
-  }
-
-  private async loadPublicProviderStats(providerId: string) {
-    const cached =
-      await this.discoveryCache?.getPublicProviderStats(providerId);
-    if (cached) return cached;
-
-    const [reviewSummary, completedOrdersCount, orderStats] = await Promise.all(
-      [
-        this.prisma.orderReview.aggregate({
-          where: { providerId },
-          _count: { id: true },
-          _avg: { rating: true },
-        }),
-        this.prisma.serviceOrder
-          ? this.prisma.serviceOrder
-              .count({
-                where: { providerId, status: ServiceOrderStatus.COMPLETED },
-              })
-              .catch(() => null)
-          : Promise.resolve(null),
-        this.prisma.serviceOrder?.findMany
-          ? this.prisma.serviceOrder
-              .findMany({
-                where: {
-                  providerId,
-                  OR: [
-                    { acceptedAt: { not: null } },
-                    {
-                      status: {
-                        in: [
-                          ServiceOrderStatus.REJECTED,
-                          ServiceOrderStatus.EXPIRED,
-                        ],
-                      },
-                    },
-                  ],
-                },
-                select: {
-                  bookingType: true,
-                  acceptedAt: true,
-                  arrivedAt: true,
-                  expectedStartAt: true,
-                },
-                orderBy: { createdAt: 'desc' },
-                take: 200,
-              })
-              .catch(() => null)
-          : Promise.resolve(null),
-      ],
-    );
-    const rows = orderStats ?? [];
-    const acceptedCount = rows.filter((o) => o.acceptedAt !== null).length;
-    const acceptanceRate =
-      rows.length > 0
-        ? Math.round((acceptedCount / rows.length) * 1000) / 10
-        : null;
-    const scheduledArrived = rows.filter(
-      (o) => o.bookingType === BookingType.SCHEDULED && o.arrivedAt !== null,
-    );
-    const onTimeCount = scheduledArrived.filter(
-      (o) =>
-        o.arrivedAt!.getTime() <=
-        o.expectedStartAt.getTime() + ACCEPTED_OVERDUE_MINUTES * 60_000,
-    ).length;
-    const onTimeRate =
-      scheduledArrived.length > 0
-        ? Math.round((onTimeCount / scheduledArrived.length) * 1000) / 10
-        : null;
-
-    const stats = {
-      rating: reviewSummary._avg.rating,
-      reviewCount: reviewSummary._count.id,
-      completedOrdersCount: completedOrdersCount ?? 0,
-      acceptanceRate,
-      onTimeRate,
-    };
-    if (completedOrdersCount !== null && orderStats !== null) {
-      await this.discoveryCache?.setPublicProviderStats(providerId, stats);
-    }
-    return stats;
+  findPublicProfile(providerId: string) {
+    return (
+      this.publicProfiles ??
+      new PublicProviderProfileService(
+        this.prisma,
+        this.locations,
+        this.discoveryCache,
+      )
+    ).findPublicProfile(providerId);
   }
 
   async nearby(userId: string, dto: NearbyProvidersDto) {
@@ -531,12 +361,10 @@ export class ProviderDiscoveryService {
     }
     for (const item of areaCandidates) {
       if (mergedById.has(item.providerId)) continue;
-      const distanceKm = haversineKm(
-        origin.latitude,
-        origin.longitude,
-        item.serviceAreaLatitude,
-        item.serviceAreaLongitude,
-      );
+      const distanceKm = calculateDistanceKm(origin, {
+        latitude: item.serviceAreaLatitude,
+        longitude: item.serviceAreaLongitude,
+      });
       if (distanceKm <= radiusKm && distanceKm <= item.serviceRadiusKm) {
         mergedById.set(item.providerId, {
           providerId: item.providerId,
@@ -583,7 +411,7 @@ export class ProviderDiscoveryService {
       if (
         !this.eligibility.canReceiveNewOrder(
           summary.wallet,
-          Math.ceil(selection.offering.priceAmount / 10),
+          calculateCommission(selection.offering.priceAmount),
         )
       ) {
         return [];
@@ -948,97 +776,4 @@ export class ProviderDiscoveryService {
     }
     return { latitude: dto.latitude, longitude: dto.longitude };
   }
-}
-
-function hasActiveOnboarding(
-  onboarding: CachedCustomerOnboarding | null,
-): onboarding is CachedCustomerOnboarding {
-  if (!onboarding) return false;
-  if (onboarding.onboardingStatus === 'SKIPPED') return false;
-  return (
-    onboarding.categoryIds.length > 0 ||
-    onboarding.serviceIds.length > 0 ||
-    onboarding.preferredAudience !== ServiceTargetAudience.ALL ||
-    onboarding.pricePreference !== CustomerPricePreference.NO_PREFERENCE
-  );
-}
-
-function selectOfferingForOnboarding(
-  offerings: CachedProviderServiceOffering[],
-  onboarding: CachedCustomerOnboarding | null,
-  useOnboarding: boolean,
-): {
-  offering: CachedProviderServiceOffering;
-  matchedOnboarding: boolean;
-} {
-  const pricePref =
-    onboarding?.pricePreference ?? CustomerPricePreference.NO_PREFERENCE;
-  if (!useOnboarding || !onboarding) {
-    return {
-      offering: pickByPricePreference(offerings, pricePref),
-      matchedOnboarding: false,
-    };
-  }
-
-  const serviceSet = new Set(onboarding.serviceIds);
-  const categorySet = new Set(onboarding.categoryIds);
-  const hasInterestFilter = serviceSet.size > 0 || categorySet.size > 0;
-
-  const matched = offerings.filter((item) => {
-    const audienceOk =
-      onboarding.preferredAudience === ServiceTargetAudience.ALL ||
-      item.service.targetAudience === onboarding.preferredAudience ||
-      item.service.targetAudience === ServiceTargetAudience.ALL;
-    if (!audienceOk) return false;
-    if (!hasInterestFilter) return true;
-    return (
-      serviceSet.has(item.service.id) ||
-      categorySet.has(item.service.categoryId)
-    );
-  });
-
-  if (matched.length > 0) {
-    const sorted = [...matched].sort((a, b) => {
-      const aSvc = serviceSet.has(a.service.id) ? 1 : 0;
-      const bSvc = serviceSet.has(b.service.id) ? 1 : 0;
-      if (bSvc !== aSvc) return bSvc - aSvc;
-      return compareByPricePreference(a, b, pricePref);
-    });
-    return { offering: sorted[0], matchedOnboarding: true };
-  }
-
-  return {
-    offering: pickByPricePreference(offerings, pricePref),
-    matchedOnboarding: false,
-  };
-}
-
-function pickByPricePreference(
-  offerings: CachedProviderServiceOffering[],
-  pricePreference: CustomerPricePreference,
-): CachedProviderServiceOffering {
-  return [...offerings].sort((a, b) =>
-    compareByPricePreference(a, b, pricePreference),
-  )[0];
-}
-
-function compareByPricePreference(
-  a: CachedProviderServiceOffering,
-  b: CachedProviderServiceOffering,
-  pricePreference: CustomerPricePreference,
-) {
-  if (pricePreference === CustomerPricePreference.PREMIUM) {
-    return b.priceAmount - a.priceAmount || a.id.localeCompare(b.id);
-  }
-  return a.priceAmount - b.priceAmount || a.id.localeCompare(b.id);
-}
-
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }

@@ -103,9 +103,16 @@ final dioProvider = Provider<Dio>((ref) {
                 options.path.startsWith('/me/provider/orders'))) {
           options.extra['_orderTiming'] = Stopwatch()..start();
         }
-        final token = await secureStorage.getAccessToken();
-        if (token != null) {
-          options.headers['Authorization'] = 'Bearer $token';
+        final apiOrigin = Uri.parse(ApiEndpoints.baseUrl).origin;
+        final isSameApiOrigin =
+            !options.path.startsWith('http://') &&
+                !options.path.startsWith('https://') ||
+            options.uri.origin == apiOrigin;
+        if (isSameApiOrigin) {
+          final token = await secureStorage.getAccessToken();
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
         }
         return handler.next(options);
       },

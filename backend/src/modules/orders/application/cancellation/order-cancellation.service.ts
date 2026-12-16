@@ -10,7 +10,6 @@ import {
   OrderCancellationStatus,
   Prisma,
   ServiceOrderStatus,
-  WalletHoldStatus,
 } from '@prisma/client';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
@@ -32,6 +31,8 @@ import {
   orderServingUserId,
   servingOrderWhere,
 } from '../persistence/order-actor.policy';
+import { lockOrderProviderAndRow } from '../persistence/booking-resource.lock';
+import { cancelAndReleaseOrder } from '../persistence/order-cancellation.helper';
 
 const activeStatuses: ServiceOrderStatus[] = [
   ServiceOrderStatus.EN_ROUTE,
@@ -88,7 +89,7 @@ export class OrderCancellationService {
     );
     let cancelled = 0;
     for (const { id } of candidates) {
-      const changed = await this.prisma.$transaction(async (tx) => {
+      const notifiedUsers = await this.prisma.$transaction(async (tx) => {
         const current = await this.lockAndLoad(tx, id);
         const dueAt = Math.max(
           current.expectedStartAt.getTime() + 2 * 60 * 60_000,
@@ -107,48 +108,34 @@ export class OrderCancellationService {
               current.cancellationRequest.status,
             ))
         )
-          return false;
+          return null;
 
-        await this.wallet.release(tx, current, 'UNSTARTED_ORDER_TIMEOUT');
-        await this.calendar.release(tx, id);
-        await tx.voucherRedemption.updateMany({
-          where: { orderId: id, status: 'RESERVED' },
-          data: { status: 'RELEASED' },
-        });
-        await tx.serviceOrder.update({
-          where: { id },
-          data: {
-            status: ServiceOrderStatus.CANCELLED,
-            cancelledAt: new Date(),
-            statusHistory: {
-              create: {
-                fromStatus: current.status,
-                toStatus: ServiceOrderStatus.CANCELLED,
-                reason: 'UNSTARTED_ORDER_TIMEOUT',
-              },
-            },
+        await cancelAndReleaseOrder(
+          tx,
+          { wallet: this.wallet, calendar: this.calendar },
+          {
+            order: current,
+            reason: 'UNSTARTED_ORDER_TIMEOUT',
+            resolveOpenAlerts: true,
+            alertResolutionNote: 'AUTO_ORDER_CANCELLED',
           },
-        });
-        await tx.orderOperationalAlert.updateMany({
-          where: { orderId: id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
-          data: {
-            status: 'RESOLVED',
-            resolvedAt: new Date(),
-            resolutionNote: 'AUTO_ORDER_CANCELLED',
-          },
-        });
+        );
+        const recipients = [current.customerId, orderServingUserId(current)];
         await tx.orderNotification.createMany({
-          data: [current.customerId, orderServingUserId(current)].map(
-            (userId) => ({
-              userId,
-              orderId: id,
-              event: 'ORDER_CANCELLED',
-            }),
-          ),
+          data: recipients.map((userId) => ({
+            userId,
+            orderId: id,
+            event: 'ORDER_CANCELLED',
+          })),
         });
-        return true;
+        return recipients;
       });
-      if (changed) cancelled++;
+      if (notifiedUsers) {
+        cancelled++;
+        for (const userId of notifiedUsers) {
+          void this.notificationRelay?.publishNow(userId);
+        }
+      }
     }
     if (cancelled)
       this.logger.log(`Cancelled ${cancelled} unstarted overdue orders`);
@@ -413,34 +400,22 @@ export class OrderCancellationService {
           'Yêu cầu hủy đang được xử lý qua luồng riêng.',
         );
 
-      await this.wallet.release(tx, current, 'SUPPORT_STALE_ORDER_CANCELLED');
-      await this.calendar.release(tx, current.id);
-      await tx.voucherRedemption.updateMany({
-        where: { orderId: current.id, status: 'RESERVED' },
-        data: { status: 'RELEASED' },
-      });
-      await tx.serviceOrder.update({
-        where: { id: current.id },
-        data: {
-          status: ServiceOrderStatus.CANCELLED,
-          cancelledAt: new Date(),
-          statusHistory: {
-            create: {
-              fromStatus: current.status,
-              toStatus: ServiceOrderStatus.CANCELLED,
-              reason: 'SUPPORT_STALE_ORDER_CANCELLED',
-            },
-          },
+      await cancelAndReleaseOrder(
+        tx,
+        { wallet: this.wallet, calendar: this.calendar },
+        {
+          order: current,
+          reason: 'SUPPORT_STALE_ORDER_CANCELLED',
+          resolveOpenAlerts: false,
         },
-      });
+      );
+      const recipients = [current.customerId, orderServingUserId(current)];
       await tx.orderNotification.createMany({
-        data: [current.customerId, orderServingUserId(current)].map(
-          (userId) => ({
-            userId,
-            orderId: current.id,
-            event: 'ORDER_CANCELLED',
-          }),
-        ),
+        data: recipients.map((userId) => ({
+          userId,
+          orderId: current.id,
+          event: 'ORDER_CANCELLED',
+        })),
       });
       const closed = await tx.orderOperationalAlert.updateMany({
         where: {
@@ -481,9 +456,15 @@ export class OrderCancellationService {
         metadata,
         tx,
       );
-      return { id: current.id, status: ServiceOrderStatus.CANCELLED };
+      return {
+        data: { id: current.id, status: ServiceOrderStatus.CANCELLED },
+        recipients,
+      };
     });
-    return { success: true, data: result };
+    for (const userId of result.recipients) {
+      void this.notificationRelay?.publishNow(userId);
+    }
+    return { success: true, data: result.data };
   }
 
   async supportDetail(orderId: string) {
@@ -522,16 +503,13 @@ export class OrderCancellationService {
           },
         });
       }
+      const recipients = [current.customerId, orderServingUserId(current)];
       await tx.orderNotification.createMany({
-        data: [current.customerId, orderServingUserId(current)].map(
-          (userId) => ({
-            userId,
-            orderId,
-            event: dto.approve
-              ? 'CANCELLATION_APPROVED'
-              : 'CANCELLATION_DENIED',
-          }),
-        ),
+        data: recipients.map((userId) => ({
+          userId,
+          orderId,
+          event: dto.approve ? 'CANCELLATION_APPROVED' : 'CANCELLATION_DENIED',
+        })),
       });
       await this.audit.record(
         {
@@ -546,12 +524,16 @@ export class OrderCancellationService {
         metadata,
         tx,
       );
-      return tx.serviceOrder.findUniqueOrThrow({
+      const updatedOrder = await tx.serviceOrder.findUniqueOrThrow({
         where: { id: orderId },
         include: orderInclude,
       });
+      return { order: updatedOrder, recipients };
     });
-    return { success: true, data: presentForCustomer(order) };
+    for (const userId of order.recipients) {
+      void this.notificationRelay?.publishNow(userId);
+    }
+    return { success: true, data: presentForCustomer(order.order) };
   }
 
   private async approve(
@@ -559,28 +541,19 @@ export class OrderCancellationService {
     current: Awaited<ReturnType<OrderCancellationService['lockAndLoad']>>,
     actorUserId: string | null,
   ) {
-    if (current.walletHold?.status === WalletHoldStatus.ACTIVE)
-      await this.wallet.release(tx, current, 'CANCELLATION_APPROVED');
-    await this.calendar.release(tx, current.id);
-    await tx.voucherRedemption.updateMany({
-      where: { orderId: current.id, status: 'RESERVED' },
-      data: { status: 'RELEASED' },
-    });
-    await tx.serviceOrder.update({
-      where: { id: current.id },
-      data: {
-        status: ServiceOrderStatus.CANCELLED,
-        cancelledAt: new Date(),
-        statusHistory: {
-          create: {
-            fromStatus: current.status,
-            toStatus: ServiceOrderStatus.CANCELLED,
-            actorUserId,
-            reason: current.cancellationRequest?.reason,
-          },
-        },
+    await cancelAndReleaseOrder(
+      tx,
+      { wallet: this.wallet, calendar: this.calendar },
+      {
+        order: current,
+        reason: current.cancellationRequest?.reason,
+        walletReason: 'CANCELLATION_APPROVED',
+        actorUserId,
+        onlyIfActiveHold: true,
+        resolveOpenAlerts: true,
+        alertResolutionNote: 'CANCELLATION_APPROVED',
       },
-    });
+    );
     await tx.orderCancellationRequest.update({
       where: { orderId: current.id },
       data: { status: OrderCancellationStatus.APPROVED, decidedAt: new Date() },
@@ -592,17 +565,11 @@ export class OrderCancellationService {
     orderId: string,
     owner?: Prisma.ServiceOrderWhereInput,
   ) {
-    const match = await tx.serviceOrder.findFirst({
-      where: { id: orderId, ...owner },
-      select: { providerId: true },
-    });
-    if (!match) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await this.calendar.lockProvider(
+    await lockOrderProviderAndRow(
       tx,
-      match.providerId
-    );
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
+      (client, providerId) => this.calendar.lockProvider(client, providerId),
+      orderId,
+      owner,
     );
     const current = await tx.serviceOrder.findFirst({
       where: { id: orderId, ...owner },

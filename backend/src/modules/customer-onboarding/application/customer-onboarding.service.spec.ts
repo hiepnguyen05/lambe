@@ -179,4 +179,44 @@ describe('CustomerOnboardingService', () => {
       }),
     );
   });
+
+  it('prevents clearing all category interests once onboarding is completed', async () => {
+    const { service, customerProfile } = createContext();
+    customerProfile.upsert.mockResolvedValue({
+      id: 'profile-id',
+      onboardingStatus: CustomerOnboardingStatus.COMPLETED,
+    });
+
+    await expect(
+      service.update('user-id', { categoryIds: [] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('resets stale optional and contact fields when overwriting the default address', async () => {
+    const { service, customerAddress } = createContext();
+    customerAddress.findFirst.mockResolvedValue({ id: 'existing-addr' });
+
+    await service.update('user-id', {
+      defaultAddress: {
+        label: 'Nhà mới',
+        addressLine: '99 Lê Lợi',
+        latitude: 10.77,
+        longitude: 106.7,
+      },
+    });
+
+    expect(customerAddress.update).toHaveBeenCalledWith({
+      where: { id: 'existing-addr' },
+      data: expect.objectContaining({
+        addressLine: '99 Lê Lợi',
+        provinceName: null,
+        districtName: null,
+        wardName: null,
+        streetLine: null,
+        contactName: null,
+        contactPhone: null,
+        note: null,
+      }) as object,
+    });
+  });
 });

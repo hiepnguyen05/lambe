@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
+  Optional,
   Param,
   Put,
   Res,
@@ -27,6 +28,7 @@ import {
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../../auth/types/authenticated-user.type';
+import { RedisCacheService } from '../../../../infrastructure/cache/redis-cache.service';
 import { OrderTrackingService } from '../../application/tracking/order-tracking.service';
 import { OrderLocationDto } from '../../dto/order-location.dto';
 import { OrderParamDto } from '../../dto/order.dto';
@@ -87,7 +89,10 @@ export class ProviderOrderTrackingController {
 @UseGuards(JwtAuthGuard)
 @Controller('me/orders')
 export class CustomerOrderTrackingController {
-  constructor(private readonly tracking: OrderTrackingService) {}
+  constructor(
+    private readonly tracking: OrderTrackingService,
+    @Optional() private readonly cache?: RedisCacheService,
+  ) {}
 
   @Get(':id/tracking')
   @ApiOperation({
@@ -136,19 +141,41 @@ export class CustomerOrderTrackingController {
     @Param() params: OrderParamDto,
     @Res() response: Response,
   ): Promise<void> {
-    const active =
-      CustomerOrderTrackingController.activeStreams.get(user.userId) ?? 0;
-    if (active >= 5) {
+    const sseSlotKey = `lambe:sse:tracking:v1:${user.userId}`;
+    const redisAcquired = await this.cache
+      ?.acquireSseSlot?.(sseSlotKey, 5, 45)
+      .catch(() => null);
+    let usingRedisSlot = false;
+    if (redisAcquired === false) {
       throw new HttpException(
         'Quá nhiều kết nối theo dõi đồng thời.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    CustomerOrderTrackingController.activeStreams.set(user.userId, active + 1);
+    if (redisAcquired === true) {
+      usingRedisSlot = true;
+    } else {
+      const active =
+        CustomerOrderTrackingController.activeStreams.get(user.userId) ?? 0;
+      if (active >= 5) {
+        throw new HttpException(
+          'Quá nhiều kết nối theo dõi đồng thời.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      CustomerOrderTrackingController.activeStreams.set(
+        user.userId,
+        active + 1,
+      );
+    }
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
+      if (usingRedisSlot) {
+        void this.cache?.releaseSseSlot?.(sseSlotKey).catch(() => undefined);
+        return;
+      }
       const next =
         (CustomerOrderTrackingController.activeStreams.get(user.userId) ?? 1) -
         1;

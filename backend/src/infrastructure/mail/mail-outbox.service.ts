@@ -23,7 +23,7 @@ export class MailOutboxService {
   async enqueue(
     input: SendMailInput,
     deduplicationKey: string,
-    transaction: Prisma.TransactionClient,
+    transaction: Prisma.TransactionClient | PrismaService = this.prisma,
     expiresAt?: Date,
   ): Promise<void> {
     await transaction.mailOutbox.upsert({
@@ -46,7 +46,7 @@ export class MailOutboxService {
       deduplicationKey: string;
       expiresAt?: Date;
     }>,
-    transaction: Prisma.TransactionClient,
+    transaction: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<number> {
     if (!items.length) return 0;
     const result = await transaction.mailOutbox.createMany({

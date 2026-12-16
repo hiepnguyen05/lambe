@@ -111,4 +111,20 @@ export class ProviderWalletController {
   ) {
     return this.wallet.getTopUp(user.userId, params.id);
   }
+
+  @Post('top-ups/:id/cancel')
+  @ApiOperation({ summary: 'Hủy yêu cầu nạp tiền đang chờ thanh toán' })
+  @ApiStandardOk({
+    description: 'Yêu cầu nạp tiền đã được hủy.',
+    data: { id: 'top-up-uuid', status: 'FAILED', amount: 100000 },
+  })
+  @ApiAuthenticationErrors()
+  @ApiNotFoundError('Yêu cầu nạp tiền')
+  cancelTopUp(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() params: WalletTopUpParamDto,
+    @CurrentRequestMetadata() request: RequestMetadata,
+  ) {
+    return this.wallet.cancelTopUp(user.userId, params.id, request);
+  }
 }

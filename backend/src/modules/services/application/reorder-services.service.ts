@@ -52,12 +52,14 @@ export class ReorderServicesService {
         );
       }
 
-      for (const item of dto.items) {
-        await transaction.service.update({
-          where: { id: item.id },
-          data: { sortOrder: item.sortOrder, updatedById: actorId },
-        });
-      }
+      await Promise.all(
+        dto.items.map((item) =>
+          transaction.service.update({
+            where: { id: item.id },
+            data: { sortOrder: item.sortOrder, updatedById: actorId },
+          }),
+        ),
+      );
       await this.auditService.record(
         {
           actorInternalAccountId: actorId,

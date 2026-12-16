@@ -1,8 +1,8 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../../lib/api-client';
 import { useAdminAuth } from '../auth/useAdminAuth';
 import { useDebounce } from '../useDebounce';
-import { useQueryClient } from '@tanstack/react-query';
 
 export interface AdminCustomer {
   id: string;
@@ -18,42 +18,110 @@ export interface AdminCustomer {
   createdAt: string;
 }
 
+export interface CustomerSummary {
+  total: number;
+  active: number;
+  blocked: number;
+  inactive: number;
+}
+
+interface CustomersListResponse {
+  data: AdminCustomer[];
+  meta: {
+    total: number;
+    summary?: CustomerSummary;
+  };
+}
+
 export function useCustomers() {
-  const [customers, setCustomers] = useState<AdminCustomer[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery.trim(), 350);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [genderFilter, setGenderFilter] = useState("all");
-  const [onboardingFilter, setOnboardingFilter] = useState("all");
-  const [providerStatusFilter, setProviderStatusFilter] = useState("all");
-  const [createdFrom, setCreatedFrom] = useState("");
-  const [createdTo, setCreatedTo] = useState("");
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [genderFilter, setGenderFilter] = useState('all');
+  const [onboardingFilter, setOnboardingFilter] = useState('all');
+  const [providerStatusFilter, setProviderStatusFilter] = useState('all');
+  const [createdFrom, setCreatedFrom] = useState('');
+  const [createdTo, setCreatedTo] = useState('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 10 });
-  const [totalCount, setTotalCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const activeRequestIdRef = useRef(0);
 
-  const { token } = useAdminAuth();
+  const { isAuthenticated } = useAdminAuth();
   const queryClient = useQueryClient();
 
-  const changeSearch = useCallback((val: string) => {
-    setSearchQuery(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
+  const resetPage = useCallback(() => {
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   }, []);
 
-  const changeStatus = useCallback((val: string) => {
-    setStatusFilter(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
-  }, []);
+  const changeSearch = useCallback(
+    (val: string) => {
+      setSearchQuery(val);
+      resetPage();
+    },
+    [resetPage],
+  );
 
-  const fetchCustomers = useCallback(async () => {
-    if (!token) return;
-    const currentRequestId = ++activeRequestIdRef.current;
-    setIsLoading(true);
-    setError(null);
-    try {
+  const changeStatus = useCallback(
+    (val: string) => {
+      setStatusFilter(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const changeGender = useCallback(
+    (val: string) => {
+      setGenderFilter(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const changeOnboarding = useCallback(
+    (val: string) => {
+      setOnboardingFilter(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const changeProviderStatus = useCallback(
+    (val: string) => {
+      setProviderStatusFilter(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const changeCreatedFrom = useCallback(
+    (val: string) => {
+      setCreatedFrom(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const changeCreatedTo = useCallback(
+    (val: string) => {
+      setCreatedTo(val);
+      resetPage();
+    },
+    [resetPage],
+  );
+
+  const query = useQuery({
+    queryKey: [
+      'admin-customers',
+      pagination.page,
+      pagination.limit,
+      debouncedSearch,
+      statusFilter,
+      genderFilter,
+      onboardingFilter,
+      providerStatusFilter,
+      createdFrom,
+      createdTo,
+    ],
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
         page: pagination.page.toString(),
         limit: pagination.limit.toString(),
@@ -66,28 +134,19 @@ export function useCustomers() {
       if (createdFrom) params.append('createdFrom', new Date(`${createdFrom}T00:00:00`).toISOString());
       if (createdTo) params.append('createdTo', new Date(`${createdTo}T23:59:59.999`).toISOString());
 
-      const res = await apiRequest<{ data: AdminCustomer[], meta: { total: number } }>(`/admin/customers?${params.toString()}`);
-      if (currentRequestId === activeRequestIdRef.current) {
-        setCustomers(res.data || []);
-        setTotalCount(res.meta?.total || 0);
-      }
-    } catch (err: unknown) {
-      if (currentRequestId === activeRequestIdRef.current) {
-        setError(err instanceof Error ? err.message : 'Lỗi khi tải danh sách khách hàng');
-      }
-    } finally {
-      if (currentRequestId === activeRequestIdRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, [token, pagination.page, pagination.limit, debouncedSearch, statusFilter, genderFilter, onboardingFilter, providerStatusFilter, createdFrom, createdTo]);
+      return apiRequest<CustomersListResponse>(`/admin/customers?${params.toString()}`, { signal });
+    },
+    enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
+  });
 
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect
-    void fetchCustomers();
-  }, [fetchCustomers]);
+  const customers = query.data?.data ?? [];
 
-  const updateCustomerStatus = async (id: string, status: 'ACTIVE' | 'INACTIVE' | 'BLOCKED', reason?: string) => {
+  const updateCustomerStatus = async (
+    id: string,
+    status: 'ACTIVE' | 'INACTIVE' | 'BLOCKED',
+    reason?: string,
+  ) => {
     try {
       const payload: { status: 'ACTIVE' | 'INACTIVE' | 'BLOCKED'; reason?: string } = { status };
       if (status === 'BLOCKED' || status === 'INACTIVE') {
@@ -99,11 +158,12 @@ export function useCustomers() {
 
       await apiRequest(`/admin/customers/${id}/status`, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
-      setCustomers(prev => prev.map(c => c.id === id ? { ...c, status } : c));
-      await queryClient.invalidateQueries({ queryKey: ['admin-customer-summary'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-customer-summary'] }),
+      ]);
       return true;
     } catch (err: unknown) {
       throw new Error(err instanceof Error ? err.message : 'Lỗi khi cập nhật trạng thái');
@@ -112,35 +172,51 @@ export function useCustomers() {
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedRowIds(customers.map(c => c.id));
+      setSelectedRowIds(customers.map((c) => c.id));
     } else {
       setSelectedRowIds([]);
     }
   };
 
   const handleSelectRow = (id: string) => {
-    setSelectedRowIds(prev => 
-      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    setSelectedRowIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
   return {
     customers,
-    totalCount,
-    searchQuery, setSearchQuery: changeSearch,
-    statusFilter, setStatusFilter: changeStatus,
-    genderFilter, setGenderFilter,
-    onboardingFilter, setOnboardingFilter,
-    providerStatusFilter, setProviderStatusFilter,
-    createdFrom, setCreatedFrom,
-    createdTo, setCreatedTo,
-    selectedRowIds, setSelectedRowIds,
-    pagination, setPagination,
-    isLoading,
-    error,
-    refetch: fetchCustomers,
+    summary: query.data?.meta?.summary ?? null,
+    totalCount: query.data?.meta?.total ?? 0,
+    searchQuery,
+    setSearchQuery: changeSearch,
+    statusFilter,
+    setStatusFilter: changeStatus,
+    genderFilter,
+    setGenderFilter: changeGender,
+    onboardingFilter,
+    setOnboardingFilter: changeOnboarding,
+    providerStatusFilter,
+    setProviderStatusFilter: changeProviderStatus,
+    createdFrom,
+    setCreatedFrom: changeCreatedFrom,
+    createdTo,
+    setCreatedTo: changeCreatedTo,
+    selectedRowIds,
+    setSelectedRowIds,
+    pagination,
+    setPagination,
+    isLoading: query.isLoading || query.isFetching,
+    error: query.error
+      ? query.error instanceof Error
+        ? query.error.message
+        : 'Lỗi khi tải danh sách khách hàng'
+      : null,
+    refetch: async () => {
+      await query.refetch();
+    },
     handleSelectAll,
     handleSelectRow,
-    updateCustomerStatus
+    updateCustomerStatus,
   };
 }

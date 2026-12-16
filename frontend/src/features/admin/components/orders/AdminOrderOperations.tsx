@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { apiRequest } from '../../../../lib/api-client'
+import { openSafeExternalUrl } from '../../../../lib/safe-url'
 import { useDialog } from '../../../../components/ui/dialog-context'
 import { canAccessFeature, type AdminFeature } from '../../auth/admin-permissions'
 import { useAdminAuth } from '../../hooks/auth/useAdminAuth'
@@ -220,7 +221,7 @@ function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () 
   const viewEvidence = async (evidenceId: string) => {
     try {
       const result = await apiRequest<{ data: { url: string } }>(`/admin/orders/${orderId}/evidence/${evidenceId}`)
-      window.open(result.data.url, '_blank', 'noopener,noreferrer')
+      openSafeExternalUrl(result.data.url)
     } catch (error) { showError(showDialog, error) }
   }
   return (
@@ -278,7 +279,7 @@ function CancellationDrawer({ request, onClose }: { request: CancellationRequest
   const { showDialog } = useDialog()
   const query = useQuery({ queryKey: ['admin-cancellation-detail', request.orderId], queryFn: () => apiRequest<{ data: CancellationDetail }>(`/admin/orders/cancellation-requests/${request.orderId}`), gcTime: 0 })
   const detail = query.data?.data
-  const viewEvidence = async (evidenceId: string) => { try { const result = await apiRequest<{ data: { url: string } }>(`/admin/orders/cancellation-requests/${request.orderId}/evidence/${evidenceId}`); window.open(result.data.url, '_blank', 'noopener,noreferrer') } catch (error) { showError(showDialog, error) } }
+  const viewEvidence = async (evidenceId: string) => { try { const result = await apiRequest<{ data: { url: string } }>(`/admin/orders/cancellation-requests/${request.orderId}/evidence/${evidenceId}`); openSafeExternalUrl(result.data.url) } catch (error) { showError(showDialog, error) } }
   return <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><div className="h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-xl font-bold">Chi tiết yêu cầu hủy</h2><button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>{query.isLoading && <Loading />}{detail && <div className="mt-6 space-y-5"><section className="rounded-2xl bg-slate-50 p-4"><p className="font-bold text-slate-900">{detail.serviceName}</p><div className="mt-2"><Status value={detail.status} /></div><p className="mt-2 text-sm text-slate-600">{detail.customer?.fullName || 'Khách hàng'} · {detail.provider?.displayName || 'Provider'}</p><p className="text-sm font-semibold">{formatMoney(detail.totalAmount, detail.currencyCode)}</p></section><section><h3 className="font-bold">Lý do hủy</h3><p className="mt-2 text-sm font-semibold text-slate-700">{detail.cancellationRequest?.reason}</p><p className="text-sm text-slate-500">{detail.cancellationRequest?.detail}</p></section>{Boolean(detail.evidence?.length) && <section><h3 className="font-bold">Bằng chứng</h3><div className="mt-2 flex flex-wrap gap-2">{detail.evidence!.map((item) => <button key={item.id} type="button" onClick={() => viewEvidence(item.id)} className="rounded-xl border px-3 py-2 text-xs font-bold text-teal-700">{item.type} · {formatDate(item.capturedAt || item.createdAt)}</button>)}</div></section>}<section><h3 className="font-bold">Lịch sử trạng thái</h3><div className="mt-2 space-y-2">{detail.statusHistory?.map((item) => <div key={item.id} className="border-l-2 border-teal-200 pl-3 text-sm"><p>{item.fromStatus || 'Bắt đầu'} → {item.toStatus}</p><p className="text-xs text-slate-400">{formatDate(item.createdAt)}</p></div>)}</div></section></div>}</div></div>
 }
 
@@ -305,7 +306,7 @@ function SafetyDrawer({ incident, onClose }: { incident: SafetyIncident; onClose
   const { showDialog } = useDialog()
   const query = useQuery({ queryKey: ['admin-safety-incident-detail', incident.id], queryFn: () => apiRequest<{ data: SafetyDetail }>(`/admin/safety/incidents/${incident.id}`), gcTime: 0 })
   const detail = query.data?.data
-  const viewEvidence = async (evidenceId: string) => { try { const result = await apiRequest<{ data: { url: string } }>(`/admin/safety/incidents/${incident.id}/evidence/${evidenceId}`); window.open(result.data.url, '_blank', 'noopener,noreferrer') } catch (error) { showError(showDialog, error) } }
+  const viewEvidence = async (evidenceId: string) => { try { const result = await apiRequest<{ data: { url: string } }>(`/admin/safety/incidents/${incident.id}/evidence/${evidenceId}`); openSafeExternalUrl(result.data.url) } catch (error) { showError(showDialog, error) } }
   return <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><div className="h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="text-xl font-bold">Chi tiết sự cố an toàn</h2><button type="button" onClick={onClose} className="rounded-lg p-2 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>{query.isLoading && <Loading />}{detail && <div className="mt-6 space-y-5"><section className="rounded-2xl bg-rose-50 p-4"><p className="font-bold text-slate-900">{detail.order.serviceName}</p><div className="mt-2"><Status value={detail.order.status} /></div><p className="mt-2 text-sm text-slate-600">{detail.order.contactName} {detail.order.contactPhone && `· ${detail.order.contactPhone}`}</p><p className="text-sm text-slate-600">{detail.order.addressLine}</p></section><section><h3 className="font-bold">Báo cáo</h3><div className="mt-2 space-y-2">{detail.reports.map((report) => <div key={report.id} className="rounded-xl border p-3"><p className="text-sm font-semibold">{report.reason}</p>{report.detail && <p className="text-sm text-slate-500">{report.detail}</p>}<p className="mt-1 text-xs text-slate-400">{formatDate(report.createdAt)}</p></div>)}</div></section>{Boolean(detail.evidence.length) && <section><h3 className="font-bold">Bằng chứng riêng tư</h3><div className="mt-2 flex flex-wrap gap-2">{detail.evidence.map((item) => <button key={item.id} type="button" onClick={() => viewEvidence(item.id)} className="rounded-xl border px-3 py-2 text-xs font-bold text-teal-700">Xem ảnh · {formatDate(item.createdAt)}</button>)}</div></section>}</div>}</div></div>
 }
 
@@ -319,8 +320,10 @@ function Empty({ show, text = 'Không có dữ liệu.' }: { show: boolean; text
 function Status({ value }: { value: string }) { const danger = ['CANCELLED', 'REJECTED', 'PAYMENT_DISPUTE', 'DISPUTED', 'SAFETY_HOLD', 'OPEN'].includes(value); const good = ['COMPLETED', 'RESOLVED'].includes(value); return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${danger ? 'bg-rose-100 text-rose-700' : good ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}`}>{value}</span> }
 function ActionButton({ children, danger = false, onClick }: { children: React.ReactNode; danger?: boolean; onClick: () => void | Promise<void> }) { return <button type="button" onClick={onClick} className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${danger ? 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{children}</button> }
 function Pagination({ page, totalPages, onChange }: { page: number; totalPages: number; onChange: (page: number) => void }) { if (totalPages <= 1) return null; return <div className="mt-5 flex items-center justify-end gap-2"><button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)} className="rounded-lg border p-2 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button><span className="text-sm text-slate-500">Trang {page}/{totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => onChange(page + 1)} className="rounded-lg border p-2 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button></div> }
-function formatDate(value?: string | null) { return value ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—' }
-function formatMoney(value: number, currency: string) { return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: currency || 'VND' }).format(value) }
+const orderDateFormatter = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' })
+const orderVndFormatter = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' })
+function formatDate(value?: string | null) { return value ? orderDateFormatter.format(new Date(value)) : '—' }
+function formatMoney(value: number, currency: string) { return !currency || currency === 'VND' ? orderVndFormatter.format(value) : new Intl.NumberFormat('vi-VN', { style: 'currency', currency }).format(value) }
 function shortId(value: string) { return `#${value.slice(0, 8)}` }
 function isUuid(value: string) { return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
 function formatAge(value: string) { const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000)); return minutes < 60 ? `${minutes} phút trước` : minutes < 1440 ? `${Math.floor(minutes / 60)} giờ trước` : `${Math.floor(minutes / 1440)} ngày trước` }

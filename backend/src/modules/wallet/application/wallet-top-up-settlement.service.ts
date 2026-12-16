@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { recordPaymentEvent } from './top-up-review';
 import {
   Prisma,
   WalletTopUpStatus,
@@ -7,39 +8,103 @@ import {
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 
 export const MAX_WALLET_BALANCE_AMOUNT = 2_000_000_000;
+// FAILED is the existing terminal status; this code distinguishes a captured
+// payment that requires operator review from an ordinary payment failure.
+export const SEPAY_REVIEW_RESULT_CODE = -2;
 
 @Injectable()
 export class WalletTopUpSettlementService {
-  private readonly logger = new Logger(WalletTopUpSettlementService.name);
-
   constructor(private readonly prisma: PrismaService) {}
 
   async succeed(input: {
     topUpId: string;
     externalTransactionId: string;
+    alternateTransactionId?: string;
     resultMessage: string;
   }): Promise<void> {
-    await this.prisma.$transaction(async (transaction) => {
+    await this.withDuplicateProtection(input, async (transaction) => {
       await transaction.$queryRaw(
         Prisma.sql`SELECT "id" FROM "wallet_top_up_requests" WHERE "id" = ${input.topUpId} FOR UPDATE`,
       );
       const topUp = await transaction.walletTopUpRequest.findUniqueOrThrow({
         where: { id: input.topUpId },
       });
-      if (topUp.status === WalletTopUpStatus.SUCCEEDED) return;
       if (topUp.provider !== 'SEPAY') {
         throw new Error('Top-up provider does not match settlement provider.');
       }
+      if (topUp.status === WalletTopUpStatus.SUCCEEDED) {
+        if (
+          topUp.sepayTransId !== input.externalTransactionId &&
+          (!input.alternateTransactionId ||
+            topUp.sepayTransId !== input.alternateTransactionId)
+        ) {
+          await recordPaymentEvent(
+            transaction,
+            topUp.id,
+            input.externalTransactionId,
+            'SECOND_PAYMENT',
+            true,
+            topUp.amount,
+          );
+        }
+        return;
+      }
       if (
         topUp.status !== WalletTopUpStatus.PENDING_PAYMENT &&
-        topUp.status !== WalletTopUpStatus.CREATED
+        topUp.status !== WalletTopUpStatus.CREATED &&
+        topUp.status !== WalletTopUpStatus.EXPIRED
       ) {
-        this.logger.warn({
-          event: 'wallet.top_up.late_success_ignored',
-          topUpId: topUp.id,
-          provider: topUp.provider,
-          currentStatus: topUp.status,
-          externalTransactionId: input.externalTransactionId,
+        await recordPaymentEvent(
+          transaction,
+          topUp.id,
+          input.externalTransactionId,
+          'PAID_AFTER_FAILURE',
+          true,
+          topUp.amount,
+        );
+        await transaction.walletTopUpRequest.update({
+          where: { id: topUp.id },
+          data: {
+            resultCode: SEPAY_REVIEW_RESULT_CODE,
+            nextReconcileAt: null,
+            resultMessage:
+              'Đã nhận thông báo thanh toán. Vui lòng không chuyển lại tiền và liên hệ hỗ trợ để đối soát.',
+          },
+        });
+        return;
+      }
+      const claimed = await transaction.walletTopUpRequest.findFirst({
+        where: {
+          id: { not: topUp.id },
+          sepayTransId: {
+            in: [
+              input.externalTransactionId,
+              ...(input.alternateTransactionId
+                ? [input.alternateTransactionId]
+                : []),
+            ],
+          },
+        },
+        select: { id: true },
+      });
+      if (claimed) {
+        await recordPaymentEvent(
+          transaction,
+          topUp.id,
+          input.externalTransactionId,
+          'TRANSACTION_ALREADY_CLAIMED',
+          true,
+          topUp.amount,
+        );
+        await transaction.walletTopUpRequest.update({
+          where: { id: topUp.id },
+          data: {
+            status: 'FAILED',
+            resultCode: SEPAY_REVIEW_RESULT_CODE,
+            nextReconcileAt: null,
+            resultMessage:
+              'Giao dịch cần đối soát. Vui lòng không chuyển lại tiền và liên hệ hỗ trợ.',
+          },
         });
         return;
       }
@@ -52,7 +117,26 @@ export class WalletTopUpSettlementService {
       });
       const balanceAfter = wallet.balanceAmount + topUp.amount;
       if (balanceAfter > MAX_WALLET_BALANCE_AMOUNT) {
-        throw new Error('Wallet balance exceeds maximum allowed limit.');
+        await recordPaymentEvent(
+          transaction,
+          topUp.id,
+          input.externalTransactionId,
+          'BALANCE_LIMIT',
+          true,
+          topUp.amount,
+        );
+        await transaction.walletTopUpRequest.update({
+          where: { id: topUp.id },
+          data: {
+            status: 'FAILED',
+            resultCode: SEPAY_REVIEW_RESULT_CODE,
+            nextReconcileAt: null,
+            sepayTransId: input.externalTransactionId,
+            resultMessage:
+              'Đã ghi nhận thanh toán, chờ đối soát do vượt giới hạn số dư. Vui lòng không chuyển lại tiền.',
+          },
+        });
+        return;
       }
       await transaction.providerWallet.update({
         where: { id: wallet.id },
@@ -76,6 +160,8 @@ export class WalletTopUpSettlementService {
         data: {
           status: WalletTopUpStatus.SUCCEEDED,
           resultCode: 0,
+          nextReconcileAt: null,
+          reconcileFailures: 0,
           resultMessage: input.resultMessage,
           paidAt: new Date(),
           sepayTransId: input.externalTransactionId,
@@ -86,20 +172,90 @@ export class WalletTopUpSettlementService {
 
   async fail(input: {
     topUpId: string;
-    externalTransactionId?: string;
+    externalTransactionId: string;
     resultMessage: string;
   }): Promise<void> {
-    await this.prisma.walletTopUpRequest.updateMany({
-      where: {
-        id: input.topUpId,
-        provider: 'SEPAY',
-        status: { not: WalletTopUpStatus.SUCCEEDED },
-      },
-      data: {
-        status: WalletTopUpStatus.FAILED,
-        resultMessage: input.resultMessage,
-        sepayTransId: input.externalTransactionId,
-      },
+    await this.withDuplicateProtection(input, async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM wallet_top_up_requests WHERE id = ${input.topUpId} FOR UPDATE`,
+      );
+      const row = await tx.walletTopUpRequest.findUniqueOrThrow({
+        where: { id: input.topUpId },
+      });
+      if (row.provider !== 'SEPAY')
+        throw new Error('Unexpected top-up provider');
+      if (row.status === 'SUCCEEDED' || row.status === 'FAILED') {
+        if (
+          row.status === 'FAILED' &&
+          row.sepayTransId === input.externalTransactionId
+        )
+          return;
+        await recordPaymentEvent(
+          tx,
+          row.id,
+          input.externalTransactionId,
+          'CONFLICTING_VOID',
+          true,
+          row.amount,
+        );
+        return;
+      }
+      await tx.walletTopUpRequest.update({
+        where: { id: row.id },
+        data: {
+          status: 'FAILED',
+          resultMessage: input.resultMessage,
+          sepayTransId: input.externalTransactionId,
+        },
+      });
+      await recordPaymentEvent(
+        tx,
+        row.id,
+        input.externalTransactionId,
+        'VOID',
+        false,
+        row.amount,
+      );
     });
+  }
+
+  private async withDuplicateProtection(
+    input: { topUpId: string; externalTransactionId: string },
+    work: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await this.prisma.$transaction(work);
+    } catch (error) {
+      // A different invoice can race to claim the same provider transaction.
+      // The database rolls back the entire credit before we record the conflict.
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2002' ||
+        !String(error.meta?.target).includes('sepayTransId')
+      ) {
+        throw error;
+      }
+      await this.prisma.$transaction(async (tx) => {
+        await recordPaymentEvent(
+          tx,
+          input.topUpId,
+          input.externalTransactionId,
+          'TRANSACTION_ALREADY_CLAIMED',
+        );
+        await tx.walletTopUpRequest.updateMany({
+          where: {
+            id: input.topUpId,
+            status: { in: ['CREATED', 'PENDING_PAYMENT', 'EXPIRED'] },
+          },
+          data: {
+            status: 'FAILED',
+            resultCode: SEPAY_REVIEW_RESULT_CODE,
+            resultMessage:
+              'Giao dịch cần đối soát. Vui lòng không chuyển lại tiền và liên hệ hỗ trợ.',
+            nextReconcileAt: null,
+          },
+        });
+      });
+    }
   }
 }

@@ -333,7 +333,7 @@ class _ChatInboxScreenState extends ConsumerState<ChatInboxScreen> {
                                                 imageUrl: conv.peer.avatarUrl!,
                                                 fit: BoxFit.cover,
                                                 memCacheWidth: 150,
-                                                memCacheHeight: 150,
+                                                maxWidthDiskCache: 300,
                                                 placeholder: (_, __) => Container(
                                                   color: AppColors.surfaceContainerLow,
                                                   child: const Icon(

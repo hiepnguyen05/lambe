@@ -75,6 +75,7 @@ CREATE UNIQUE INDEX "chat_conversations_customerId_providerId_key"
   ON chat_conversations ("customerId", "providerId");
 
 ALTER TABLE provider_operational_notifications
+  DROP CONSTRAINT provider_operational_event_check,
   DROP COLUMN "memberId",
   DROP COLUMN "membershipVersion",
   ADD CONSTRAINT provider_operational_event_check CHECK (event IN ('WALLET_LOW_BALANCE', 'PROVIDER_SUSPENDED'));

@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import compression from 'compression';
 import type { NextFunction, Request, Response } from 'express';
 import { TransformInterceptor } from '../common/http/interceptors/transform.interceptor';
 import { requestIdMiddleware } from '../common/http/middleware/request-id.middleware';
@@ -50,6 +51,24 @@ export function configureApp(app: INestApplication): void {
     }
     next();
   });
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.headers['x-no-compression']) return false;
+        const accept = req.headers.accept ?? '';
+        if (accept.includes('text/event-stream')) return false;
+        const contentType = res.getHeader('Content-Type');
+        if (
+          typeof contentType === 'string' &&
+          contentType.includes('text/event-stream')
+        ) {
+          return false;
+        }
+        return compression.filter(req, res);
+      },
+    }),
+  );
   app.enableCors({
     origin: nodeEnv === 'production' ? configuredOrigins : true,
     credentials: true,

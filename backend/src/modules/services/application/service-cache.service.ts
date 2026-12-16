@@ -64,14 +64,20 @@ export class ServiceCacheService {
   async setReviewSummaries(
     summaries: ReadonlyMap<string, ServiceReviewSummary>,
   ): Promise<void> {
-    await Promise.allSettled(
-      Array.from(summaries, ([id, summary]) =>
-        this.cache.set(
-          serviceReviewSummaryCacheKey(id),
-          summary,
-          REVIEW_SUMMARY_TTL_SECONDS,
+    if (!summaries.size) return;
+    const entries = Array.from(summaries, ([id, summary]) => ({
+      key: serviceReviewSummaryCacheKey(id),
+      value: summary,
+      ttlSeconds: REVIEW_SUMMARY_TTL_SECONDS,
+    }));
+    if (this.cache.setMany) {
+      await this.cache.setMany(entries).catch(() => undefined);
+    } else {
+      await Promise.allSettled(
+        entries.map((entry) =>
+          this.cache.set(entry.key, entry.value, entry.ttlSeconds),
         ),
-      ),
-    );
+      );
+    }
   }
 }

@@ -34,13 +34,21 @@ class _ProviderHomeScreenState extends ConsumerState<ProviderHomeScreen> {
         body: RefreshIndicator(
           color: const Color(0xFF0F766E),
           onRefresh: () async {
-            await ref
-                .read(providerIncomingOrdersProvider.notifier)
-                .checkPendingOrders();
             ref.invalidate(providerDashboardProvider);
             ref.invalidate(providerUpcomingAppointmentsProvider);
             ref.invalidate(providerCompletedOrdersProvider);
             ref.invalidate(partnerProfileNotifierProvider);
+            await Future.wait<void>([
+              ref
+                  .read(providerIncomingOrdersProvider.notifier)
+                  .checkPendingOrders(),
+              ref
+                  .read(providerDashboardProvider.future)
+                  .then((_) {}, onError: (_) {}),
+              ref
+                  .read(providerUpcomingAppointmentsProvider.future)
+                  .then((_) {}, onError: (_) {}),
+            ]);
           },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(

@@ -14,6 +14,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { WalletService } from '../application/wallet.service';
 import { SePayIpnDto } from '../dto/sepay-ipn.dto';
@@ -25,6 +26,10 @@ export class SePayWebhookController {
 
   @Post('ipn')
   @HttpCode(HttpStatus.OK)
+  @Throttle({
+    short: { limit: 60, ttl: 1000 },
+    medium: { limit: 1800, ttl: 60000 },
+  })
   @ApiExcludeEndpoint()
   async ipn(
     @Headers('x-secret-key') secretKey: string | undefined,
@@ -54,16 +59,33 @@ export class SePayWebhookController {
   @ApiOperation({ summary: 'Trang redirect kết quả thanh toán SePay' })
   paymentReturn(
     @Param('result') result: string,
-    @Query('topUpId') topUpId?: string,
+    @Query('topUpId') topUpId: string | undefined,
+    @Headers('accept') accept: string | undefined,
+    @Res() response: Response,
   ) {
     if (!['success', 'error', 'cancel'].includes(result)) {
       throw new NotFoundException('Không tìm thấy trang kết quả SePay.');
     }
-    return {
+    const wantsHtml =
+      typeof accept === 'string' && accept.toLowerCase().includes('text/html');
+    if (wantsHtml) {
+      const page = this.wallet.getSePayReturnPage(
+        result as 'success' | 'error' | 'cancel',
+        topUpId,
+      );
+      response
+        .status(HttpStatus.OK)
+        .setHeader('content-type', 'text/html; charset=utf-8')
+        .setHeader('cache-control', 'no-store')
+        .setHeader('content-security-policy', page.contentSecurityPolicy)
+        .send(page.html);
+      return;
+    }
+    response.status(HttpStatus.OK).json({
       success: true,
       message:
         'SePay đã chuyển hướng về Lambe. Ứng dụng cần tải lại trạng thái nạp tiền.',
       data: { result, topUpId },
-    };
+    });
   }
 }

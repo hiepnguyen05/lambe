@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../../lib/api-client';
 import { useAdminAuth } from '../auth/useAdminAuth';
 import { useDebounce } from '../useDebounce';
@@ -96,26 +97,21 @@ const emptySummary: ProviderSummary = {
 };
 
 export function useAdminProviders() {
-  const { token } = useAdminAuth();
-  const [providers, setProviders] = useState<AdminProvider[]>([]);
-  const [summary, setSummary] = useState<ProviderSummary>(emptySummary);
+  const { isAuthenticated } = useAdminAuth();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery.trim(), 350);
   const [providerType, setProviderType] = useState<'ALL' | ProviderType>('ALL');
   const [status, setStatus] = useState<'ALL' | ProviderProfileStatus>('ALL');
-  const [pagination, setPagination] = useState({ page: 1, limit: 20, totalPages: 1 });
-  const [isLoading, setIsLoading] = useState(false);
+  const [pageState, setPageState] = useState({ page: 1, limit: 20 });
   const [activeAction, setActiveAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  const fetchProviders = useCallback(async () => {
-    if (!token) return;
-    setIsLoading(true);
-    setError(null);
-    try {
+  const query = useQuery({
+    queryKey: ['admin-providers', pageState.page, pageState.limit, debouncedSearch, providerType, status],
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: pagination.limit.toString(),
+        page: pageState.page.toString(),
+        limit: pageState.limit.toString(),
       });
       if (debouncedSearch) params.set('search', debouncedSearch);
       if (providerType !== 'ALL') params.set('providerType', providerType);
@@ -123,50 +119,70 @@ export function useAdminProviders() {
 
       const response = await apiRequest<ProviderListResponse>(
         `/admin/providers?${params.toString()}`,
-        { headers: { Authorization: `Bearer ${token}` } },
+        { signal },
       );
       if (!Array.isArray(response.data)) {
         throw new Error('Máy chủ trả về danh sách nhà cung cấp không hợp lệ.');
       }
-      setProviders(response.data);
-      setSummary(response.meta?.summary ?? emptySummary);
-      setPagination((current) => ({
-        ...current,
-        totalPages: Math.max(response.meta?.totalPages ?? 1, 1),
-      }));
-    } catch (requestError) {
-      setError(toMessage(requestError, 'Không thể tải danh sách chuyên viên và đối tác.'));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [debouncedSearch, pagination.limit, pagination.page, providerType, status, token]);
+      return response;
+    },
+    enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
+  });
 
-  useEffect(() => {
-    // The effect synchronizes the current filters with the remote provider list.
-    // eslint-disable-next-line react/set-state-in-effect
-    void fetchProviders();
-  }, [fetchProviders]);
+  const totalPages = Math.max(query.data?.meta?.totalPages ?? 1, 1);
+  const pagination = {
+    page: pageState.page,
+    limit: pageState.limit,
+    totalPages,
+  };
+
+  const setPagination = useCallback(
+    (
+      updater:
+        | { page: number; limit: number; totalPages: number }
+        | ((prev: { page: number; limit: number; totalPages: number }) => {
+            page: number;
+            limit: number;
+            totalPages: number;
+          }),
+    ) => {
+      setPageState((current) => {
+        const next =
+          typeof updater === 'function'
+            ? updater({ ...current, totalPages })
+            : updater;
+        return { page: next.page, limit: next.limit };
+      });
+    },
+    [totalPages],
+  );
 
   const selectProviderType = (value: 'ALL' | ProviderType) => {
     setProviderType(value);
-    setPagination((current) => ({ ...current, page: 1 }));
+    setPageState((current) => ({ ...current, page: 1 }));
   };
 
   const selectStatus = (value: 'ALL' | ProviderProfileStatus) => {
     setStatus(value);
-    setPagination((current) => ({ ...current, page: 1 }));
+    setPageState((current) => ({ ...current, page: 1 }));
   };
 
   const changeSearch = (value: string) => {
     setSearchQuery(value);
-    setPagination((current) => ({ ...current, page: 1 }));
+    setPageState((current) => ({ ...current, page: 1 }));
   };
 
-  const fetchProviderDetail = async (providerId: string) => {
-    if (!token) throw new Error('Phiên đăng nhập không hợp lệ.');
+  const invalidateProviders = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['admin-providers'] }),
+    [queryClient],
+  );
+
+  const fetchProviderDetail = async (providerId: string, signal?: AbortSignal) => {
+    if (!isAuthenticated) throw new Error('Phiên đăng nhập không hợp lệ.');
     const response = await apiRequest<{ data: AdminProviderDetail }>(
       `/admin/providers/${providerId}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      { signal },
     );
     return response.data;
   };
@@ -176,18 +192,17 @@ export function useAdminProviders() {
     nextStatus: ProviderStatusAction,
     reason: string,
   ) => {
-    if (!token) throw new Error('Phiên đăng nhập không hợp lệ.');
+    if (!isAuthenticated) throw new Error('Phiên đăng nhập không hợp lệ.');
     setActiveAction(`${nextStatus}:${providerId}`);
     try {
       const response = await apiRequest<{ data: AdminProviderDetail }>(
         `/admin/providers/${providerId}/status`,
         {
           method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}` },
           body: JSON.stringify({ status: nextStatus, reason }),
         },
       );
-      await fetchProviders();
+      await invalidateProviders();
       return response.data;
     } finally {
       setActiveAction(null);
@@ -199,15 +214,14 @@ export function useAdminProviders() {
     nextStatus: 'ACTIVE' | 'BLOCKED',
     reason: string,
   ) => {
-    if (!token) throw new Error('Phiên đăng nhập không hợp lệ.');
+    if (!isAuthenticated) throw new Error('Phiên đăng nhập không hợp lệ.');
     setActiveAction(`account:${userId}`);
     try {
       await apiRequest(`/admin/customers/${userId}/status`, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ status: nextStatus, reason }),
       });
-      await fetchProviders();
+      await invalidateProviders();
       return nextStatus;
     } finally {
       setActiveAction(null);
@@ -215,17 +229,14 @@ export function useAdminProviders() {
   };
 
   const syncProviderAvatar = async (providerId: string) => {
-    if (!token) throw new Error('Phiên đăng nhập không hợp lệ.');
+    if (!isAuthenticated) throw new Error('Phiên đăng nhập không hợp lệ.');
     setActiveAction(`avatar:${providerId}`);
     try {
       const response = await apiRequest<{ data: AdminProviderDetail }>(
         `/admin/providers/${providerId}/avatar/sync`,
-        {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        },
+        { method: 'POST' },
       );
-      await fetchProviders();
+      await invalidateProviders();
       return response.data;
     } finally {
       setActiveAction(null);
@@ -238,14 +249,14 @@ export function useAdminProviders() {
     action: 'suspend' | 'restore',
     reason?: string,
   ) => {
-    if (!token) throw new Error('Phiên đăng nhập không hợp lệ.');
+    if (!isAuthenticated) throw new Error('Phiên đăng nhập không hợp lệ.');
     setActiveAction(`service:${serviceId}`);
     try {
       await apiRequest(`/admin/providers/${providerId}/services/${serviceId}/${action}`, {
         method: 'POST',
         body: action === 'suspend' ? JSON.stringify({ reason }) : undefined,
       });
-      await fetchProviders();
+      await invalidateProviders();
       return fetchProviderDetail(providerId);
     } finally {
       setActiveAction(null);
@@ -253,8 +264,8 @@ export function useAdminProviders() {
   };
 
   return {
-    providers,
-    summary,
+    providers: query.data?.data ?? [],
+    summary: query.data?.meta?.summary ?? emptySummary,
     searchQuery,
     changeSearch,
     providerType,
@@ -263,10 +274,14 @@ export function useAdminProviders() {
     selectStatus,
     pagination,
     setPagination,
-    isLoading,
+    isLoading: query.isLoading || query.isFetching,
     activeAction,
-    error,
-    refetch: fetchProviders,
+    error: query.error
+      ? toMessage(query.error, 'Không thể tải danh sách chuyên viên và đối tác.')
+      : null,
+    refetch: async () => {
+      await query.refetch();
+    },
     fetchProviderDetail,
     updateProviderStatus,
     updateProviderAccountStatus,

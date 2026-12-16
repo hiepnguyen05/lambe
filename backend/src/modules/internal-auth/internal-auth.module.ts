@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import type { JwtSignOptions } from '@nestjs/jwt';
 import { AuditModule } from '../../infrastructure/audit/audit.module';
+import { CacheModule } from '../../infrastructure/cache/cache.module';
 import { MailModule } from '../../infrastructure/mail/mail.module';
 import { PostgresModule } from '../../infrastructure/persistence/postgres/postgres.module';
 import { InternalAccessVerifierService } from './application/internal-access-verifier.service';
@@ -21,6 +22,7 @@ import { InternalRolesGuard } from './guards/internal-roles.guard';
 @Module({
   imports: [
     PostgresModule,
+    CacheModule,
     AuditModule,
     MailModule,
     JwtModule.registerAsync({

@@ -7,6 +7,7 @@ import { InternalAuthModule } from '../internal-auth/internal-auth.module';
 import { UploadModule } from '../upload/upload.module';
 import { ProviderApplicationDocumentsService } from './application/documents/provider-application-documents.service';
 import { KycModule } from '../../infrastructure/kyc/kyc.module';
+import { ApproveProviderApplicationService } from './application/review/approve-provider-application.service';
 import { ProviderApplicationReviewService } from './application/review/provider-application-review.service';
 import { ProviderApplicationNotificationService } from './application/notifications/provider-application-notification.service';
 import { ProviderApplicationsQueryService } from './application/applications/provider-applications-query.service';
@@ -42,6 +43,7 @@ import { ProviderApplicationsController } from './controllers/provider-applicati
     ProviderServiceSuggestionsService,
     ReviewProviderServiceSuggestionService,
     ProviderApplicationDocumentsService,
+    ApproveProviderApplicationService,
     ProviderApplicationReviewService,
     ProviderApplicationNotificationService,
   ],

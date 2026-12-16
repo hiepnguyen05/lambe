@@ -42,7 +42,6 @@ import { ProviderApplicationDocumentsService } from '../application/documents/pr
 import { ProviderApplicationsQueryService } from '../application/applications/provider-applications-query.service';
 import { ProviderApplicationQueryDto } from '../dto/provider-application-query.dto';
 import {
-  assertProviderSectionReviewAllowed,
   canReviewProviderKyc,
   PROVIDER_APPLICATION_REVIEWER_ROLES,
 } from '../domain/provider-review-permissions.policy';
@@ -120,6 +119,7 @@ export class AdminProviderApplicationsController {
       id,
       account.accountId,
       request,
+      account.roles,
     );
   }
 
@@ -133,7 +133,7 @@ export class AdminProviderApplicationsController {
   @ApiOperation({ summary: 'Tạo URL tạm thời để kiểm tra tài liệu KYC' })
   @ApiStandardOk({
     description:
-      'Tạo URL tạm thời cho tài liệu nhạy cảm. Chỉ reviewer có quyền KYC được dùng.',
+      'Tạo URL tạm thời cho tài liệu nhạy cảm. Reviewer dịch vụ chỉ truy cập được chứng chỉ và ảnh tác phẩm.',
     data: documentAccessExample,
   })
   @ApiInternalAuthorizationErrors()
@@ -151,6 +151,7 @@ export class AdminProviderApplicationsController {
       documentId,
       account.accountId,
       request,
+      account.roles,
     );
   }
 
@@ -159,7 +160,7 @@ export class AdminProviderApplicationsController {
   @ApiOperation({ summary: 'Xem toàn bộ hồ sơ đăng ký để xét duyệt' })
   @ApiStandardOk({
     description:
-      'Chi tiết hồ sơ đăng ký đối tác. Với SUPPORT, dữ liệu nhạy cảm được giới hạn theo quyền.',
+      'Chi tiết hồ sơ đăng ký đối tác. Với SUPPORT và SERVICE_REVIEWER, dữ liệu nhạy cảm được giới hạn theo quyền.',
     data: providerApplicationExample,
   })
   @ApiInternalAuthorizationErrors()
@@ -169,9 +170,7 @@ export class AdminProviderApplicationsController {
     @CurrentInternalAccount() account: AuthenticatedInternalAccount,
     @CurrentRequestMetadata() request: RequestMetadata,
   ) {
-    if (!canReviewProviderKyc(account.roles))
-      return this.queryService.findOneForSupport(id);
-    return this.queryService.findOneForInternal(id, account.accountId, request);
+    return this.queryService.findOneForAccount(id, account, request);
   }
 
   @Patch(':id/checks/:section')
@@ -196,13 +195,13 @@ export class AdminProviderApplicationsController {
     @CurrentInternalAccount() account: AuthenticatedInternalAccount,
     @CurrentRequestMetadata() request: RequestMetadata,
   ) {
-    assertProviderSectionReviewAllowed(account.roles, section);
     return this.review.reviewCheck(
       id,
       section,
       dto,
       account.accountId,
       request,
+      account.roles,
     );
   }
 

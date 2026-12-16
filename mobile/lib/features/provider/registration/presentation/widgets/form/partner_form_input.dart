@@ -42,7 +42,7 @@ class _PartnerFormInputState extends State<PartnerFormInput> {
     _focusNode = FocusNode();
     _focusNode.addListener(() {
       // Khi người dùng click ra ngoài (mất focus) và đã từng chạm vào ô
-      if (!_focusNode.hasFocus) {
+      if (mounted && !_focusNode.hasFocus && !_isTouched) {
         setState(() {
           _isTouched = true;
         });

@@ -12,7 +12,7 @@ import {
   type ProviderLocationStore,
 } from '../../../infrastructure/location/provider-location.store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import { calculateDistanceKm } from '../../discovery/domain/distance';
+import { calculateDistanceKm } from '../../../common/utils/distance.util';
 import type { OrderQuoteDto } from '../dto/order.dto';
 import { resolveOrderTime } from '../domain/order-time.policy';
 import {
@@ -32,7 +32,12 @@ import {
   estimateTravelDistanceKm,
 } from '../domain/travel-fee.policy';
 
-export const DEFAULT_COMMISSION_RATE_BPS = 1000;
+import {
+  calculateCommission,
+  DEFAULT_COMMISSION_RATE_BPS,
+} from '../domain/commission.policy';
+
+export { DEFAULT_COMMISSION_RATE_BPS };
 const addressSelect = {
   id: true,
   latitude: true,
@@ -188,9 +193,7 @@ export class OrderEligibilityService {
       providerService.durationMinutes ??
       providerService.service.defaultDurationMinutes ??
       60;
-    const commissionAmount = Math.ceil(
-      (providerService.priceAmount * DEFAULT_COMMISSION_RATE_BPS) / 10_000,
-    );
+    const commissionAmount = calculateCommission(providerService.priceAmount);
     return { address, providerService, durationMinutes, commissionAmount };
   }
 

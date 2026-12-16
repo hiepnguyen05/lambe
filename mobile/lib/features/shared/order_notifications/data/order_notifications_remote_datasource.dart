@@ -106,7 +106,15 @@ class OrderNotificationsRemoteDataSource {
         }
       }
       if (cancelToken?.isCancelled ?? false) break;
-      await Future<void>.delayed(backoff.nextDelay());
+      final delay = backoff.nextDelay();
+      if (cancelToken != null) {
+        await Future.any<void>([
+          Future<void>.delayed(delay),
+          cancelToken.whenCancel.then<void>((_) {}, onError: (_) {}),
+        ]);
+      } else {
+        await Future<void>.delayed(delay);
+      }
     }
   }
 }

@@ -33,23 +33,27 @@ export class ProviderNotificationRelayService {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: 100,
       });
-      for (const row of rows) {
-        if (!row.pushQueuedAt)
-          await this.prisma.$transaction(async (tx) => {
-            if (!row.resolvedAt)
-              await this.outbox.enqueue(tx, {
-                userId: row.userId,
-                sourceId: row.id,
-                event: row.event,
-                entityType: 'PROVIDER_NOTIFICATION',
-                entityId: row.id,
-                recipientRole: 'PROVIDER_OWNER',
-              });
-            await tx.providerOperationalNotification.updateMany({
-              where: { id: row.id, pushQueuedAt: null },
-              data: { pushQueuedAt: new Date() },
-            });
+      if (rows.length) {
+        const eligible = rows
+          .filter((row) => !row.pushQueuedAt && !row.resolvedAt)
+          .map((row) => ({
+            userId: row.userId,
+            sourceId: row.id,
+            event: row.event,
+            entityType: 'PROVIDER_NOTIFICATION' as const,
+            entityId: row.id,
+            recipientRole: 'PROVIDER_OWNER' as const,
+          }));
+        const ids = rows.map((row) => row.id);
+        await this.prisma.$transaction(async (tx) => {
+          if (eligible.length) {
+            await this.outbox.enqueueBatch(tx, eligible);
+          }
+          await tx.providerOperationalNotification.updateMany({
+            where: { id: { in: ids }, pushQueuedAt: null },
+            data: { pushQueuedAt: new Date() },
           });
+        });
       }
       if (this.cache.getStatus() === 'up') {
         const pending =
@@ -59,10 +63,20 @@ export class ProviderNotificationRelayService {
             orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             take: 100,
           });
-        for (const row of pending) {
-          await this.cache.publishOrderNotification(row.userId);
+        if (pending.length) {
+          const uniqueUserIds = Array.from(
+            new Set(pending.map((row) => row.userId)),
+          );
+          await Promise.all(
+            uniqueUserIds.map((userId) =>
+              this.cache.publishOrderNotification(userId),
+            ),
+          );
           await this.prisma.providerOperationalNotification.updateMany({
-            where: { id: row.id, publishedAt: null },
+            where: {
+              id: { in: pending.map((row) => row.id) },
+              publishedAt: null,
+            },
             data: { publishedAt: new Date() },
           });
         }

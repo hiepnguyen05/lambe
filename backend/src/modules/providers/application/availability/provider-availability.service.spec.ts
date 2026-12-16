@@ -275,4 +275,31 @@ describe('ProviderAvailabilityService', () => {
     expect(locations.remove).toHaveBeenCalledWith('provider-id');
     expect(locations.upsert).not.toHaveBeenCalled();
   });
+
+  it('does not remove Redis location when goOffline transaction fails', async () => {
+    const { service, audit, locations } = context();
+    audit.record.mockRejectedValueOnce(new Error('audit failed'));
+
+    await expect(service.goOffline('user-id', {})).rejects.toThrow(
+      'audit failed',
+    );
+    expect(locations.remove).not.toHaveBeenCalled();
+  });
+
+  it('closes the database session if Redis publish fails during goOnline', async () => {
+    const { service, locations, availabilitySessions } = context();
+    locations.upsert.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(service.goOnline('user-id', location(), {})).rejects.toThrow(
+      'redis down',
+    );
+    expect(availabilitySessions.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: 'session-id', endedAt: null },
+        data: expect.objectContaining({
+          endReason: 'LOCATION_PUBLISH_FAILED',
+        }) as object,
+      }),
+    );
+  });
 });

@@ -60,6 +60,32 @@ export class InternalAuditQueryService {
       select: auditSelect,
     });
     if (!row) throw new NotFoundException('Khong tim thay nhat ky thao tac.');
+    if (
+      row.resourceType === 'SePayPayment' &&
+      row.action === 'SEPAY_REVIEW_REQUIRED'
+    ) {
+      const event = await this.prisma.auditLog.findUnique({
+        where: { id },
+        select: { metadata: true },
+      });
+      const data = event?.metadata;
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        return {
+          success: true,
+          data: {
+            ...row,
+            paymentReview: {
+              reason: typeof data.reason === 'string' ? data.reason : null,
+              transactionId:
+                typeof data.transactionId === 'string'
+                  ? data.transactionId
+                  : null,
+              amount: typeof data.amount === 'number' ? data.amount : null,
+            },
+          },
+        };
+      }
+    }
     return { success: true, data: row };
   }
 }

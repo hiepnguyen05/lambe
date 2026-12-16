@@ -133,6 +133,16 @@ export class CustomerOnboardingService {
           select: { id: true, onboardingStatus: true },
         });
 
+        if (
+          profile.onboardingStatus === CustomerOnboardingStatus.COMPLETED &&
+          dto.categoryIds !== undefined &&
+          dto.categoryIds.length === 0
+        ) {
+          throw new BadRequestException(
+            'Hãy giữ ít nhất một danh mục quan tâm sau khi đã hoàn tất cá nhân hóa.',
+          );
+        }
+
         await this.replaceCategoryInterests(
           transaction,
           profile.id,
@@ -186,32 +196,36 @@ export class CustomerOnboardingService {
   }
 
   async complete(userId: string) {
-    const profile = await this.prisma.customerProfile.upsert({
-      where: { userId },
-      update: {},
-      create: { userId },
-      select: { id: true },
-    });
-
-    const activeCategoryCount =
-      await this.prisma.customerCategoryInterest.count({
-        where: {
-          customerProfileId: profile.id,
-          category: { status: ServiceCategoryStatus.ACTIVE },
-        },
+    await this.prisma.$transaction(async (transaction) => {
+      const profile = await transaction.customerProfile.upsert({
+        where: { userId },
+        update: {},
+        create: { userId },
+        select: { id: true },
       });
 
-    if (activeCategoryCount === 0) {
-      throw new BadRequestException('Hãy chọn ít nhất một danh mục quan tâm.');
-    }
+      const activeCategoryCount =
+        await transaction.customerCategoryInterest.count({
+          where: {
+            customerProfileId: profile.id,
+            category: { status: ServiceCategoryStatus.ACTIVE },
+          },
+        });
 
-    await this.prisma.customerProfile.update({
-      where: { id: profile.id },
-      data: {
-        onboardingStatus: CustomerOnboardingStatus.COMPLETED,
-        completedAt: new Date(),
-        skippedAt: null,
-      },
+      if (activeCategoryCount === 0) {
+        throw new BadRequestException(
+          'Hãy chọn ít nhất một danh mục quan tâm.',
+        );
+      }
+
+      await transaction.customerProfile.update({
+        where: { id: profile.id },
+        data: {
+          onboardingStatus: CustomerOnboardingStatus.COMPLETED,
+          completedAt: new Date(),
+          skippedAt: null,
+        },
+      });
     });
 
     await this.invalidateCache(userId);
@@ -348,13 +362,16 @@ export class CustomerOnboardingService {
       type: address.type,
       label: address.label,
       addressLine: address.addressLine,
-      provinceName: address.provinceName,
-      districtName: address.districtName,
-      wardName: address.wardName,
-      streetLine: address.streetLine,
+      provinceName: address.provinceName ?? null,
+      districtName: address.districtName ?? null,
+      wardName: address.wardName ?? null,
+      streetLine: address.streetLine ?? null,
       latitude: address.latitude,
       longitude: address.longitude,
       isMapConfirmed: address.isMapConfirmed,
+      contactName: null,
+      contactPhone: null,
+      note: null,
       isDefault: true,
     };
 

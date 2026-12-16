@@ -56,7 +56,7 @@ class SelectProviderBottomBar extends StatelessWidget {
                         imageUrl: selectedCandidate!.avatarUrl!,
                         fit: BoxFit.cover,
                         memCacheWidth: 126,
-                        memCacheHeight: 126,
+                        maxWidthDiskCache: 256,
                         placeholder: (_, __) => const Icon(
                           Icons.person_rounded,
                           size: 20,

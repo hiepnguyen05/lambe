@@ -1,12 +1,22 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InternalAccountStatus, InternalRole, Prisma } from '@prisma/client';
+import {
+  SESSION_REVOKED_AFTER_TTL_SECONDS,
+  internalSessionRevokedAfterKey,
+} from '../../../common/cache/session-cache.constants';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import type {
   CreateInternalAccountDto,
@@ -42,6 +52,7 @@ export class InternalAccountsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly setup: InternalAccountSetupService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async list(query: InternalAccountQueryDto) {
@@ -413,5 +424,12 @@ export class InternalAccountsService {
       where: { accountId: id, revokedAt: null },
       data: { revokedAt: new Date(), revokeReason: reason },
     });
+    void this.cache
+      ?.set(
+        internalSessionRevokedAfterKey(id),
+        Date.now(),
+        SESSION_REVOKED_AFTER_TTL_SECONDS,
+      )
+      .catch(() => undefined);
   }
 }

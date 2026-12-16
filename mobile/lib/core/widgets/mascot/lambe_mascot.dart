@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -41,26 +42,67 @@ class LambeMascot extends StatefulWidget {
 class _LambeMascotState extends State<LambeMascot>
     with SingleTickerProviderStateMixin {
   static const _cycleDuration = Duration(seconds: 36);
+  static const _burstDuration = Duration(milliseconds: 2800);
+  static const _restDuration = Duration(seconds: 6);
 
   late final AnimationController _controller;
+  Timer? _scheduleTimer;
   bool _tickerEnabled = true;
+  bool _inRestPhase = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: _cycleDuration);
     if (widget.isPlaying) {
+      _startBurst();
+    }
+  }
+
+  void _startBurst() {
+    _scheduleTimer?.cancel();
+    if (!widget.isPlaying || !_tickerEnabled) return;
+    _inRestPhase = false;
+    if (!_controller.isAnimating) {
       _controller.repeat();
+    }
+    _scheduleTimer = Timer(_burstDuration, _enterRest);
+  }
+
+  void _enterRest() {
+    _scheduleTimer?.cancel();
+    if (!mounted) return;
+    _inRestPhase = true;
+    if (_controller.isAnimating) {
+      _controller.stop(canceled: false);
+    }
+    if (widget.isPlaying && _tickerEnabled) {
+      _scheduleTimer = Timer(_restDuration, _startBurst);
     }
   }
 
   void _syncPlayback() {
     final shouldPlay = widget.isPlaying && _tickerEnabled;
-    if (shouldPlay && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!shouldPlay && _controller.isAnimating) {
-      _controller.stop(canceled: false);
+    if (!shouldPlay) {
+      _scheduleTimer?.cancel();
+      _inRestPhase = false;
+      if (_controller.isAnimating) {
+        _controller.stop(canceled: false);
+      }
+      return;
     }
+    if (!_controller.isAnimating && !_inRestPhase) {
+      _startBurst();
+    } else if (_inRestPhase && (_scheduleTimer == null || !_scheduleTimer!.isActive)) {
+      _scheduleTimer = Timer(_restDuration, _startBurst);
+    }
+  }
+
+  void _handleTap() {
+    if (widget.isPlaying && _tickerEnabled) {
+      _startBurst();
+    }
+    widget.onTap?.call();
   }
 
   @override
@@ -83,6 +125,7 @@ class _LambeMascotState extends State<LambeMascot>
 
   @override
   void dispose() {
+    _scheduleTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -107,7 +150,7 @@ class _LambeMascotState extends State<LambeMascot>
     if (widget.onTap != null) {
       content = GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
+        onTap: _handleTap,
         child: content,
       );
     }

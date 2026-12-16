@@ -342,6 +342,7 @@ model User {
   aiActionEvents         AiActionEvent[]
   aiUsageEntries         AiUsageEntry[]
 
+  @@index([createdAt])
   @@map("users")
 }
 
@@ -1006,6 +1007,7 @@ model ProviderProfile {
   serviceChangeRequests    ProviderServiceChangeRequest[]
 
   @@index([status])
+  @@index([createdAt])
   @@map("provider_profiles")
 }
 
@@ -1113,12 +1115,15 @@ model WalletTopUpRequest {
   resultMessage String?
   paidAt        DateTime?
   expiresAt     DateTime
+  nextReconcileAt DateTime?       @default(now())
+  reconcileFailures Int           @default(0)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   wallet        ProviderWallet    @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
   @@index([walletId, createdAt])
   @@index([status, expiresAt])
+  @@index([provider, nextReconcileAt, id])
   @@map("wallet_top_up_requests")
 }
 
@@ -1292,9 +1297,13 @@ model ServiceOrder {
   @@unique([bookingGroupId, bookingAttempt])
   @@index([bookingGroupId, status])
   @@index([customerId, createdAt])
+  @@index([customerId, status, createdAt(sort: Desc), id(sort: Desc)])
   @@index([customerId, status, providerResponseDeadlineAt])
   @@index([providerId, status, scheduledAt])
+  @@index([providerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([providerId, status, expectedStartAt, id])
   @@index([providerId, completedAt, id], map: "orders_provider_completed_idx")
+  @@index([providerServiceId])
   @@index([conversationId, createdAt])
   @@index([status, providerResponseDeadlineAt])
   @@index([createdAt(sort: Desc)])
@@ -1554,6 +1563,7 @@ model OrderReview {
   provider   ProviderProfile @relation(fields: [providerId], references: [id], onDelete: Restrict)
 
   @@index([providerId, createdAt, id])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
   @@map("order_reviews")
 }
 

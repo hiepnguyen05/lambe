@@ -204,6 +204,7 @@ export class InternalAuthController {
 
   @Post('change-password')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ short: { limit: 1, ttl: 1000 }, medium: { limit: 5, ttl: 60_000 } })
   @Header('Cache-Control', 'no-store')
   @UseGuards(InternalJwtAuthGuard)
   @ApiBearerAuth('internal-token')

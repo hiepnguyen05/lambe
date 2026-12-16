@@ -1,6 +1,16 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { internalSessionCacheKey } from '../../../common/cache/session-cache.constants';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import {
   activeInternalAccountInclude,
@@ -17,6 +27,7 @@ export class InternalSessionService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly tokenService: InternalTokenService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async refresh(refreshToken: string, request: RequestMetadata) {
@@ -115,6 +126,9 @@ export class InternalSessionService {
         transaction,
       );
     });
+    await this.cache
+      ?.delete(internalSessionCacheKey(sessionId))
+      .catch(() => undefined);
   }
 
   async logout(refreshToken: string | undefined, request: RequestMetadata) {
@@ -145,6 +159,9 @@ export class InternalSessionService {
             transaction,
           );
         });
+        await this.cache
+          ?.delete(internalSessionCacheKey(session.id))
+          .catch(() => undefined);
       }
     }
 

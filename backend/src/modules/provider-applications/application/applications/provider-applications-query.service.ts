@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ProviderApplicationStatus } from '@prisma/client';
+import { InternalRole, Prisma, ProviderDocumentType } from '@prisma/client';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
+import type { AuthenticatedInternalAccount } from '../../../internal-auth/types/authenticated-internal-account.type';
+import { canReviewProviderKyc } from '../../domain/provider-review-permissions.policy';
 import type { ProviderApplicationQueryDto } from '../../dto/provider-application-query.dto';
 import {
   applicantProviderApplicationSelect,
@@ -136,6 +138,86 @@ export class ProviderApplicationsQueryService {
     };
   }
 
+  findOneForAccount(
+    id: string,
+    account: AuthenticatedInternalAccount,
+    request: RequestMetadata,
+  ) {
+    if (canReviewProviderKyc(account.roles)) {
+      return this.findOneForInternal(id, account.accountId, request);
+    }
+    if (account.roles.includes(InternalRole.SERVICE_REVIEWER)) {
+      return this.findOneForServiceReviewer(id);
+    }
+    return this.findOneForSupport(id);
+  }
+
+  async findOneForServiceReviewer(id: string) {
+    const application = await this.prisma.providerApplication.findUnique({
+      where: { id },
+      select: {
+        ...providerApplicationListSelect,
+        experienceYears: true,
+        biography: true,
+        checks: {
+          orderBy: { section: 'asc' },
+          select: {
+            id: true,
+            section: true,
+            status: true,
+            reviewNote: true,
+            reviewedAt: true,
+          },
+        },
+        documents: {
+          where: {
+            type: {
+              in: [
+                ProviderDocumentType.PROFESSIONAL_CERTIFICATE,
+                ProviderDocumentType.PORTFOLIO,
+              ],
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            applicationServiceId: true,
+            type: true,
+            fileFormat: true,
+            status: true,
+            reviewNote: true,
+            reviewedAt: true,
+            createdAt: true,
+          },
+        },
+        services: {
+          select: {
+            id: true,
+            serviceId: true,
+            proposedPriceAmount: true,
+            description: true,
+            status: true,
+            reviewNote: true,
+            service: { select: { id: true, name: true, targetAudience: true } },
+          },
+        },
+        serviceSuggestions: {
+          select: {
+            id: true,
+            categoryId: true,
+            name: true,
+            proposedPriceAmount: true,
+            status: true,
+            reviewNote: true,
+          },
+        },
+      },
+    });
+    if (!application)
+      throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
+    return { success: true, data: application };
+  }
+
   async findOneForSupport(id: string) {
     const application = await this.prisma.providerApplication.findUnique({
       where: { id },
@@ -165,11 +247,5 @@ export class ProviderApplicationsQueryService {
     if (!application)
       throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
     return { success: true, data: application };
-  }
-
-  async countPending() {
-    return this.prisma.providerApplication.count({
-      where: { status: ProviderApplicationStatus.PENDING_REVIEW },
-    });
   }
 }

@@ -148,7 +148,10 @@ class OrderTrackingRemoteDataSource {
         }
       }
       if (!cancelToken.isCancelled) {
-        await Future<void>.delayed(backoff.nextDelay());
+        await Future.any<void>([
+          Future<void>.delayed(backoff.nextDelay()),
+          cancelToken.whenCancel.then<void>((_) {}, onError: (_) {}),
+        ]);
       }
     }
   }

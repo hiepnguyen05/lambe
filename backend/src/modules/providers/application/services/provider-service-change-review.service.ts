@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -17,9 +19,14 @@ import {
   ServiceStatus,
   ServiceTargetAudience,
 } from '@prisma/client';
+import { discoveryProviderSummaryCacheKey } from '../../../../common/cache/discovery-cache.keys';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { normalizeName } from '../../../../common/utils/text-normalizer';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import { ServiceCacheService } from '../../../services/application/service-cache.service';
 import { ServiceUniquenessService } from '../../../services/application/service-uniqueness.service';
@@ -42,6 +49,9 @@ export class ProviderServiceChangeReviewService {
     private readonly uniqueness: ServiceUniquenessService,
     private readonly cache: ServiceCacheService,
     private readonly notifications: ProviderServiceChangeNotificationService,
+    @Optional()
+    @Inject(CACHE_STORE)
+    private readonly discoveryCache?: CacheStore,
   ) {}
 
   async approve(
@@ -239,6 +249,9 @@ export class ProviderServiceChangeReviewService {
         return updated;
       });
       if (createdService) await this.cache.invalidateActive();
+      await this.discoveryCache
+        ?.delete(discoveryProviderSummaryCacheKey(result.providerId))
+        .catch(() => undefined);
       return { success: true, data: result };
     } catch (error) {
       if (

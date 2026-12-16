@@ -1,4 +1,9 @@
 export const ROUTES = {
+  PUBLIC: {
+    HOME: '/',
+    PRIVACY: '/privacy',
+    TERMS: '/terms',
+  },
   ADMIN: {
     LOGIN: '/admin/login',
     ACTIVATE: '/admin/activate',
@@ -16,8 +21,12 @@ export const ROUTES = {
     INTERNAL_ACCOUNTS: '/admin/internal-accounts',
     AUDIT_LOGS: '/admin/audit-logs',
   },
-};
+} as const;
 
 export function isAdminRoute(pathname: string): boolean {
   return pathname === ROUTES.ADMIN.DASHBOARD || pathname.startsWith(ROUTES.ADMIN.DASHBOARD + '/');
+}
+
+export function isPublicLegalRoute(pathname: string): boolean {
+  return pathname === ROUTES.PUBLIC.PRIVACY || pathname === ROUTES.PUBLIC.TERMS;
 }

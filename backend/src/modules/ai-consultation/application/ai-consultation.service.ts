@@ -17,6 +17,7 @@ import { GeminiConsultationService } from '../infrastructure/gemini-consultation
 import { AiRecommendationsService } from './ai-recommendations.service';
 import { AiRecommendationRefreshService } from './ai-recommendation-refresh.service';
 import { AiMessageProcessingService } from './ai-message-processing.service';
+import { buildConsultationOutcome } from '../domain/consultation-reply.policy';
 import {
   containsUnsupportedClaim,
   explicitlyWantsProvider,
@@ -239,24 +240,25 @@ export class AiConsultationService {
     );
     if (claim.kind === 'replay') return this.replay(claim.result);
     try {
-      const previousResult = await this.prisma.aiMessage.findFirst({
-        where: {
-          conversationId: id,
-          role: 'user',
-          clientMessageId: { not: dto.clientMessageId },
-          result: { not: Prisma.AnyNull },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { result: true },
-      });
+      const [previousResult, history] = await Promise.all([
+        this.prisma.aiMessage.findFirst({
+          where: {
+            conversationId: id,
+            role: 'user',
+            clientMessageId: { not: dto.clientMessageId },
+            result: { not: Prisma.AnyNull },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { result: true },
+        }),
+        this.prisma.aiMessage.findMany({
+          where: { conversationId: id, text: { not: '' } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 8,
+          select: { role: true, text: true },
+        }),
+      ]);
       const previousContext = this.readResultContext(previousResult?.result);
-
-      const history = await this.prisma.aiMessage.findMany({
-        where: { conversationId: id, text: { not: '' } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 8,
-        select: { role: true, text: true },
-      });
       const explicitlyRequestedProvider = explicitlyWantsProvider(text);
       const continuesProviderFlow =
         (previousContext.nextAction === 'OFFER_PROVIDER_SEARCH' ||
@@ -268,12 +270,7 @@ export class AiConsultationService {
       const needsModel =
         !wantsProvider && !isClearlyOutOfScope(text) && !isPriceInquiry(text);
       const answer = needsModel
-        ? await this.gemini.analyze(
-            history.reverse().map((item) => ({
-              role: item.role,
-              text: redactForGemini(item.text),
-            })),
-          )
+        ? await this.gemini.analyze(history.reverse())
         : null;
       const safeReply = answer?.reply
         ? safeConsultationAdvice(answer.reply)
@@ -320,6 +317,7 @@ export class AiConsultationService {
       let providers: unknown[] = [];
       let needsLocation = false;
       let needsBookingTime = false;
+      let discoveryDegraded = false;
       let addressId = dto.customerAddressId;
       if (wantsProvider && service) {
         if (!addressId && dto.latitude === undefined) {
@@ -345,98 +343,47 @@ export class AiConsultationService {
               limit: 5,
             });
             providers = found.data;
-          } catch {
+          } catch (error) {
+            if (
+              error instanceof BadRequestException ||
+              error instanceof NotFoundException
+            ) {
+              throw error;
+            }
+            discoveryDegraded = true;
             providers = [];
           }
         }
       }
-      const reply =
-        intent === 'OUT_OF_SCOPE'
-          ? 'Mình là trợ lý chuyên tư vấn làm đẹp và dịch vụ tại nhà trên Lambe nên chưa thể tư vấn chủ đề này. Mình có thể giúp bạn về tóc, makeup, nail, massage hoặc chăm sóc da nhé.'
-          : wantsProvider
-            ? !service
-              ? 'Mình chưa tìm được dịch vụ phù hợp trong Lambe. Bạn mô tả rõ hơn dịch vụ muốn làm nhé?'
-              : needsLocation
-                ? 'Mình cần địa chỉ phục vụ để tìm đúng chuyên viên gần bạn.'
-                : needsBookingTime
-                  ? 'Bạn muốn làm dịch vụ ngay hay đặt trước vào thời gian khác?'
-                  : providers.length === 0
-                    ? 'Hiện chưa có chuyên viên phù hợp với vị trí và thời gian này. Bạn có thể thử thời gian khác.'
-                    : 'Mình đã tìm được một số chuyên viên phù hợp. Bạn có thể xem hồ sơ và chọn người mình thấy ưng ý.'
-            : intent === 'PRICE_INQUIRY' && service
-              ? `Dịch vụ ${service.name} trong Lambe có khung giá từ ${service.minPriceAmount.toLocaleString('vi-VN')} đến ${service.maxPriceAmount.toLocaleString('vi-VN')} đồng. Giá của từng thợ có thể khác nhau.`
-              : intent === 'PRICE_INQUIRY'
-                ? 'Mình chưa xác định được dịch vụ trong hệ thống để báo khung giá. Bạn cho mình biết tên dịch vụ muốn tìm nhé?'
-                : safeReply
-                  ? safeReply
-                  : 'Mình có thể giúp bạn chọn kiểu tóc, makeup hoặc chăm sóc phù hợp. Bạn muốn mình tư vấn điều gì cụ thể hơn?';
-      const conversionPrompt =
-        intent === 'CONSULTATION' && safeReply && service && !safeFollowUp
-          ? `Nếu bạn thấy ${service.name} phù hợp, mình có thể tìm chuyên viên gần bạn để tham khảo hồ sơ và mức giá thực tế.`
-          : null;
+      const outcome = buildConsultationOutcome({
+        intent,
+        wantsProvider,
+        needsLocation,
+        needsBookingTime,
+        discoveryDegraded,
+        safeReply,
+        safeFollowUp,
+        services,
+        providersCount: providers.length,
+      });
       const result: AiConsultationResult = {
         clientMessageId: dto.clientMessageId,
-        reply,
+        reply: outcome.reply,
         intent,
         suggestedServices: services,
         suggestedProviders: providers,
         suggestedPosts: [],
-        nextActions: [
-          ...services.map((item) => ({
-            type: 'VIEW_SERVICE' as const,
-            label: 'Xem dịch vụ',
-            targetId: item.id,
-          })),
-          ...(wantsProvider && service
-            ? needsLocation
-              ? [{ type: 'SELECT_ADDRESS' as const, label: 'Chọn địa chỉ' }]
-              : needsBookingTime
-                ? [
-                    {
-                      type: 'SELECT_BOOKING_TIME' as const,
-                      label: 'Chọn thời gian',
-                    },
-                  ]
-                : providers.length
-                  ? [
-                      {
-                        type: 'FIND_PROVIDER' as const,
-                        label: 'Xem chuyên viên',
-                        targetId: service.id,
-                      },
-                      { type: 'CREATE_QUOTE' as const, label: 'Xem báo giá' },
-                    ]
-                  : [
-                      {
-                        type: 'SELECT_BOOKING_TIME' as const,
-                        label: 'Thử thời gian khác',
-                      },
-                    ]
-            : []),
-        ],
-        followUpQuestion:
-          wantsProvider || intent === 'OUT_OF_SCOPE' ? null : safeFollowUp,
-        conversionPrompt,
-        nextAction:
-          intent === 'OUT_OF_SCOPE'
-            ? 'CONTINUE_CONSULTATION'
-            : wantsProvider && service
-              ? needsLocation
-                ? 'REQUEST_LOCATION'
-                : needsBookingTime
-                  ? 'REQUEST_BOOKING_TIME'
-                  : providers.length
-                    ? 'SHOW_PROVIDERS'
-                    : 'REQUEST_BOOKING_TIME'
-              : conversionPrompt
-                ? 'OFFER_PROVIDER_SEARCH'
-                : 'CONTINUE_CONSULTATION',
+        nextActions: outcome.nextActions,
+        followUpQuestion: outcome.followUpQuestion,
+        conversionPrompt: outcome.conversionPrompt,
+        nextAction: outcome.nextAction,
         degradedMode:
-          needsModel &&
-          (!answer ||
-            !safeReply ||
-            safeReply !== answer.reply ||
-            safeFollowUp !== (answer.followUpQuestion ?? null)),
+          discoveryDegraded ||
+          (needsModel &&
+            (!answer ||
+              !safeReply ||
+              safeReply !== answer.reply ||
+              safeFollowUp !== (answer.followUpQuestion ?? null))),
         citations:
           intent !== 'OUT_OF_SCOPE' && safeReply
             ? (answer?.citations ?? []).filter(

@@ -15,11 +15,13 @@ class DioCatalogRepository implements CatalogRepository {
 
   @override
   Future<List<ServiceItemEntity>> getServices(
-    ServiceFilterParams params,
-  ) async {
+    ServiceFilterParams params, {
+    CancelToken? cancelToken,
+  }) async {
     final response = await _dio.get(
       ApiEndpoints.services,
       queryParameters: params.toQueryParams(),
+      cancelToken: cancelToken,
     );
 
     final list = ApiResponseParser.dataList(response);

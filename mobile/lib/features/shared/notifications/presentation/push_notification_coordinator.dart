@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:mobile/core/bootstrap/firebase_bootstrap.dart';
 import 'package:mobile/core/routing/app_route_readiness.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
 import 'package:mobile/core/widgets/feedback/app_dialog.dart';
@@ -21,6 +22,7 @@ import '../domain/entities/app_notification_entity.dart';
 import 'providers/notifications_providers.dart';
 
 final initialPushMessageProvider = FutureProvider<RemoteMessage?>((ref) async {
+  await waitForFirebaseInitialization();
   if (Firebase.apps.isEmpty) return null;
   return FirebaseMessaging.instance.getInitialMessage();
 });
@@ -72,7 +74,12 @@ class _PushNotificationCoordinatorState
             debugPrint('Unable to read initial push: $error');
           }),
     );
-    if (Firebase.apps.isEmpty) return;
+    unawaited(_attachFirebaseListeners());
+  }
+
+  Future<void> _attachFirebaseListeners() async {
+    await waitForFirebaseInitialization();
+    if (!mounted || Firebase.apps.isEmpty) return;
     _foreground = FirebaseMessaging.onMessage.listen(_refreshOnMessage);
     _opened = FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
     _tokenRefresh = FirebaseMessaging.instance.onTokenRefresh.listen((token) {
@@ -87,6 +94,9 @@ class _PushNotificationCoordinatorState
         sound: false,
       ),
     );
+    if (_registeredUserId != null) {
+      unawaited(_register());
+    }
   }
 
   @override
@@ -364,9 +374,13 @@ class _PushNotificationCoordinatorState
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(authNotifierProvider);
-    final userId = auth.valueOrNull?.id;
-    if (auth.hasValue && userId != _registeredUserId) {
+    final authSnap = ref.watch(
+      authNotifierProvider.select(
+        (state) => (hasValue: state.hasValue, id: state.valueOrNull?.id),
+      ),
+    );
+    final userId = authSnap.id;
+    if (authSnap.hasValue && userId != _registeredUserId) {
       _registeredUserId = userId;
       _syncedPushUserId = null;
       if (userId != null) {

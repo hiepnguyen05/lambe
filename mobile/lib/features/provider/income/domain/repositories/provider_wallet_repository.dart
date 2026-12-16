@@ -7,9 +7,15 @@ abstract class ProviderWalletRepository {
 
   Future<List<WalletTransactionEntity>> getTransactions({int limit = 50});
 
-  /// Tạo yêu cầu nạp tiền qua SePay (VietQR / Ngân hàng)
-  Future<TopUpResponseEntity> createSepayTopUp(double amount);
+  /// Tạo yêu cầu nạp tiền qua chuyển khoản VietQR
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  });
 
   /// Kiểm tra trạng thái yêu cầu nạp tiền
   Future<TopUpResponseEntity> getTopUpDetail(String id);
+
+  /// Hủy yêu cầu nạp tiền đang chờ thanh toán
+  Future<TopUpResponseEntity> cancelTopUp(String id);
 }

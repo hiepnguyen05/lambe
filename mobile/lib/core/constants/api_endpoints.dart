@@ -102,6 +102,8 @@ class ApiEndpoints {
   static const String providerSepayTopup = '/me/provider/wallet/top-ups/sepay';
   static String providerTopUpDetail(String id) =>
       '/me/provider/wallet/top-ups/$id';
+  static String providerTopUpCancel(String id) =>
+      '/me/provider/wallet/top-ups/$id/cancel';
 
   // Provider Schedule & Working Hours
   static const String providerSetup = '/me/provider/setup';

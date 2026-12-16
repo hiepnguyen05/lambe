@@ -56,17 +56,23 @@ class DioProviderWalletRepository implements ProviderWalletRepository {
   }
 
   @override
-  Future<TopUpResponseEntity> createSepayTopUp(double amount) async {
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  }) async {
     try {
       final response = await _dio.post(
         ApiEndpoints.providerSepayTopup,
-        data: {'amount': amount},
+        data: {
+          'amount': amount,
+          if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
+        },
       );
       return TopUpResponseEntity.fromJson(ApiResponseParser.dataMap(response));
     } on DioException catch (e) {
       throw ExceptionHandler.extractFailure(
         e,
-        fallback: 'Không thể tạo giao dịch nạp SePay.',
+        fallback: 'Không thể tạo giao dịch nạp tiền.',
       );
     }
   }
@@ -80,6 +86,19 @@ class DioProviderWalletRepository implements ProviderWalletRepository {
       throw ExceptionHandler.extractFailure(
         e,
         fallback: 'Không thể kiểm tra trạng thái nạp tiền.',
+      );
+    }
+  }
+
+  @override
+  Future<TopUpResponseEntity> cancelTopUp(String id) async {
+    try {
+      final response = await _dio.post(ApiEndpoints.providerTopUpCancel(id));
+      return TopUpResponseEntity.fromJson(ApiResponseParser.dataMap(response));
+    } on DioException catch (e) {
+      throw ExceptionHandler.extractFailure(
+        e,
+        fallback: 'Không thể hủy giao dịch nạp tiền.',
       );
     }
   }

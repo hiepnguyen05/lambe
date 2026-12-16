@@ -2,6 +2,37 @@ import { BadRequestException } from '@nestjs/common';
 import { InternalAuditQueryService } from './internal-audit-query.service';
 
 describe('InternalAuditQueryService', () => {
+  it('exposes only the approved review fields for a SePay review record', async () => {
+    const prisma = {
+      auditLog: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'review',
+            resourceType: 'SePayPayment',
+            action: 'SEPAY_REVIEW_REQUIRED',
+          })
+          .mockResolvedValueOnce({
+            metadata: {
+              reason: 'SECOND_PAYMENT',
+              transactionId: 'tx',
+              amount: 100000,
+              secret: 'not exposed',
+            },
+          }),
+      },
+    };
+    const service = new InternalAuditQueryService(prisma as never);
+    const response = await service.get('review');
+    expect(response.data).toMatchObject({
+      paymentReview: {
+        reason: 'SECOND_PAYMENT',
+        transactionId: 'tx',
+        amount: 100000,
+      },
+    });
+    expect(JSON.stringify(response)).not.toContain('secret');
+  });
   it('never selects audit metadata, IP, or user agent', async () => {
     const prisma = {
       auditLog: {

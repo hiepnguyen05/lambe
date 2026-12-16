@@ -282,6 +282,7 @@ class _EditAddressScreenState extends ConsumerState<EditAddressScreen> {
       List<Location> locations = await Geocoding().locationFromAddress(
         fullAddress,
       );
+      if (!mounted) return;
       if (locations.isNotEmpty) {
         final loc = locations.first;
         setState(() {

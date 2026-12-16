@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
 } from '@nestjs/common';
 import {
   ProviderApplicationStatus,
@@ -43,15 +42,6 @@ export function assertApplicationEditable(application: {
     throw new ConflictException(
       'Hồ sơ không thể chỉnh sửa ở trạng thái hiện tại.',
     );
-  }
-}
-
-export function assertApplicationOwnedBy(
-  ownerUserId: string,
-  currentUserId: string,
-): void {
-  if (ownerUserId !== currentUserId) {
-    throw new ForbiddenException('Bạn không có quyền truy cập hồ sơ này.');
   }
 }
 

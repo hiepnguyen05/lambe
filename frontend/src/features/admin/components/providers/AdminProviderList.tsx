@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   BadgeCheck,
   ChevronLeft,
@@ -151,17 +151,35 @@ export function AdminProviderList() {
     ['ADMIN', 'SUPPORT'].includes(role),
   );
 
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailRequestIdRef = useRef(0);
+
   const openDetail = async (provider: AdminProvider) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+    const requestId = ++detailRequestIdRef.current;
+
     setSelectedId(provider.id);
     setDetail(null);
     setDetailError('');
     setDetailLoading(true);
     try {
-      setDetail(await fetchProviderDetail(provider.id));
+      const nextDetail = await fetchProviderDetail(provider.id, controller.signal);
+      if (detailRequestIdRef.current === requestId) {
+        setDetail(nextDetail);
+      }
     } catch (requestError) {
-      setDetailError(requestError instanceof Error ? requestError.message : 'Không thể tải hồ sơ.');
+      if (requestError instanceof DOMException && requestError.name === 'AbortError') {
+        return;
+      }
+      if (detailRequestIdRef.current === requestId) {
+        setDetailError(requestError instanceof Error ? requestError.message : 'Không thể tải hồ sơ.');
+      }
     } finally {
-      setDetailLoading(false);
+      if (detailRequestIdRef.current === requestId) {
+        setDetailLoading(false);
+      }
     }
   };
 

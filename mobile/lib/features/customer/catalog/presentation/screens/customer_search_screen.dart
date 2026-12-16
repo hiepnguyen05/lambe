@@ -96,21 +96,22 @@ class _CustomerSearchScreenState extends ConsumerState<CustomerSearchScreen> {
   }
 
   List<ServiceItemEntity> _filterServices(List<ServiceItemEntity> all) {
+    final normalizedQuery = VietnameseSearchUtils.normalize(_searchQuery.trim());
+    final queryWords = VietnameseSearchUtils.tokenizeNormalized(normalizedQuery);
     return all.where((service) {
       if (_maxPriceAmount != null &&
           _maxPriceAmount! > 0 &&
           service.minPriceAmount > _maxPriceAmount!) {
         return false;
       }
-      if (_searchQuery.isNotEmpty) {
-        final matches =
-            VietnameseSearchUtils.matches(service.name, _searchQuery) ||
-            VietnameseSearchUtils.matches(
-              service.description ?? '',
-              _searchQuery,
-            ) ||
-            VietnameseSearchUtils.matches(service.category.name, _searchQuery);
-        if (!matches) return false;
+      if (normalizedQuery.isNotEmpty) {
+        if (!VietnameseSearchUtils.matchesNormalized(
+          service.normalizedSearchIndex,
+          normalizedQuery,
+          queryWords,
+        )) {
+          return false;
+        }
       }
       return true;
     }).toList();

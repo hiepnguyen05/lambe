@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { apiRequest } from "../../../../lib/api-client";
 import { useAdminAuth } from "../auth/useAdminAuth";
 
@@ -307,6 +307,7 @@ export function useProviderDocumentPreviews(
 export function useProviderApplicationDetail(id?: string) {
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const { token } = useAdminAuth();
+  const queryClient = useQueryClient();
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["provider-application-detail", id],
@@ -335,7 +336,13 @@ export function useProviderApplicationDetail(id?: string) {
           ...options,
           headers: authHeaders(token),
         });
-        await refetch();
+        await Promise.all([
+          refetch(),
+          queryClient.invalidateQueries({ queryKey: ["provider-applications"] }),
+          queryClient.invalidateQueries({
+            queryKey: ["pending-provider-applications-count"],
+          }),
+        ]);
         return response.data;
       } catch (requestError) {
         throw new Error(
@@ -345,7 +352,7 @@ export function useProviderApplicationDetail(id?: string) {
         setActiveAction(null);
       }
     },
-    [refetch, id, token],
+    [refetch, queryClient, id, token],
   );
 
   const updateSectionCheck = (

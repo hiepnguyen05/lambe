@@ -27,7 +27,10 @@ export class CustomerManagementQueryService {
 
   async findAll(query: CustomerQueryDto) {
     const where = this.buildWhere(query);
-    const [customers, total] = await Promise.all([
+    const summaryWhere: Prisma.UserWhereInput = {
+      roles: { some: { role: UserRole.CUSTOMER } },
+    };
+    const [customers, total, groupedStatuses] = await Promise.all([
       this.prisma.user.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -36,7 +39,28 @@ export class CustomerManagementQueryService {
         select: adminCustomerListSelect,
       }),
       this.prisma.user.count({ where }),
+      typeof this.prisma.user.groupBy === 'function'
+        ? this.prisma.user.groupBy({
+            by: ['status'],
+            where: summaryWhere,
+            _count: { _all: true },
+          })
+        : Promise.resolve(null),
     ]);
+
+    const summary = groupedStatuses
+      ? groupedStatuses.reduce(
+          (acc, row) => {
+            const count = row._count._all;
+            acc.total += count;
+            if (row.status === 'ACTIVE') acc.active += count;
+            else if (row.status === 'BLOCKED') acc.blocked += count;
+            else if (row.status === 'INACTIVE') acc.inactive += count;
+            return acc;
+          },
+          { total: 0, active: 0, blocked: 0, inactive: 0 },
+        )
+      : undefined;
 
     return {
       success: true,
@@ -46,6 +70,7 @@ export class CustomerManagementQueryService {
         limit: query.limit,
         total,
         totalPages: Math.ceil(total / query.limit),
+        ...(summary ? { summary } : {}),
       },
     };
   }

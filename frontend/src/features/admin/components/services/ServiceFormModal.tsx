@@ -9,6 +9,10 @@ import {
   ChevronDown,
   RefreshCw,
   Loader2,
+  AlertCircle,
+  Info,
+  CreditCard,
+  ShieldCheck,
 } from "lucide-react";
 import type { AdminService } from "../../hooks/catalog/useAdminServices";
 import { useAdminCategories } from "../../hooks/catalog/useAdminCategories";
@@ -138,62 +142,76 @@ export function ServiceFormModal({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Setup initial data
+  // Initialize form draft only when the modal opens or switches to a different service record,
+  // avoiding unintended resets when parent objects or background category queries refresh.
+  const initialValuesKey = JSON.stringify(initialValues ?? null);
+  const initializedRef = useRef(false);
   useEffect(() => {
-    if (isOpen) {
-      const rawIcon = initialData?.iconUrl ?? initialValues?.iconUrl;
-      const parsedIcon = parseIconValue(rawIcon);
-      setIconCode(parsedIcon.iconCode || "scissors");
-      setIconImageUrl(parsedIcon.iconImageUrl);
-      setIconSearch("");
-
-      if (initialData) {
-        // The modal intentionally resets its draft when a different service is opened.
-        // eslint-disable-next-line react/set-state-in-effect
-        setFormData({
-          categoryId: initialData.categoryId || "",
-          name: initialData.name || "",
-          code: initialData.code || "",
-          slug: initialData.slug || "",
-          description: initialData.description || "",
-          iconUrl: initialData.iconUrl || "",
-          minPriceAmount: initialData.minPriceAmount || 0,
-          maxPriceAmount: initialData.maxPriceAmount || 0,
-          defaultDurationMinutes: initialData.defaultDurationMinutes || 45,
-          targetAudience: initialData.targetAudience || "ALL",
-          sortOrder: initialData.sortOrder || 0,
-          requiresCertificate: initialData.requiresCertificate || false,
-          minPortfolioImages: initialData.minPortfolioImages || 0,
-          minExperienceYears: initialData.minExperienceYears || 0,
-        });
-        setCoverImagePreview(initialData.coverImageUrl || null);
-      } else {
-        setFormData({
-          categoryId: initialValues?.categoryId ?? (categories[0]?.id || ""),
-          name: "",
-          code: "",
-          slug: "",
-          description: "",
-          iconUrl: "",
-          minPriceAmount: 50000,
-          maxPriceAmount: 500000,
-          defaultDurationMinutes: 45,
-          targetAudience: "ALL",
-          sortOrder: nextSortOrder,
-          requiresCertificate: false,
-          minPortfolioImages: 0,
-          minExperienceYears: 0,
-          ...initialValues,
-        });
-        setCoverImagePreview(null);
-      }
-      setCoverImage(null);
-      setError("");
-      setShowIconPicker(false);
-      setIsUploadingIcon(false);
-      setUploadIconError(null);
+    if (!isOpen) {
+      initializedRef.current = false;
+      return;
     }
-  }, [isOpen, initialData, initialValues, categories, nextSortOrder]);
+    const rawIcon = initialData?.iconUrl ?? initialValues?.iconUrl;
+    const parsedIcon = parseIconValue(rawIcon);
+    setIconCode(parsedIcon.iconCode || "scissors");
+    setIconImageUrl(parsedIcon.iconImageUrl);
+    setIconSearch("");
+
+    if (initialData) {
+      // The modal intentionally resets its draft when a different service is opened.
+      // eslint-disable-next-line react/set-state-in-effect
+      setFormData({
+        categoryId: initialData.categoryId || "",
+        name: initialData.name || "",
+        code: initialData.code || "",
+        slug: initialData.slug || "",
+        description: initialData.description || "",
+        iconUrl: initialData.iconUrl || "",
+        minPriceAmount: initialData.minPriceAmount || 0,
+        maxPriceAmount: initialData.maxPriceAmount || 0,
+        defaultDurationMinutes: initialData.defaultDurationMinutes || 45,
+        targetAudience: initialData.targetAudience || "ALL",
+        sortOrder: initialData.sortOrder || 0,
+        requiresCertificate: initialData.requiresCertificate || false,
+        minPortfolioImages: initialData.minPortfolioImages || 0,
+        minExperienceYears: initialData.minExperienceYears || 0,
+      });
+      setCoverImagePreview(initialData.coverImageUrl || null);
+    } else {
+      setFormData({
+        categoryId: initialValues?.categoryId ?? (categories[0]?.id || ""),
+        name: "",
+        code: "",
+        slug: "",
+        description: "",
+        iconUrl: "",
+        minPriceAmount: 50000,
+        maxPriceAmount: 500000,
+        defaultDurationMinutes: 45,
+        targetAudience: "ALL",
+        sortOrder: nextSortOrder,
+        requiresCertificate: false,
+        minPortfolioImages: 0,
+        minExperienceYears: 0,
+        ...initialValues,
+      });
+      setCoverImagePreview(null);
+    }
+    setCoverImage(null);
+    setError("");
+    setShowIconPicker(false);
+    setIsUploadingIcon(false);
+    setUploadIconError(null);
+    initializedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialData?.id, initialValuesKey]);
+
+  // Fill default categoryId once categories arrive if the field is still empty on a new form.
+  useEffect(() => {
+    if (isOpen && !initialData && !formData.categoryId && categories[0]?.id) {
+      setFormData((prev) => (prev.categoryId ? prev : { ...prev, categoryId: categories[0].id }));
+    }
+  }, [isOpen, initialData, categories, formData.categoryId]);
 
   // Auto-generate slug & code
   const handleNameChange = (val: string) => {
@@ -385,7 +403,7 @@ export function ServiceFormModal({
         >
           {error && (
             <div className="mb-6 p-4 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-sm font-medium flex items-center gap-2">
-              <span className="material-symbols-outlined text-lg">error</span>
+              <AlertCircle className="h-5 w-5 shrink-0" />
               {error}
             </div>
           )}
@@ -400,9 +418,7 @@ export function ServiceFormModal({
             {/* Section: Thông tin chung */}
             <div>
               <h3 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-100 pb-2">
-                <span className="material-symbols-outlined text-[#0f766e]">
-                  info
-                </span>
+                <Info className="h-5 w-5 text-[#0f766e]" />
                 Thông tin chung
               </h3>
 
@@ -785,9 +801,7 @@ export function ServiceFormModal({
             {/* Section: Khung giá và Thời lượng */}
             <div>
               <h3 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-100 pb-2">
-                <span className="material-symbols-outlined text-[#0f766e]">
-                  payments
-                </span>
+                <CreditCard className="h-5 w-5 text-[#0f766e]" />
                 Cấu hình dịch vụ
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -891,9 +905,7 @@ export function ServiceFormModal({
             {/* Section: Yêu cầu đối tác */}
             <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
               <h3 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#0f766e]">
-                  verified_user
-                </span>
+                <ShieldCheck className="h-5 w-5 text-[#0f766e]" />
                 Yêu cầu duyệt năng lực Thợ (Đối tác)
               </h3>
 

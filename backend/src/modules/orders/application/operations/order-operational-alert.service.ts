@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
@@ -17,6 +18,7 @@ import { PrismaService } from '../../../../infrastructure/persistence/postgres/p
 import { MailOutboxService } from '../../../../infrastructure/mail/mail-outbox.service';
 import type { AuthenticatedInternalAccount } from '../../../internal-auth/types/authenticated-internal-account.type';
 import { orderServingUserId } from '../persistence/order-actor.policy';
+import { OrderNotificationRelayService } from '../notifications/order-notification-relay.service';
 import {
   ACCEPTED_OVERDUE_MINUTES,
   EN_ROUTE_OVERDUE_MINUTES,
@@ -57,6 +59,8 @@ export class OrderOperationalAlertService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly mail: MailOutboxService,
+    @Optional()
+    private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES, {
@@ -68,7 +72,14 @@ export class OrderOperationalAlertService {
       const [lock] = await tx.$queryRaw<Array<{ acquired: boolean }>>(
         Prisma.sql`SELECT pg_try_advisory_xact_lock(${WATCHDOG_LOCK_ID}) AS acquired`,
       );
-      if (!lock?.acquired) return { created: [], autoResolved: [], queued: 0 };
+      if (!lock?.acquired) {
+        return {
+          acquired: false,
+          created: [],
+          autoResolved: [],
+          notifiedUserIds: [] as string[],
+        };
+      }
 
       const autoResolved = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         UPDATE "order_operational_alerts" alert
@@ -110,7 +121,7 @@ export class OrderOperationalAlertService {
         Array<{ id: string; orderId: string; type: OrderOperationalAlertType }>
       >(Prisma.sql`
         WITH candidates("orderId", "type", "enteredAt", "dueAt") AS (
-          SELECT "id", 'ACCEPTED_START_OVERDUE', GREATEST(COALESCE("acceptedAt", "updatedAt"), "updatedAt"), "expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
+          SELECT "id", 'ACCEPTED_START_OVERDUE', COALESCE("acceptedAt", "createdAt"), "expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
           FROM "service_orders" WHERE "status" = 'ACCEPTED' AND "expectedStartAt" <= NOW() - ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
           UNION ALL
           SELECT "id", 'EN_ROUTE_OVERDUE', COALESCE("enRouteAt", "updatedAt"), "expectedStartAt" + ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute'
@@ -163,6 +174,7 @@ export class OrderOperationalAlertService {
       const customerFacing = created.filter((alert) =>
         customerFacingTypes.includes(alert.type),
       );
+      const notifiedUserIds = new Set<string>();
       if (customerFacing.length) {
         const orders = await tx.serviceOrder.findMany({
           where: { id: { in: customerFacing.map((alert) => alert.orderId) } },
@@ -172,18 +184,35 @@ export class OrderOperationalAlertService {
             provider: { select: { userId: true } },
           },
         });
-        await tx.orderNotification.createMany({
-          data: orders.flatMap((order) =>
-            [order.customerId, orderServingUserId(order)].map((userId) => ({
+        const notificationRows = orders.flatMap((order) =>
+          [order.customerId, orderServingUserId(order)].map((userId) => {
+            notifiedUserIds.add(userId);
+            return {
               userId,
               orderId: order.id,
               event: 'ORDER_DELAYED',
-            })),
-          ),
-        });
+            };
+          }),
+        );
+        await tx.orderNotification.createMany({ data: notificationRows });
       }
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60_000);
-      const dueEmails = await tx.orderOperationalAlert.findMany({
+      return {
+        acquired: true,
+        created,
+        autoResolved,
+        notifiedUserIds: [...notifiedUserIds],
+      };
+    });
+
+    if (!result.acquired) return { created: 0, autoResolved: 0 };
+
+    for (const userId of result.notifiedUserIds) {
+      void this.notificationRelay?.publishNow(userId);
+    }
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60_000);
+    const [dueEmails, recipients] = await Promise.all([
+      this.prisma.orderOperationalAlert.findMany({
         where: {
           status: OrderOperationalAlertStatus.OPEN,
           detectedAt: { gte: sevenDaysAgo },
@@ -198,8 +227,8 @@ export class OrderOperationalAlertService {
         select: { id: true, orderId: true, type: true, detectedAt: true },
         orderBy: { detectedAt: 'desc' },
         take: 200,
-      });
-      const recipients = await tx.internalAccount.findMany({
+      }),
+      this.prisma.internalAccount.findMany({
         where: {
           status: 'ACTIVE',
           email: { not: null },
@@ -211,50 +240,49 @@ export class OrderOperationalAlertService {
           },
         },
         select: { id: true, email: true },
-      });
-      const mailItems = [
-        ...created.flatMap((alert) =>
-          recipients.map((recipient) => ({
-            input: {
-              to: recipient.email!,
-              subject: 'Lambe: có đơn cần hỗ trợ',
-              text: `Có cảnh báo ${alert.type} cho đơn ${alert.orderId}. Vui lòng mở trang vận hành để xử lý.`,
-              html: '',
-            },
-            deduplicationKey: `order-alert:${alert.id}:initial:${recipient.id}`,
-          })),
-        ),
-        ...dueEmails.flatMap((alert) =>
-          recipients.map((recipient) => ({
-            input: {
-              to: recipient.email!,
-              subject: 'Lambe: cảnh báo đơn quá hạn chưa được nhận',
-              text: `Cảnh báo ${alert.type} cho đơn ${alert.orderId} chưa được nhận xử lý. Vui lòng kiểm tra trang vận hành.`,
-              html: '',
-            },
-            deduplicationKey: `order-alert:${alert.id}:escalation:${Math.floor((Date.now() - alert.detectedAt.getTime()) / (6 * 60 * 60_000))}:${recipient.id}`,
-          })),
-        ),
-      ];
-      let queued = 0;
-      if (typeof this.mail.enqueueMany === 'function') {
-        queued = await this.mail.enqueueMany(mailItems, tx);
-      } else {
-        for (const item of mailItems) {
-          await this.mail.enqueue(item.input, item.deduplicationKey, tx);
-          queued++;
-        }
+      }),
+    ]);
+    const mailItems = [
+      ...result.created.flatMap((alert) =>
+        recipients.map((recipient) => ({
+          input: {
+            to: recipient.email!,
+            subject: 'Lambe: có đơn cần hỗ trợ',
+            text: `Có cảnh báo ${alert.type} cho đơn ${alert.orderId}. Vui lòng mở trang vận hành để xử lý.`,
+            html: '',
+          },
+          deduplicationKey: `order-alert:${alert.id}:initial:${recipient.id}`,
+        })),
+      ),
+      ...dueEmails.flatMap((alert) =>
+        recipients.map((recipient) => ({
+          input: {
+            to: recipient.email!,
+            subject: 'Lambe: cảnh báo đơn quá hạn chưa được nhận',
+            text: `Cảnh báo ${alert.type} cho đơn ${alert.orderId} chưa được nhận xử lý. Vui lòng kiểm tra trang vận hành.`,
+            html: '',
+          },
+          deduplicationKey: `order-alert:${alert.id}:escalation:${Math.floor((Date.now() - alert.detectedAt.getTime()) / (6 * 60 * 60_000))}:${recipient.id}`,
+        })),
+      ),
+    ];
+    let queued = 0;
+    if (typeof this.mail.enqueueMany === 'function') {
+      queued = await this.mail.enqueueMany(mailItems, this.prisma);
+    } else {
+      for (const item of mailItems) {
+        await this.mail.enqueue(item.input, item.deduplicationKey, this.prisma);
+        queued++;
       }
-      return { created, autoResolved, queued };
-    });
+    }
 
-    if (result.created.length || result.autoResolved.length || result.queued) {
+    if (result.created.length || result.autoResolved.length || queued) {
       const counts = result.created.reduce<Record<string, number>>(
         (all, item) => ({ ...all, [item.type]: (all[item.type] ?? 0) + 1 }),
         {},
       );
       this.logger.warn(
-        `Order watchdog created=${result.created.length} autoResolved=${result.autoResolved.length} emailsQueued=${result.queued} types=${JSON.stringify(counts)}`,
+        `Order watchdog created=${result.created.length} autoResolved=${result.autoResolved.length} emailsQueued=${queued} types=${JSON.stringify(counts)}`,
       );
     }
     return {

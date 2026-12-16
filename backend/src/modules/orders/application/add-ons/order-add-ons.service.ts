@@ -6,16 +6,19 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Prisma, WalletTransactionType, type OrderAddOn } from '@prisma/client';
+import { Prisma, type OrderAddOn } from '@prisma/client';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import { DAY, MINUTE, assessSlot } from '../../domain/booking-calendar.policy';
+import { calculateCommission } from '../../domain/commission.policy';
 import type {
   CreateOrderAddOnDto,
   DecideOrderAddOnDto,
 } from '../../dto/order-add-on.dto';
 import { OrderNotificationRelayService } from '../notifications/order-notification-relay.service';
+import { OrderWalletService } from '../payments/order-wallet.service';
+import { lockOrderProviderAndRow } from '../persistence/booking-resource.lock';
 import {
   orderInclude,
   presentForCustomer,
@@ -36,6 +39,7 @@ export class OrderAddOnsService {
     private readonly prisma: PrismaService,
     private readonly calendar: BookingCalendarService,
     private readonly audit: AuditService,
+    private readonly wallet: OrderWalletService,
     @Optional()
     private readonly notificationRelay?: OrderNotificationRelayService,
   ) {}
@@ -203,7 +207,7 @@ export class OrderAddOnsService {
           const order = await this.lockOwnedOrder(
             tx,
             orderId,
-            servingOrderWhere(userId)
+            servingOrderWhere(userId),
           );
           const previous = await tx.orderAddOn.findUnique({
             where: {
@@ -316,14 +320,13 @@ export class OrderAddOnsService {
         { maxWait: 5000, timeout: 10000 },
       )
       .then((result) => {
-        if ('notification' in result && result.notification) {
+        if (result.notification) {
           void this.notificationRelay?.publishNow(
             result.notification.userId,
             result.notification.id,
           );
-          return result.response;
         }
-        return result;
+        return result.response;
       });
   }
 
@@ -338,7 +341,7 @@ export class OrderAddOnsService {
         const order = await this.lockOwnedOrder(
           tx,
           orderId,
-          servingOrderWhere(userId)
+          servingOrderWhere(userId),
         );
         const addOn = await tx.orderAddOn.findFirst({
           where: { id: addOnId, orderId },
@@ -377,14 +380,13 @@ export class OrderAddOnsService {
         };
       })
       .then((result) => {
-        if ('notification' in result && result.notification) {
+        if (result.notification) {
           void this.notificationRelay?.publishNow(
             result.notification.userId,
             result.notification.id,
           );
-          return result.response;
         }
-        return result;
+        return result.response;
       });
   }
 
@@ -401,16 +403,36 @@ export class OrderAddOnsService {
           const order = await this.lockOwnedOrder(tx, orderId, {
             customerId: userId,
           });
+          const now = new Date();
+          await this.expirePending(tx, orderId, now);
           const addOn = await tx.orderAddOn.findFirst({
             where: { id: addOnId, orderId },
           });
           if (!addOn)
             throw new NotFoundException('Không tìm thấy đề nghị dịch vụ.');
-          if (addOn.status !== 'PENDING' || addOn.expiresAt <= new Date())
+          const targetStatus = dto.approve ? 'ACCEPTED' : 'REJECTED';
+          if (addOn.status === targetStatus) {
+            const existingOrder = await tx.serviceOrder.findUniqueOrThrow({
+              where: { id: orderId },
+              include: orderInclude,
+            });
+            return {
+              response: {
+                success: true,
+                data: {
+                  addOn: existingOrder.addOns.find(
+                    (item) => item.id === addOnId,
+                  ),
+                  order: presentForCustomer(existingOrder),
+                },
+              },
+              notification: null,
+            };
+          }
+          if (addOn.status !== 'PENDING' || addOn.expiresAt <= now)
             throw new ConflictException('Đề nghị đã được xử lý hoặc hết hạn.');
           this.assertOrderCanAdd(order.status);
           this.assertNoPendingCancellation(order.cancellationRequest?.status);
-          const now = new Date();
           if (dto.approve) {
             const service = await this.loadService(
               tx,
@@ -444,55 +466,16 @@ export class OrderAddOnsService {
                 addOn.durationMinutes * MINUTE,
             );
             await this.assertExtension(tx, order, endAt, now);
-            const hold = await tx.walletHold.findUnique({ where: { orderId } });
-            const walletId = order.provider.wallet?.id;
-            if (
-              !hold ||
-              hold.status !== 'ACTIVE' ||
-              !walletId ||
-              hold.walletId !== walletId
-            )
-              throw new ConflictException(
-                'Khoản giữ hoa hồng của đơn không hợp lệ.',
-              );
-            await tx.$queryRaw(
-              Prisma.sql`SELECT "id" FROM "provider_wallets" WHERE "id" = ${walletId} FOR UPDATE`,
+            await this.wallet.holdAdditional(
+              tx,
+              order.provider.wallet?.id,
+              orderId,
+              addOnId,
+              addOn.commissionAmount,
             );
-            const wallet = await tx.providerWallet.findUniqueOrThrow({
-              where: { id: walletId },
-            });
-            if (
-              wallet.balanceAmount - wallet.heldAmount <
-              addOn.commissionAmount
-            )
-              throw new ConflictException(
-                'Ví thợ không đủ số dư khả dụng cho dịch vụ thêm.',
-              );
             await tx.providerCalendarBlock.update({
               where: { orderId },
               data: { endAt },
-            });
-            await tx.providerWallet.update({
-              where: { id: walletId },
-              data: { heldAmount: { increment: addOn.commissionAmount } },
-            });
-            await tx.walletHold.update({
-              where: { orderId },
-              data: { amount: { increment: addOn.commissionAmount } },
-            });
-            await tx.walletTransaction.create({
-              data: {
-                walletId,
-                orderId,
-                type: WalletTransactionType.HOLD,
-                amount: addOn.commissionAmount,
-                balanceBeforeAmount: wallet.balanceAmount,
-                balanceAfterAmount: wallet.balanceAmount,
-                heldBeforeAmount: wallet.heldAmount,
-                heldAfterAmount: wallet.heldAmount + addOn.commissionAmount,
-                idempotencyKey: `order:${orderId}:addon:${addOnId}:hold`,
-                reason: 'ORDER_ADD_ON',
-              },
             });
             await tx.serviceOrder.update({
               where: { id: orderId },
@@ -558,14 +541,13 @@ export class OrderAddOnsService {
         { maxWait: 5000, timeout: 10000 },
       )
       .then((result) => {
-        if ('notification' in result && result.notification) {
+        if (result.notification) {
           void this.notificationRelay?.publishNow(
             result.notification.userId,
             result.notification.id,
           );
-          return result.response;
         }
-        return result;
+        return result.response;
       });
   }
 
@@ -574,17 +556,11 @@ export class OrderAddOnsService {
     orderId: string,
     owner: Prisma.ServiceOrderWhereInput,
   ) {
-    const found = await tx.serviceOrder.findFirst({
-      where: { id: orderId, ...owner },
-      select: { providerId: true },
-    });
-    if (!found) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await this.calendar.lockProvider(
+    await lockOrderProviderAndRow(
       tx,
-      found.providerId
-    );
-    await tx.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
+      (client, providerId) => this.calendar.lockProvider(client, providerId),
+      orderId,
+      owner,
     );
     const order = await tx.serviceOrder.findUniqueOrThrow({
       where: { id: orderId },
@@ -709,7 +685,7 @@ export class OrderAddOnsService {
   }
 
   private commission(price: number, rateBps: number) {
-    return Math.ceil((price * rateBps) / 10_000);
+    return calculateCommission(price, rateBps);
   }
 
   private presentAddOn(addOn: OrderAddOn) {

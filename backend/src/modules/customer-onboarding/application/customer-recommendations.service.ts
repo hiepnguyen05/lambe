@@ -1,53 +1,61 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   CustomerPricePreference,
   ServiceCategoryStatus,
   ServiceStatus,
   ServiceTargetAudience,
 } from '@prisma/client';
+import { MARKETPLACE_CACHE_KEYS } from '../../../common/cache/marketplace-cache.constants';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import type { RecommendationQueryDto } from '../dto/recommendation-query.dto';
 
+interface CachedRecommendationService {
+  id: string;
+  code: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  iconUrl: string | null;
+  coverImageUrl: string | null;
+  minPriceAmount: number;
+  maxPriceAmount: number;
+  currencyCode: string;
+  defaultDurationMinutes: number | null;
+  targetAudience: ServiceTargetAudience;
+  sortOrder: number;
+  categoryId?: string;
+  category: { id: string; code: string; name: string; slug: string };
+}
+
 @Injectable()
 export class CustomerRecommendationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
+  ) {}
 
   async getServices(userId: string, query: RecommendationQueryDto) {
-    const profile = await this.prisma.customerProfile.upsert({
-      where: { userId },
-      update: {},
-      create: { userId },
-      select: {
-        preferredAudience: true,
-        pricePreference: true,
-        categoryInterests: { select: { categoryId: true } },
-      },
-    });
-    const services = await this.prisma.service.findMany({
-      where: {
-        status: ServiceStatus.ACTIVE,
-        category: { status: ServiceCategoryStatus.ACTIVE },
-      },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        slug: true,
-        description: true,
-        iconUrl: true,
-        coverImageUrl: true,
-        minPriceAmount: true,
-        maxPriceAmount: true,
-        currencyCode: true,
-        defaultDurationMinutes: true,
-        targetAudience: true,
-        sortOrder: true,
-        categoryId: true,
-        category: {
-          select: { id: true, code: true, name: true, slug: true },
+    const [existingProfile, services] = await Promise.all([
+      this.prisma.customerProfile.findUnique({
+        where: { userId },
+        select: {
+          preferredAudience: true,
+          pricePreference: true,
+          categoryInterests: { select: { categoryId: true } },
         },
-      },
-    });
+      }),
+      this.loadActiveServices(),
+    ]);
+
+    const profile = existingProfile ?? {
+      preferredAudience: ServiceTargetAudience.ALL,
+      pricePreference: CustomerPricePreference.BALANCED,
+      categoryInterests: [],
+    };
 
     const categoryIds = new Set(
       profile.categoryInterests.map((item) => item.categoryId),
@@ -125,6 +133,62 @@ export class CustomerRecommendationsService {
         services: responseServices,
       },
     };
+  }
+
+  private async loadActiveServices() {
+    const cached = await this.cache
+      ?.get<CachedRecommendationService[]>(MARKETPLACE_CACHE_KEYS.activeServices)
+      .catch(() => null);
+    if (Array.isArray(cached)) {
+      return cached.map((service) => ({
+        id: service.id,
+        code: service.code,
+        name: service.name,
+        slug: service.slug,
+        description: service.description,
+        iconUrl: service.iconUrl,
+        coverImageUrl: service.coverImageUrl,
+        minPriceAmount: service.minPriceAmount,
+        maxPriceAmount: service.maxPriceAmount,
+        currencyCode: service.currencyCode,
+        defaultDurationMinutes: service.defaultDurationMinutes,
+        targetAudience: service.targetAudience,
+        sortOrder: service.sortOrder,
+        categoryId: service.categoryId ?? service.category.id,
+        category: {
+          id: service.category.id,
+          code: service.category.code,
+          name: service.category.name,
+          slug: service.category.slug,
+        },
+      }));
+    }
+
+    return this.prisma.service.findMany({
+      where: {
+        status: ServiceStatus.ACTIVE,
+        category: { status: ServiceCategoryStatus.ACTIVE },
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        slug: true,
+        description: true,
+        iconUrl: true,
+        coverImageUrl: true,
+        minPriceAmount: true,
+        maxPriceAmount: true,
+        currencyCode: true,
+        defaultDurationMinutes: true,
+        targetAudience: true,
+        sortOrder: true,
+        categoryId: true,
+        category: {
+          select: { id: true, code: true, name: true, slug: true },
+        },
+      },
+    });
   }
 
   private selectDiverseRecommendations<

@@ -42,7 +42,7 @@ describe('CustomerRecommendationsService', () => {
     };
     const prisma = {
       customerProfile: {
-        upsert: jest.fn().mockResolvedValue({
+        findUnique: jest.fn().mockResolvedValue({
           preferredAudience: ServiceTargetAudience.MEN,
           pricePreference: CustomerPricePreference.BALANCED,
           categoryInterests: [{ categoryId: 'hair-category' }],
@@ -113,7 +113,7 @@ describe('CustomerRecommendationsService', () => {
     };
     const prisma = {
       customerProfile: {
-        upsert: jest.fn().mockResolvedValue({
+        findUnique: jest.fn().mockResolvedValue({
           preferredAudience: ServiceTargetAudience.MEN,
           pricePreference: CustomerPricePreference.BALANCED,
           categoryInterests: [{ categoryId: 'hair-category' }],
@@ -136,5 +136,42 @@ describe('CustomerRecommendationsService', () => {
       ),
     ).toHaveLength(3);
     expect(result.data.services[3].id).toBe('nail-1');
+  });
+
+  it('uses default preferences without writing when profile is missing and reads cached services', async () => {
+    const cachedService = {
+      id: 'cached-service',
+      code: 'SPA',
+      name: 'Chăm sóc da',
+      slug: 'cham-soc-da',
+      description: null,
+      iconUrl: null,
+      coverImageUrl: null,
+      minPriceAmount: 100000,
+      maxPriceAmount: 300000,
+      currencyCode: 'VND',
+      defaultDurationMinutes: 60,
+      targetAudience: ServiceTargetAudience.ALL,
+      sortOrder: 0,
+      category: { id: 'spa-cat', code: 'SPA', name: 'Spa', slug: 'spa' },
+    };
+    const prisma = {
+      customerProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      service: { findMany: jest.fn() },
+    };
+    const cache = {
+      get: jest.fn().mockResolvedValue([cachedService]),
+    };
+    const recommendations = new CustomerRecommendationsService(
+      prisma as never,
+      cache as never,
+    );
+
+    const result = await recommendations.getServices('new-user', { limit: 5 });
+
+    expect(result.data.personalized).toBe(false);
+    expect(result.data.services).toHaveLength(1);
+    expect(result.data.services[0].id).toBe('cached-service');
+    expect(prisma.service.findMany).not.toHaveBeenCalled();
   });
 });

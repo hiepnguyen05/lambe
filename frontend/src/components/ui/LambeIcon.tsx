@@ -249,6 +249,8 @@ export function LambeIcon({
         <img
           src={cleanUrl}
           alt="icon"
+          loading="lazy"
+          decoding="async"
           className={imgClassName || 'w-full h-full object-cover block'}
           style={size && !imgClassName ? { width: size, height: size } : undefined}
           onError={() => setFailedUrl(cleanUrl)}

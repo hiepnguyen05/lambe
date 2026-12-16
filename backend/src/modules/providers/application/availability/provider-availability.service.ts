@@ -112,82 +112,80 @@ export class ProviderAvailabilityService {
     dto: ProviderRealtimeLocationDto,
     request: RequestMetadata,
   ) {
-    let providerId: string | undefined;
-    let locationPublished = false;
     const capturedAt = this.parseCapturedAt(dto);
     const sequence = BigInt(dto.sequence);
-    try {
-      const result = await this.prisma.$transaction(async (transaction) => {
-        providerId = await this.lockProviderByUserId(transaction, userId);
-        const provider = await this.findProvider(userId, transaction);
-        const blocker = this.receivingBlocker(provider);
-        const now = new Date();
-        if (blocker) {
-          await transaction.providerAvailabilitySession.updateMany({
-            where: { providerId: provider.id, endedAt: null },
-            data: { endedAt: now, endReason: blocker.code },
-          });
-          return { provider, blocker, session: null };
-        }
+    const result = await this.prisma.$transaction(async (transaction) => {
+      await this.lockProviderByUserId(transaction, userId);
+      const provider = await this.findProvider(userId, transaction);
+      const blocker = this.receivingBlocker(provider);
+      const now = new Date();
+      if (blocker) {
         await transaction.providerAvailabilitySession.updateMany({
           where: { providerId: provider.id, endedAt: null },
-          data: { endedAt: now, endReason: 'RECONNECTED' },
+          data: { endedAt: now, endReason: blocker.code },
         });
-        const created = await transaction.providerAvailabilitySession.create({
-          data: {
-            providerId: provider.id,
-            lastHeartbeatAt: now,
-            lastCapturedAt: capturedAt,
-            lastSequence: sequence,
-          },
-          select: { id: true, startedAt: true, lastHeartbeatAt: true },
-        });
-        const [published] = await Promise.all([
-          this.locations.upsert({
-            providerId: provider.id,
-            sessionId: created.id,
-            latitude: dto.latitude,
-            longitude: dto.longitude,
-            accuracyMeters: dto.accuracyMeters,
-            capturedAtMs: capturedAt.getTime(),
-            sequence: dto.sequence,
-          }),
-          this.audit.record(
-            {
-              actorUserId: userId,
-              action: 'PROVIDER_WENT_ONLINE',
-              resourceType: 'ProviderAvailabilitySession',
-              resourceId: created.id,
-              result: 'SUCCESS',
-            },
-            request,
-            transaction,
-          ),
-        ]);
-        locationPublished = published;
-        if (!locationPublished) throw this.staleLocationException();
-        return { provider, blocker: null, session: created };
+        return { provider, blocker, session: null };
+      }
+      await transaction.providerAvailabilitySession.updateMany({
+        where: { providerId: provider.id, endedAt: null },
+        data: { endedAt: now, endReason: 'RECONNECTED' },
       });
-      if (result.blocker) {
-        await this.locations.remove(result.provider.id).catch(() => undefined);
-        throw this.blockerException(result.blocker, result.provider);
-      }
-      return {
-        success: true,
-        message: 'Đã bật trạng thái sẵn sàng nhận đơn.',
+      const created = await transaction.providerAvailabilitySession.create({
         data: {
-          online: true,
-          session: result.session,
-          heartbeatTtlSeconds: this.locationTtlSeconds,
-          receivingEligibility: this.presentEligibility(result.provider, null),
+          providerId: provider.id,
+          lastHeartbeatAt: now,
+          lastCapturedAt: capturedAt,
+          lastSequence: sequence,
         },
-      };
+        select: { id: true, startedAt: true, lastHeartbeatAt: true },
+      });
+      await this.audit.record(
+        {
+          actorUserId: userId,
+          action: 'PROVIDER_WENT_ONLINE',
+          resourceType: 'ProviderAvailabilitySession',
+          resourceId: created.id,
+          result: 'SUCCESS',
+        },
+        request,
+        transaction,
+      );
+      return { provider, blocker: null, session: created };
+    });
+    if (result.blocker) {
+      await this.locations.remove(result.provider.id).catch(() => undefined);
+      throw this.blockerException(result.blocker, result.provider);
+    }
+    try {
+      const published = await this.locations.upsert({
+        providerId: result.provider.id,
+        sessionId: result.session.id,
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        accuracyMeters: dto.accuracyMeters,
+        capturedAtMs: capturedAt.getTime(),
+        sequence: dto.sequence,
+      });
+      if (!published) throw this.staleLocationException();
     } catch (error) {
-      if (providerId && locationPublished) {
-        await this.locations.remove(providerId).catch(() => undefined);
-      }
+      await this.prisma.providerAvailabilitySession
+        .updateMany({
+          where: { id: result.session.id, endedAt: null },
+          data: { endedAt: new Date(), endReason: 'LOCATION_PUBLISH_FAILED' },
+        })
+        .catch(() => undefined);
       throw error;
     }
+    return {
+      success: true,
+      message: 'Đã bật trạng thái sẵn sàng nhận đơn.',
+      data: {
+        online: true,
+        session: result.session,
+        heartbeatTtlSeconds: this.locationTtlSeconds,
+        receivingEligibility: this.presentEligibility(result.provider, null),
+      },
+    };
   }
 
   async heartbeat(userId: string, dto: ProviderRealtimeLocationDto) {
@@ -202,7 +200,12 @@ export class ProviderAvailabilityService {
           where: { providerId: provider.id, endedAt: null },
           data: { endedAt: new Date(), endReason: blocker.code },
         });
-        return { provider, blocker, lastHeartbeatAt: null };
+        return {
+          provider,
+          blocker,
+          sessionId: null,
+          lastHeartbeatAt: null,
+        };
       }
       const activeSession =
         await transaction.providerAvailabilitySession.findFirst({
@@ -254,22 +257,27 @@ export class ProviderAvailabilityService {
           'Phiên hoạt động đã kết thúc. Hãy bật lại trạng thái online.',
         );
       }
-      const saved = await this.locations.upsert({
-        providerId: provider.id,
+      return {
+        provider,
+        blocker: null,
         sessionId: activeSession.id,
-        latitude: dto.latitude,
-        longitude: dto.longitude,
-        accuracyMeters: dto.accuracyMeters,
-        capturedAtMs: capturedAt.getTime(),
-        sequence: dto.sequence,
-      });
-      if (!saved) throw this.staleLocationException();
-      return { provider, blocker: null, lastHeartbeatAt: heartbeatAt };
+        lastHeartbeatAt: heartbeatAt,
+      };
     });
     if (result.blocker) {
       await this.locations.remove(result.provider.id).catch(() => undefined);
       throw this.blockerException(result.blocker, result.provider);
     }
+    const saved = await this.locations.upsert({
+      providerId: result.provider.id,
+      sessionId: result.sessionId,
+      latitude: dto.latitude,
+      longitude: dto.longitude,
+      accuracyMeters: dto.accuracyMeters,
+      capturedAtMs: capturedAt.getTime(),
+      sequence: dto.sequence,
+    });
+    if (!saved) throw this.staleLocationException();
     return {
       success: true,
       data: {
@@ -293,7 +301,6 @@ export class ProviderAvailabilityService {
         where: { providerId, endedAt: null },
         data: { endedAt, endReason: 'PROVIDER_OFFLINE' },
       });
-      await this.locations.remove(providerId);
       await this.audit.record(
         {
           actorUserId: userId,
@@ -306,12 +313,13 @@ export class ProviderAvailabilityService {
         request,
         transaction,
       );
-      return sessions.length;
+      return { providerId, closedSessionCount: sessions.length };
     });
+    await this.locations.remove(result.providerId).catch(() => undefined);
     return {
       success: true,
       message: 'Đã tắt trạng thái nhận đơn.',
-      data: { online: false, closedSessionCount: result },
+      data: { online: false, closedSessionCount: result.closedSessionCount },
     };
   }
 

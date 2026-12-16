@@ -78,10 +78,15 @@ class _WalletRepo implements ProviderWalletRepository {
     int offset = 0,
   }) async => const [];
   @override
-  Future<TopUpResponseEntity> createSepayTopUp(double amount) =>
-      throw UnimplementedError();
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  }) => throw UnimplementedError();
   @override
   Future<TopUpResponseEntity> getTopUpDetail(String id) =>
+      throw UnimplementedError();
+  @override
+  Future<TopUpResponseEntity> cancelTopUp(String id) =>
       throw UnimplementedError();
 }
 
@@ -117,7 +122,9 @@ class _AddressRepo implements AddressRepository {
   Future<List<AddressEntity>> getAddresses() async => [
     AddressEntity(
       id: 'addr-${auth.user?.id}',
-      addressLine: auth.user?.id == 'user-a' ? 'Nhà tài khoản A' : 'Nhà tài khoản B',
+      addressLine: auth.user?.id == 'user-a'
+          ? 'Nhà tài khoản A'
+          : 'Nhà tài khoản B',
     ),
   ];
   @override
@@ -142,16 +149,17 @@ class _ScheduleRepo implements ProviderScheduleRepository {
   final _SwitchingAuthRepo auth;
   _ScheduleRepo(this.auth);
   @override
-  Future<ProviderSetupEntity> getSetup() async => ProviderSetupEntity(
-    serviceRadiusKm: auth.user?.id == 'user-a' ? 22 : 8,
-  );
+  Future<ProviderSetupEntity> getSetup() async =>
+      ProviderSetupEntity(serviceRadiusKm: auth.user?.id == 'user-a' ? 22 : 8);
   @override
   Future<List<ProviderCalendarBlockEntity>> getCalendar({
     required DateTime from,
     required DateTime to,
   }) async => const [];
   @override
-  Future<void> updateWorkingHours(List<ProviderWorkingHourEntity> workingHours) async {}
+  Future<void> updateWorkingHours(
+    List<ProviderWorkingHourEntity> workingHours,
+  ) async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -174,111 +182,181 @@ class _OnboardingRepo implements OnboardingRepository {
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  test('account-scoped providers isolate state on logout and account switch', () async {
-    final authRepo = _SwitchingAuthRepo();
-    final container = ProviderContainer(
-      overrides: [
-        authRepositoryProvider.overrideWithValue(authRepo),
-        providerWalletRepositoryProvider.overrideWithValue(_WalletRepo(authRepo)),
-        providerDashboardRepositoryProvider.overrideWithValue(_DashboardRepo(authRepo)),
-        providerLocationCoordinatorProvider.overrideWith(
-          (ref) => ProviderLocationCoordinator(
-            locate: (_) async => Position(
-              latitude: 10.77,
-              longitude: 106.7,
-              timestamp: DateTime.now(),
-              accuracy: 5,
-              altitude: 0,
-              altitudeAccuracy: 0,
-              heading: 0,
-              headingAccuracy: 0,
-              speed: 0,
-              speedAccuracy: 0,
-            ),
-            positions: (_) => const Stream.empty(),
-            availability: (_) async => false,
-            heartbeat: (_, _) async {},
-            send: (_, _, _) async => null,
-            getOrder: (_, _) async => const {},
+  test(
+    'account-scoped providers isolate state on logout and account switch',
+    () async {
+      final authRepo = _SwitchingAuthRepo();
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(authRepo),
+          providerWalletRepositoryProvider.overrideWithValue(
+            _WalletRepo(authRepo),
           ),
-        ),
-        partnerProfileRepositoryProvider.overrideWithValue(_ProfileRepo(authRepo)),
-        addressRepositoryProvider.overrideWithValue(_AddressRepo(authRepo)),
-        partnerRepositoryProvider.overrideWithValue(_PartnerRepo(authRepo)),
-        providerScheduleRepositoryProvider.overrideWithValue(_ScheduleRepo(authRepo)),
-        onboardingRepositoryProvider.overrideWithValue(_OnboardingRepo(authRepo)),
-      ],
-    );
-    addTearDown(container.dispose);
+          providerDashboardRepositoryProvider.overrideWithValue(
+            _DashboardRepo(authRepo),
+          ),
+          providerLocationCoordinatorProvider.overrideWith(
+            (ref) => ProviderLocationCoordinator(
+              locate: (_) async => Position(
+                latitude: 10.77,
+                longitude: 106.7,
+                timestamp: DateTime.now(),
+                accuracy: 5,
+                altitude: 0,
+                altitudeAccuracy: 0,
+                heading: 0,
+                headingAccuracy: 0,
+                speed: 0,
+                speedAccuracy: 0,
+              ),
+              positions: (_) => const Stream.empty(),
+              availability: (_) async => false,
+              heartbeat: (_, _) async {},
+              send: (_, _, _) async => null,
+              getOrder: (_, _) async => const {},
+            ),
+          ),
+          partnerProfileRepositoryProvider.overrideWithValue(
+            _ProfileRepo(authRepo),
+          ),
+          addressRepositoryProvider.overrideWithValue(_AddressRepo(authRepo)),
+          partnerRepositoryProvider.overrideWithValue(_PartnerRepo(authRepo)),
+          providerScheduleRepositoryProvider.overrideWithValue(
+            _ScheduleRepo(authRepo),
+          ),
+          onboardingRepositoryProvider.overrideWithValue(
+            _OnboardingRepo(authRepo),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    await container.read(authNotifierProvider.notifier).refreshSession();
+      await container.read(authNotifierProvider.notifier).refreshSession();
 
-    const service = ServiceItemEntity(
-      id: 'svc-1',
-      code: 'NAIL',
-      name: 'Làm móng',
-      slug: 'lam-mong',
-      minPriceAmount: 100000,
-      maxPriceAmount: 200000,
-      currencyCode: 'VND',
-      defaultDurationMinutes: 60,
-      category: ServiceCategorySummaryEntity(
-        id: 'cat-1',
+      const service = ServiceItemEntity(
+        id: 'svc-1',
         code: 'NAIL',
-        name: 'Móng',
-        slug: 'mong',
-      ),
-    );
+        name: 'Làm móng',
+        slug: 'lam-mong',
+        minPriceAmount: 100000,
+        maxPriceAmount: 200000,
+        currencyCode: 'VND',
+        defaultDurationMinutes: 60,
+        category: ServiceCategorySummaryEntity(
+          id: 'cat-1',
+          code: 'NAIL',
+          name: 'Móng',
+          slug: 'mong',
+        ),
+      );
 
-    // Load User A data across all 9 providers
-    final walletSub = container.listen(providerWalletNotifierProvider, (_, _) {});
-    addTearDown(walletSub.close);
-    final dashA = await container.read(providerDashboardProvider.future);
-    final profA = await container.read(partnerProfileNotifierProvider.future);
-    final addrSub = container.listen(addressNotifierProvider, (_, _) {});
-    addTearDown(addrSub.close);
-    container.read(bookingDraftProvider.notifier).initialize(service: service);
-    await container.read(partnerNotifierProvider.notifier).loadLatestApplication();
-    final schedSub = container.listen(providerScheduleNotifierProvider, (_, _) {});
-    addTearDown(schedSub.close);
-    final onbSub = container.listen(onboardingNotifierProvider, (_, _) {});
-    addTearDown(onbSub.close);
+      // Load User A data across all 9 providers
+      final walletSub = container.listen(
+        providerWalletNotifierProvider,
+        (_, _) {},
+      );
+      addTearDown(walletSub.close);
+      final dashA = await container.read(providerDashboardProvider.future);
+      final profA = await container.read(partnerProfileNotifierProvider.future);
+      final addrSub = container.listen(addressNotifierProvider, (_, _) {});
+      addTearDown(addrSub.close);
+      container
+          .read(bookingDraftProvider.notifier)
+          .initialize(service: service);
+      await container
+          .read(partnerNotifierProvider.notifier)
+          .loadLatestApplication();
+      final schedSub = container.listen(
+        providerScheduleNotifierProvider,
+        (_, _) {},
+      );
+      addTearDown(schedSub.close);
+      final onbSub = container.listen(onboardingNotifierProvider, (_, _) {});
+      addTearDown(onbSub.close);
 
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(container.read(providerWalletNotifierProvider).wallet?.balanceAmount, 500000);
-    expect(dashA.serviceRadius, 15);
-    expect(profA.displayName, 'Chuyên viên A');
-    expect(container.read(addressNotifierProvider).valueOrNull?.first.addressLine, 'Nhà tài khoản A');
-    expect(container.read(bookingDraftProvider), isNotNull);
-    expect(container.read(partnerNotifierProvider).valueOrNull?.id, 'app-user-a');
-    expect(container.read(providerScheduleNotifierProvider).setup.valueOrNull?.serviceRadiusKm, 22);
-    expect(container.read(onboardingNotifierProvider).gender, 'FEMALE');
+      expect(
+        container.read(providerWalletNotifierProvider).wallet?.balanceAmount,
+        500000,
+      );
+      expect(dashA.serviceRadius, 15);
+      expect(profA.displayName, 'Chuyên viên A');
+      expect(
+        container.read(addressNotifierProvider).valueOrNull?.first.addressLine,
+        'Nhà tài khoản A',
+      );
+      expect(container.read(bookingDraftProvider), isNotNull);
+      expect(
+        container.read(partnerNotifierProvider).valueOrNull?.id,
+        'app-user-a',
+      );
+      expect(
+        container
+            .read(providerScheduleNotifierProvider)
+            .setup
+            .valueOrNull
+            ?.serviceRadiusKm,
+        22,
+      );
+      expect(container.read(onboardingNotifierProvider).gender, 'FEMALE');
 
-    // Logout: all user state must reset cleanly
-    await container.read(authNotifierProvider.notifier).logout();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Logout: all user state must reset cleanly
+      await container.read(authNotifierProvider.notifier).logout();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(container.read(providerWalletNotifierProvider).wallet, isNull);
-    expect(container.read(addressNotifierProvider).valueOrNull, isEmpty);
-    expect(container.read(bookingDraftProvider), isNull);
-    expect(container.read(partnerNotifierProvider).valueOrNull, isNull);
-    expect(container.read(providerScheduleNotifierProvider).setup.valueOrNull, isNull);
-    expect(container.read(onboardingNotifierProvider).gender, isNull);
-    expect((await container.read(providerDashboardProvider.future)).serviceRadius, const ProviderDashboardEntity().serviceRadius);
-    expect((await container.read(partnerProfileNotifierProvider.future)).id, isEmpty);
+      expect(container.read(providerWalletNotifierProvider).wallet, isNull);
+      expect(container.read(addressNotifierProvider).valueOrNull, isEmpty);
+      expect(container.read(bookingDraftProvider), isNull);
+      expect(container.read(partnerNotifierProvider).valueOrNull, isNull);
+      expect(
+        container.read(providerScheduleNotifierProvider).setup.valueOrNull,
+        isNull,
+      );
+      expect(container.read(onboardingNotifierProvider).gender, isNull);
+      expect(
+        (await container.read(providerDashboardProvider.future)).serviceRadius,
+        const ProviderDashboardEntity().serviceRadius,
+      );
+      expect(
+        (await container.read(partnerProfileNotifierProvider.future)).id,
+        isEmpty,
+      );
 
-    // Login as User B: loads only User B state
-    await container.read(authNotifierProvider.notifier).loginWithFirebase('user-b');
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Login as User B: loads only User B state
+      await container
+          .read(authNotifierProvider.notifier)
+          .loginWithFirebase('user-b');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(container.read(providerWalletNotifierProvider).wallet?.balanceAmount, 120000);
-    expect((await container.read(providerDashboardProvider.future)).serviceRadius, 6);
-    expect((await container.read(partnerProfileNotifierProvider.future)).displayName, 'Chuyên viên B');
-    expect(container.read(addressNotifierProvider).valueOrNull?.first.addressLine, 'Nhà tài khoản B');
-    expect(container.read(providerScheduleNotifierProvider).setup.valueOrNull?.serviceRadiusKm, 8);
-    expect(container.read(onboardingNotifierProvider).gender, 'MALE');
-  });
+      expect(
+        container.read(providerWalletNotifierProvider).wallet?.balanceAmount,
+        120000,
+      );
+      expect(
+        (await container.read(providerDashboardProvider.future)).serviceRadius,
+        6,
+      );
+      expect(
+        (await container.read(partnerProfileNotifierProvider.future))
+            .displayName,
+        'Chuyên viên B',
+      );
+      expect(
+        container.read(addressNotifierProvider).valueOrNull?.first.addressLine,
+        'Nhà tài khoản B',
+      );
+      expect(
+        container
+            .read(providerScheduleNotifierProvider)
+            .setup
+            .valueOrNull
+            ?.serviceRadiusKm,
+        8,
+      );
+      expect(container.read(onboardingNotifierProvider).gender, 'MALE');
+    },
+  );
 
   test('SecureStorageService.clearAll wipes KYC drafts saved via shared flutterSecureStorageProvider', () async {
     final container = ProviderContainer();

@@ -54,7 +54,7 @@ class ProviderOrderCustomerSection extends StatelessWidget {
                       imageUrl: avatarUrl,
                       fit: BoxFit.cover,
                       memCacheWidth: 138,
-                      memCacheHeight: 138,
+                      maxWidthDiskCache: 280,
                       placeholder: (_, __) => const Icon(
                         Icons.person_rounded,
                         color: AppColors.primary,

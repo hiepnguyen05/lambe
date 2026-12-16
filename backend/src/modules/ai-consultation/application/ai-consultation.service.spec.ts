@@ -1,3 +1,7 @@
+import {
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { BookingType } from '@prisma/client';
 import { AiConsultationService } from './ai-consultation.service';
 import { AiMessageProcessingService } from './ai-message-processing.service';
@@ -442,5 +446,39 @@ describe('AiConsultationService', () => {
         targetId: 'service',
       }),
     ).rejects.toThrow('Gợi ý không còn hợp lệ');
+  });
+
+  it('propagates invalid address errors from provider discovery instead of returning empty providers', async () => {
+    const { service, discovery } = fixture(null);
+    discovery.search.mockRejectedValueOnce(
+      new NotFoundException('Không tìm thấy địa chỉ của khách hàng.'),
+    );
+
+    await expect(
+      service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text: 'Tìm thợ cắt tóc nam giúp tôi',
+        customerAddressId: 'missing-address',
+        bookingType: BookingType.ASAP,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('marks degradedMode when provider discovery fails due to infrastructure outage', async () => {
+    const { service, discovery } = fixture(null);
+    discovery.search.mockRejectedValueOnce(
+      new ServiceUnavailableException('Redis unavailable'),
+    );
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tìm thợ cắt tóc nam giúp tôi',
+      latitude: 21,
+      longitude: 105,
+      bookingType: BookingType.ASAP,
+    });
+    expect(data.degradedMode).toBe(true);
+    expect(data.suggestedProviders).toEqual([]);
+    expect(data.reply).toContain('tạm thời gián đoạn');
   });
 });

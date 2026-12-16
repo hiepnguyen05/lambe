@@ -1,4 +1,16 @@
-import { Lock, Unlock, Edit3, ImagePlus, ShieldAlert, ChevronUp, ChevronDown } from 'lucide-react';
+import {
+  Lock,
+  Unlock,
+  Edit3,
+  ImagePlus,
+  ShieldAlert,
+  ChevronUp,
+  ChevronDown,
+  SearchX,
+  Users,
+  Timer,
+  BadgeCheck,
+} from 'lucide-react';
 import { LambeIcon } from '../../../../../components/ui/LambeIcon';
 import type { AdminService } from '../../../hooks/catalog/useAdminServices';
 
@@ -52,7 +64,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
             ) : services.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-8 text-center text-slate-500 flex flex-col items-center gap-2">
-                  <span className="material-symbols-outlined text-4xl text-slate-300">search_off</span>
+                  <SearchX className="h-9 w-9 text-slate-300" />
                   <span>Không tìm thấy dịch vụ nào</span>
                 </td>
               </tr>
@@ -81,7 +93,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                   <td className="py-4 px-4">
                     <div className="font-semibold text-slate-700">{service.category?.name || 'Không rõ'}</div>
                     <div className="text-slate-500 mt-0.5 text-[11px] flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[14px]">group</span>
+                      <Users className="h-3.5 w-3.5" />
                       {getAudienceLabel(service.targetAudience)}
                     </div>
                   </td>
@@ -90,7 +102,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                       {service.minPriceAmount.toLocaleString('vi-VN')} - {service.maxPriceAmount.toLocaleString('vi-VN')} đ
                     </div>
                     <div className="text-slate-500 mt-0.5 text-[11px] flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[14px]">timer</span>
+                      <Timer className="h-3.5 w-3.5" />
                       {service.defaultDurationMinutes || '--'} phút
                     </div>
                   </td>
@@ -102,7 +114,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                         </div>
                       ) : (
                         <div className="flex items-center gap-1 text-slate-500">
-                          <span className="material-symbols-outlined text-[14px]">verified</span> Không bắt buộc
+                          <BadgeCheck className="h-3.5 w-3.5" /> Không bắt buộc
                         </div>
                       )}
                       {(service.minExperienceYears > 0 || service.minPortfolioImages > 0) && (
@@ -121,8 +133,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                     <div className="flex items-center justify-end gap-1">
                       <button type="button" onClick={() => onMove(service, -1)} disabled={!services.some((item) => item.categoryId === service.categoryId && item.sortOrder < service.sortOrder)} className="p-1.5 text-slate-400 hover:text-teal-700 disabled:opacity-25" title="Đưa lên"><ChevronUp className="h-4 w-4" /></button>
                       <button type="button" onClick={() => onMove(service, 1)} disabled={!services.some((item) => item.categoryId === service.categoryId && item.sortOrder > service.sortOrder)} className="p-1.5 text-slate-400 hover:text-teal-700 disabled:opacity-25" title="Đưa xuống"><ChevronDown className="h-4 w-4" /></button>
-                      {/* Image Upload Button (Handled via Edit Modal for now, or direct if needed) */}
-                      <button 
+                      <button
                         onClick={() => onEdit(service)}
                         className="p-1.5 text-slate-400 hover:text-[#0f766e] hover:bg-teal-50 rounded-lg transition"
                         title="Tải ảnh bìa"
@@ -130,16 +141,16 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                         <ImagePlus className="w-4 h-4" />
                       </button>
 
-                      <button 
+                      <button
                         onClick={() => onEdit(service)}
                         className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
                         title="Chỉnh sửa"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
-                      
+
                       {service.status === 'ACTIVE' ? (
-                        <button 
+                        <button
                           onClick={() => onStatusChange(service.id, 'INACTIVE')}
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
                           title="Tạm khóa"
@@ -147,7 +158,7 @@ export function ServiceTable({ services, isLoading, onEdit, onStatusChange, onMo
                           <Lock className="w-4 h-4" />
                         </button>
                       ) : (
-                        <button 
+                        <button
                           onClick={() => onStatusChange(service.id, 'ACTIVE')}
                           className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
                           title="Kích hoạt"

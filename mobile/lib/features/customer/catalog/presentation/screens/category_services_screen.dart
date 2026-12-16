@@ -64,6 +64,7 @@ class _CategoryServicesScreenState
   void _onSearchChanged(String value) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
       setState(() {
         _searchQuery = value.trim();
       });
@@ -71,6 +72,7 @@ class _CategoryServicesScreenState
   }
 
   void _onClearSearch() {
+    _debounceTimer?.cancel();
     _searchCtrl.clear();
     setState(() {
       _searchQuery = '';
@@ -84,6 +86,7 @@ class _CategoryServicesScreenState
   }
 
   void _resetAllFilters() {
+    _debounceTimer?.cancel();
     _searchCtrl.clear();
     setState(() {
       _searchQuery = '';
@@ -93,6 +96,8 @@ class _CategoryServicesScreenState
   }
 
   List<ServiceItemEntity> _filterServices(List<ServiceItemEntity> all) {
+    final normalizedQuery = VietnameseSearchUtils.normalize(_searchQuery.trim());
+    final queryWords = VietnameseSearchUtils.tokenizeNormalized(normalizedQuery);
     return all.where((service) {
       // 1. Lọc theo danh mục
       if (_activeCategorySlug != 'all' && _activeCategorySlug.isNotEmpty) {
@@ -106,14 +111,15 @@ class _CategoryServicesScreenState
         if (service.minPriceAmount > _maxPriceAmount!) return false;
       }
 
-      // 3. Lọc theo từ khóa tìm kiếm (hỗ trợ tiếng Việt không dấu & có dấu)
-      if (_searchQuery.isNotEmpty) {
-        final matchesText =
-            VietnameseSearchUtils.matches(service.name, _searchQuery) ||
-            VietnameseSearchUtils.matches(service.description ?? '', _searchQuery) ||
-            VietnameseSearchUtils.matches(service.category.name, _searchQuery);
-
-        if (!matchesText) return false;
+      // 3. Lọc theo từ khóa tìm kiếm trên chuỗi đã chuẩn hóa sẵn
+      if (normalizedQuery.isNotEmpty) {
+        if (!VietnameseSearchUtils.matchesNormalized(
+          service.normalizedSearchIndex,
+          normalizedQuery,
+          queryWords,
+        )) {
+          return false;
+        }
       }
 
       return true;
@@ -133,6 +139,10 @@ class _CategoryServicesScreenState
         onRefresh: () async {
           ref.invalidate(allCatalogServicesProvider);
           ref.invalidate(homeCategoriesProvider);
+          await Future.wait([
+            ref.read(allCatalogServicesProvider.future).catchError((_) => <ServiceItemEntity>[]),
+            ref.read(homeCategoriesProvider.future).catchError((_) => <HomeCategoryItem>[]),
+          ]);
         },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(

@@ -192,4 +192,38 @@ describe('booking eligibility', () => {
       new Date('2026-10-12T15:30:00+07:00'),
     );
   });
+
+  it('rejects self-booking when customer is the provider owner', async () => {
+    const { service, provider } = context();
+    provider.userId = 'customer';
+
+    await expect(service.load('customer', dto)).rejects.toThrow(
+      'Không thể tự đặt dịch vụ của mình.',
+    );
+  });
+
+  it('rejects a stale ASAP originSnapshot older than 30 seconds', async () => {
+    const { service } = context();
+    const staleOrigin = {
+      ...point,
+      providerId: 'provider',
+      observedAt: Date.now() - 31_000,
+    };
+
+    await expect(
+      service.prepare(
+        'customer',
+        {
+          providerServiceId: 'service',
+          customerAddressId: 'address',
+          bookingType: 'ASAP',
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        staleOrigin,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
 });

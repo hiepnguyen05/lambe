@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import type { JwtSignOptions } from '@nestjs/jwt';
 import { AuditModule } from '../../infrastructure/audit/audit.module';
+import { CacheModule } from '../../infrastructure/cache/cache.module';
 import { FirebaseModule } from '../../infrastructure/firebase/firebase.module';
 import { PostgresModule } from '../../infrastructure/persistence/postgres/postgres.module';
 import { UploadModule } from '../upload/upload.module';
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 @Module({
   imports: [
     PostgresModule,
+    CacheModule,
     FirebaseModule,
     AuditModule,
     UploadModule,

@@ -334,24 +334,27 @@ export class ProviderApplicationsService {
   }
 
   async withdraw(id: string, userId: string) {
-    const application = await this.findOwned(id, userId);
-    if (
-      application.status !== ProviderApplicationStatus.DRAFT &&
-      application.status !== ProviderApplicationStatus.NEEDS_CHANGES
-    ) {
-      throw new ConflictException(
-        'Chỉ có thể rút hồ sơ nháp hoặc hồ sơ đang chờ bổ sung.',
-      );
-    }
-    const changed = await this.prisma.providerApplication.updateMany({
-      where: { id, userId, status: application.status },
-      data: {
-        status: ProviderApplicationStatus.WITHDRAWN,
-        withdrawnAt: new Date(),
-      },
+    await this.prisma.$transaction(async (transaction) => {
+      await lockProviderApplication(transaction, id, userId);
+      const application = await this.findOwned(id, userId, transaction);
+      if (
+        application.status !== ProviderApplicationStatus.DRAFT &&
+        application.status !== ProviderApplicationStatus.NEEDS_CHANGES
+      ) {
+        throw new ConflictException(
+          'Chỉ có thể rút hồ sơ nháp hoặc hồ sơ đang chờ bổ sung.',
+        );
+      }
+      const changed = await transaction.providerApplication.updateMany({
+        where: { id, userId, status: application.status },
+        data: {
+          status: ProviderApplicationStatus.WITHDRAWN,
+          withdrawnAt: new Date(),
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException('Hồ sơ vừa được xử lý. Vui lòng tải lại.');
     });
-    if (changed.count !== 1)
-      throw new ConflictException('Hồ sơ vừa được xử lý. Vui lòng tải lại.');
     return { success: true, message: 'Đã rút hồ sơ đăng ký.' };
   }
 

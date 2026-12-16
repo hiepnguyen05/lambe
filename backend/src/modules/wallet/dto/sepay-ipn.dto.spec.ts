@@ -4,6 +4,25 @@ import { validate } from 'class-validator';
 import { SePayIpnDto } from './sepay-ipn.dto';
 
 describe('SePayIpnDto', () => {
+  it.each([
+    {},
+    { order: null, transaction: {} },
+    { order: [], transaction: [] },
+    {
+      order: { order_invoice_number: null },
+      transaction: { transaction_id: {} },
+    },
+  ])('rejects missing or non-scalar required payment data', async (input) => {
+    const dto = plainToInstance(SePayIpnDto, {
+      timestamp: 1791559360,
+      notification_type: 'ORDER_PAID',
+      ...input,
+    });
+    expect(
+      await validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).not.toEqual([]);
+  });
+
   it('accepts the SePay dashboard test payload', async () => {
     const dto = plainToInstance(SePayIpnDto, {
       timestamp: 1791559360,

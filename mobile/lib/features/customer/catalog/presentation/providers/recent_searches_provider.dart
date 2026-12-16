@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:mobile/core/storage/secure_storage_service.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../../data/repositories/recent_searches_store.dart';
@@ -80,12 +80,9 @@ final recentSearchesProvider =
       final userId = ref.watch(
         authNotifierProvider.select((state) => state.valueOrNull?.id),
       );
+      final storage = ref.watch(flutterSecureStorageProvider);
       return RecentSearchesNotifier(
-        store: const RecentSearchesStore(
-          FlutterSecureStorage(
-            aOptions: AndroidOptions(encryptedSharedPreferences: true),
-          ),
-        ),
+        store: RecentSearchesStore(storage),
         userId: userId,
       );
     });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
@@ -19,8 +21,38 @@ class ProviderIncomeScreen extends ConsumerStatefulWidget {
       _ProviderIncomeScreenState();
 }
 
-class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen> {
+class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen>
+    with WidgetsBindingObserver {
   IncomePeriod _selectedPeriod = IncomePeriod.today;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // The provider may have been kept alive while the user paid outside Lambe.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !ref.read(providerWalletNotifierProvider).isLoading) {
+        unawaited(
+          ref.read(providerWalletNotifierProvider.notifier).loadWalletData(),
+        );
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(
+        ref.read(providerWalletNotifierProvider.notifier).loadWalletData(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   void _showTopupSheet(
     BuildContext context, {
@@ -48,9 +80,9 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen> {
   Widget build(BuildContext context) {
     final walletState = ref.watch(providerWalletNotifierProvider);
     final earningsAsync = ref.watch(providerEarningsProvider(_selectedPeriod));
-    final earnings = earningsAsync.valueOrNull ?? const ProviderPeriodEarnings();
-    final isIncomeLoading =
-        earningsAsync.isLoading && !earningsAsync.hasValue;
+    final earnings =
+        earningsAsync.valueOrNull ?? const ProviderPeriodEarnings();
+    final isIncomeLoading = earningsAsync.isLoading && !earningsAsync.hasValue;
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -130,18 +162,20 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen> {
             ),
             if (walletState.transactions.length > 20)
               ...TransactionHistoryList(
-                transactions: walletState.transactions,
-                isLoading: walletState.isLoading,
-                errorMessage: walletState.error,
-                onRetry: () => ref
-                    .read(providerWalletNotifierProvider.notifier)
-                    .loadWalletData(),
-              ).buildSlivers(context).map(
-                (sliver) => SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: sliver,
-                ),
-              ),
+                    transactions: walletState.transactions,
+                    isLoading: walletState.isLoading,
+                    errorMessage: walletState.error,
+                    onRetry: () => ref
+                        .read(providerWalletNotifierProvider.notifier)
+                        .loadWalletData(),
+                  )
+                  .buildSlivers(context)
+                  .map(
+                    (sliver) => SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: sliver,
+                    ),
+                  ),
             const SliverToBoxAdapter(
               child: SizedBox(height: 116), // padding for bottom nav
             ),

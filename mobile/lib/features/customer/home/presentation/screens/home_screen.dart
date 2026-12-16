@@ -258,12 +258,38 @@ class _HomeNearbySection extends ConsumerWidget {
     final addresses = ref.watch(
       addressNotifierProvider.select((state) => state.valueOrNull),
     );
-    final userLocation = ref.watch(userLocationProvider);
-    final selectedAddress = _resolveSelectedAddress(
-      addresses,
-      userLocation,
-      selectedLocationMode,
-    );
+    final hasValidGps = selectedLocationMode == null
+        ? ref.watch(
+            userLocationProvider.select(
+              (loc) =>
+                  loc.isLoaded &&
+                  loc.hasPermission &&
+                  loc.serviceEnabled &&
+                  loc.error == null,
+            ),
+          )
+        : false;
+
+    final defaultAddress = (addresses != null && addresses.isNotEmpty)
+        ? addresses.firstWhere(
+            (a) => a.isDefault,
+            orElse: () => addresses.first,
+          )
+        : null;
+
+    AddressEntity? selectedAddress;
+    if (selectedLocationMode == 'GPS') {
+      selectedAddress = null;
+    } else if (selectedLocationMode != null) {
+      selectedAddress = defaultAddress == null
+          ? null
+          : addresses!.firstWhere(
+              (a) => a.id == selectedLocationMode,
+              orElse: () => defaultAddress,
+            );
+    } else {
+      selectedAddress = hasValidGps ? null : defaultAddress;
+    }
 
     return NearbyProvidersSection(customerAddressId: selectedAddress?.id);
   }

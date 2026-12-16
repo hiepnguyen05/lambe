@@ -146,8 +146,8 @@ class _ChatImageTile extends StatelessWidget {
             onTap: onTap,
             child: CachedNetworkImage(
               imageUrl: attachment.url,
-              memCacheWidth: 400,
-              memCacheHeight: 400,
+              memCacheWidth: 480,
+              maxWidthDiskCache: 800,
               fit: BoxFit.cover,
               placeholder: (_, __) => const Center(
                 child: SizedBox(

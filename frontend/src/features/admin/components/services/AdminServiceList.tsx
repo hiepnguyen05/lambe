@@ -186,17 +186,19 @@ export function AdminServiceList() {
         </div>
       )}
 
-      <ServiceFormModal 
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSuccess={handleSuccess}
-        initialData={editingService}
-        nextSortOrder={totalCount + 1}
-        createService={createService}
-        updateService={updateService}
-        uploadCoverImage={uploadCoverImage}
-        removeCoverImage={removeCoverImage}
-      />
+      {isModalOpen && (
+        <ServiceFormModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onSuccess={handleSuccess}
+          initialData={editingService}
+          nextSortOrder={totalCount + 1}
+          createService={createService}
+          updateService={updateService}
+          uploadCoverImage={uploadCoverImage}
+          removeCoverImage={removeCoverImage}
+        />
+      )}
     </div>
   );
 }

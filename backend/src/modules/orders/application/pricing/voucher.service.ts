@@ -13,7 +13,7 @@ import {
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
-import { DEFAULT_COMMISSION_RATE_BPS } from '../order-eligibility.service';
+import { calculateCommission } from '../../domain/commission.policy';
 import { calculateVoucherDiscount } from '../../domain/voucher.policy';
 import type {
   CreateVoucherDto,
@@ -52,9 +52,7 @@ export class VoucherService {
       voucherIssuer: null,
       platformFundedAmount: 0,
       providerFundedAmount: 0,
-      commissionAmount: Math.ceil(
-        (context.servicePriceAmount * DEFAULT_COMMISSION_RATE_BPS) / 10_000,
-      ),
+      commissionAmount: calculateCommission(context.servicePriceAmount),
       voucherId: null,
     };
     if (!code) return empty;
@@ -122,9 +120,7 @@ export class VoucherService {
       voucherIssuer: voucher.issuer,
       platformFundedAmount: discount.platformFundedAmount,
       providerFundedAmount: discount.providerFundedAmount,
-      commissionAmount: Math.ceil(
-        (discount.commissionBaseAmount * DEFAULT_COMMISSION_RATE_BPS) / 10_000,
-      ),
+      commissionAmount: calculateCommission(discount.commissionBaseAmount),
       voucherId: voucher.id,
     };
   }

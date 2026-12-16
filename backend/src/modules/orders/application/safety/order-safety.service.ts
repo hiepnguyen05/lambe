@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,10 +11,14 @@ import {
   OrderSafetyReason,
   Prisma,
   ServiceOrderStatus,
-  WalletHoldStatus,
 } from '@prisma/client';
+import { discoveryProviderSummaryCacheKey } from '../../../../common/cache/discovery-cache.keys';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import type {
   CloseOrderSafetyDto,
@@ -27,6 +32,7 @@ import {
   orderServingUserId,
   providerOrderReadWhere,
 } from '../persistence/order-actor.policy';
+import { cancelAndReleaseOrder } from '../persistence/order-cancellation.helper';
 
 const reportableStatuses: ServiceOrderStatus[] = [
   ServiceOrderStatus.ACCEPTED,
@@ -46,6 +52,7 @@ export class OrderSafetyService {
     private readonly audit: AuditService,
     @Optional()
     private readonly notificationRelay?: OrderNotificationRelayService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async raise(
@@ -55,6 +62,7 @@ export class OrderSafetyService {
     metadata: RequestMetadata,
   ) {
     let recipients: string[] = [];
+    let affectedProviderId: string | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       const owned = await tx.serviceOrder.findFirst({
         where: {
@@ -64,10 +72,8 @@ export class OrderSafetyService {
         select: { providerId: true },
       });
       if (!owned) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-      await this.calendar.lockProvider(
-        tx,
-        owned.providerId
-      );
+      affectedProviderId = owned.providerId;
+      await this.calendar.lockProvider(tx, owned.providerId);
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
       );
@@ -177,6 +183,11 @@ export class OrderSafetyService {
       );
       return incident;
     });
+    if (affectedProviderId) {
+      void this.cache
+        ?.delete(discoveryProviderSummaryCacheKey(affectedProviderId))
+        .catch(() => undefined);
+    }
     for (const recipientId of new Set(recipients)) {
       void this.notificationRelay?.publishNow(recipientId);
     }
@@ -295,12 +306,14 @@ export class OrderSafetyService {
     metadata: RequestMetadata,
   ) {
     let recipients: string[] = [];
+    let affectedProviderId: string | null = null;
     const closed = await this.prisma.$transaction(async (tx) => {
       const target = await tx.orderSafetyIncident.findUnique({
         where: { id: incidentId },
         select: { orderId: true, order: { select: { providerId: true } } },
       });
       if (!target) throw new NotFoundException('Không tìm thấy sự cố.');
+      affectedProviderId = target.order.providerId;
       await this.calendar.lockProvider(tx, target.order.providerId);
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${target.orderId} FOR UPDATE`,
@@ -325,14 +338,6 @@ export class OrderSafetyService {
           'Sự cố đã được xử lý hoặc đơn đã đổi trạng thái.',
         );
       }
-      if (order.walletHold?.status === WalletHoldStatus.ACTIVE) {
-        await this.wallet.release(tx, order, 'SAFETY_INCIDENT_CLOSED');
-      }
-      await this.calendar.release(tx, order.id);
-      await tx.voucherRedemption.updateMany({
-        where: { orderId: order.id, status: 'RESERVED' },
-        data: { status: 'RELEASED' },
-      });
       await tx.orderCancellationRequest.updateMany({
         where: {
           orderId: order.id,
@@ -340,20 +345,17 @@ export class OrderSafetyService {
         },
         data: { status: 'APPROVED', decidedAt: new Date() },
       });
-      await tx.serviceOrder.update({
-        where: { id: order.id },
-        data: {
-          status: ServiceOrderStatus.CANCELLED,
-          cancelledAt: new Date(),
-          statusHistory: {
-            create: {
-              fromStatus: ServiceOrderStatus.SAFETY_HOLD,
-              toStatus: ServiceOrderStatus.CANCELLED,
-              reason: 'SAFETY_INCIDENT_CLOSED',
-            },
-          },
+      await cancelAndReleaseOrder(
+        tx,
+        { wallet: this.wallet, calendar: this.calendar },
+        {
+          order,
+          reason: 'SAFETY_INCIDENT_CLOSED',
+          onlyIfActiveHold: true,
+          resolveOpenAlerts: true,
+          alertResolutionNote: 'SAFETY_INCIDENT_CLOSED',
         },
-      });
+      );
       const result = await tx.orderSafetyIncident.update({
         where: { id: incidentId },
         data: {
@@ -384,6 +386,11 @@ export class OrderSafetyService {
       );
       return result;
     });
+    if (affectedProviderId) {
+      void this.cache
+        ?.delete(discoveryProviderSummaryCacheKey(affectedProviderId))
+        .catch(() => undefined);
+    }
     for (const recipientId of new Set(recipients)) {
       void this.notificationRelay?.publishNow(recipientId);
     }

@@ -55,8 +55,9 @@ export function AdminSidebar({ sidebarCollapsed, setSidebarCollapsed }: AdminSid
   const pendingProviderApplications = usePendingProviderApplicationCount();
   const canReadOrderAlerts = canAccessFeature(account?.roles, 'orderAlerts');
   const orderAlerts = useQuery({
-    queryKey: ['admin-sidebar-order-alerts'],
-    queryFn: () => apiRequest<{ data: unknown[] }>('/admin/orders/operational-alerts'),
+    queryKey: ['admin-order-alerts'],
+    queryFn: ({ signal }) =>
+      apiRequest<{ data: unknown[] }>('/admin/orders/operational-alerts', { signal }),
     enabled: canReadOrderAlerts,
     refetchInterval: 30_000,
     staleTime: 30_000,
@@ -74,7 +75,7 @@ export function AdminSidebar({ sidebarCollapsed, setSidebarCollapsed }: AdminSid
   const getInitials = (name: string) => name ? name.charAt(0).toUpperCase() : 'A';
 
   return (
-    <aside className={`${sidebarCollapsed ? 'w-20' : 'w-72'} flex-shrink-0 bg-white border-r border-slate-200/90 flex flex-col justify-between transition-[width] duration-300 z-40 sticky top-0 h-screen shadow-sm will-change-[width]`}>
+    <aside className={`${sidebarCollapsed ? 'w-20' : 'w-72'} flex-shrink-0 bg-white border-r border-slate-200/90 flex flex-col justify-between transition-[width] duration-300 z-40 sticky top-0 h-screen shadow-sm`}>
       {/* Top Brand Header */}
       <div className="flex flex-col flex-1 overflow-hidden">
         <div className="h-20 px-5 flex items-center justify-between border-b border-slate-100 flex-shrink-0">
@@ -82,6 +83,8 @@ export function AdminSidebar({ sidebarCollapsed, setSidebarCollapsed }: AdminSid
             <img
               src="/lambe-logo.svg"
               alt="Lambe Logo"
+              width={40}
+              height={40}
               className="w-10 h-10 rounded-xl object-contain shadow-sm flex-shrink-0"
             />
             {!sidebarCollapsed && (

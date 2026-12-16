@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { serviceExample } from '../../../common/openapi/api-examples';
 import {
@@ -17,6 +17,7 @@ export class PublicServicesController {
   constructor(private readonly servicesQuery: ServicesQueryService) {}
 
   @Get()
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   @ApiOperation({ summary: 'Lấy danh sách dịch vụ đang hoạt động' })
   @ApiStandardOk({
     description:
@@ -29,6 +30,7 @@ export class PublicServicesController {
   }
 
   @Get(':slug/reviews')
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120')
   @ApiOperation({
     summary: 'Lấy danh sách đánh giá phân trang của một dịch vụ',
   })
@@ -45,6 +47,7 @@ export class PublicServicesController {
   }
 
   @Get(':slug')
+  @Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
   @ApiOperation({ summary: 'Lấy dịch vụ đang hoạt động theo slug' })
   @ApiStandardOk({
     description: 'Chi tiết dịch vụ đang hoạt động.',

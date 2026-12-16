@@ -1,14 +1,23 @@
 import { Transform, Type } from 'class-transformer';
 import {
   Allow,
+  IsDefined,
+  IsObject,
+  IsNotEmpty,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
   MaxLength,
+  Matches,
   Min,
   ValidateNested,
 } from 'class-validator';
+
+const scalarString = ({ value }: { value: unknown }) =>
+  typeof value === 'number' && Number.isSafeInteger(value)
+    ? String(value)
+    : value;
 
 export class SePayIpnOrderDto {
   @Allow()
@@ -17,14 +26,17 @@ export class SePayIpnOrderDto {
   @Allow()
   order_id?: unknown;
 
-  @Transform(({ value }: { value: unknown }) => String(value))
+  @Transform(scalarString)
   @IsString()
   @MaxLength(100)
+  @IsNotEmpty()
+  @Matches(/^\S+$/)
   order_invoice_number: string;
 
-  @Transform(({ value }: { value: unknown }) => String(value))
+  @Transform(scalarString)
   @IsString()
   @MaxLength(30)
+  @Matches(/^\d+(?:\.0{1,2})?$/)
   order_amount: string;
 
   @IsString()
@@ -56,14 +68,17 @@ export class SePayIpnTransactionDto {
   @Allow()
   payment_method?: unknown;
 
-  @Transform(({ value }: { value: unknown }) => String(value))
+  @Transform(scalarString)
   @IsString()
   @MaxLength(100)
+  @IsNotEmpty()
+  @Matches(/^\S+$/)
   transaction_id: string;
 
-  @Transform(({ value }: { value: unknown }) => String(value))
+  @Transform(scalarString)
   @IsString()
   @MaxLength(30)
+  @Matches(/^\d+(?:\.0{1,2})?$/)
   transaction_amount: string;
 
   @IsString()
@@ -112,10 +127,14 @@ export class SePayIpnDto {
 
   @ValidateNested()
   @Type(() => SePayIpnOrderDto)
+  @IsDefined()
+  @IsObject()
   order: SePayIpnOrderDto;
 
   @ValidateNested()
   @Type(() => SePayIpnTransactionDto)
+  @IsDefined()
+  @IsObject()
   transaction: SePayIpnTransactionDto;
 
   @Allow()

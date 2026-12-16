@@ -157,7 +157,10 @@ async function fetchApi<T>(
       credentials: 'include',
       headers,
     })
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error
+    }
     throw new ApiError(
       'Không thể kết nối đến máy chủ. Vui lòng kiểm tra backend đang chạy.',
       0,
@@ -183,6 +186,10 @@ export function refreshAdminSession(): Promise<AdminSessionData> {
       throw new ApiError('Máy chủ không trả về phiên đăng nhập hợp lệ.', response.status)
     }
     adminAccessToken = session.accessToken
+    const target = typeof globalThis.dispatchEvent === 'function' ? globalThis : null
+    if (target && typeof CustomEvent !== 'undefined') {
+      target.dispatchEvent(new CustomEvent('lambe:token-refreshed', { detail: session.accessToken }))
+    }
     return session
   })().finally(() => {
     refreshPromise = null

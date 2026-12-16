@@ -34,13 +34,14 @@ const PAGE_SIZE = 100;
 const MAX_MESSAGES_PER_STREAM = 1_000;
 const STREAM_LIFETIME_MS = 30_000;
 const MAX_STREAMS_PER_USER = 3;
+const SSE_SLOT_TTL_SECONDS = 45;
 
 @ApiTags('Customer Provider Chat')
 @ApiBearerAuth('user-token')
 @UseGuards(JwtAuthGuard)
 @Controller('me/conversations')
 export class ChatEventsController {
-  // shortcut: per-user cap is in-process memory; move activeStreams to Redis INCR/DECR with TTL when horizontally scaling SSE replicas.
+  // Fallback when Redis is disabled/unavailable.
   private readonly activeStreams = new Map<string, number>();
 
   constructor(
@@ -79,14 +80,29 @@ export class ChatEventsController {
     @Res() response: Response,
   ): Promise<void> {
     await this.queries.assertAccess(user.userId, params.id);
-    const count = this.activeStreams.get(user.userId) ?? 0;
-    if (count >= MAX_STREAMS_PER_USER) {
+    const sseSlotKey = `lambe:sse:chat:v1:${user.userId}`;
+    const redisAcquired = await this.cache
+      .acquireSseSlot?.(sseSlotKey, MAX_STREAMS_PER_USER, SSE_SLOT_TTL_SECONDS)
+      .catch(() => null);
+    let usingRedisSlot = false;
+    if (redisAcquired === false) {
       throw new HttpException(
         'Đã mở quá nhiều kết nối chat.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    this.activeStreams.set(user.userId, count + 1);
+    if (redisAcquired === true) {
+      usingRedisSlot = true;
+    } else {
+      const count = this.activeStreams.get(user.userId) ?? 0;
+      if (count >= MAX_STREAMS_PER_USER) {
+        throw new HttpException(
+          'Đã mở quá nhiều kết nối chat.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      this.activeStreams.set(user.userId, count + 1);
+    }
 
     let after = query.afterSequence ?? 0;
     let emitted = 0;
@@ -102,9 +118,13 @@ export class ChatEventsController {
       closed = true;
       if (poll) clearInterval(poll);
       if (timeout) clearTimeout(timeout);
-      const current = this.activeStreams.get(user.userId) ?? 1;
-      if (current <= 1) this.activeStreams.delete(user.userId);
-      else this.activeStreams.set(user.userId, current - 1);
+      if (usingRedisSlot) {
+        void this.cache.releaseSseSlot?.(sseSlotKey).catch(() => undefined);
+      } else {
+        const current = this.activeStreams.get(user.userId) ?? 1;
+        if (current <= 1) this.activeStreams.delete(user.userId);
+        else this.activeStreams.set(user.userId, current - 1);
+      }
       void unsubscribe().catch(() => undefined);
     };
     response.once('close', cleanup);

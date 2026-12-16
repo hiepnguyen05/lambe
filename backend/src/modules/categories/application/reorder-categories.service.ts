@@ -43,12 +43,14 @@ export class ReorderCategoriesService {
         );
       }
 
-      for (const item of dto.items) {
-        await transaction.serviceCategory.update({
-          where: { id: item.id },
-          data: { sortOrder: item.sortOrder, updatedById: actorId },
-        });
-      }
+      await Promise.all(
+        dto.items.map((item) =>
+          transaction.serviceCategory.update({
+            where: { id: item.id },
+            data: { sortOrder: item.sortOrder, updatedById: actorId },
+          }),
+        ),
+      );
       await this.auditService.record(
         {
           actorInternalAccountId: actorId,

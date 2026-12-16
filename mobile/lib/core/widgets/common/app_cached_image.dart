@@ -76,8 +76,9 @@ class AppCachedImage extends StatelessWidget {
     }
 
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.5;
+    final hasFiniteWidth = width != null && width!.isFinite && width! > 0;
     final targetMemWidth =
-        memCacheWidth ?? (width != null ? (width! * dpr).round() : 720);
+        memCacheWidth ?? (hasFiniteWidth ? (width! * dpr).round() : 720);
     final targetDiskWidth = targetMemWidth.clamp(240, 1200);
 
     Widget image = CachedNetworkImage(

@@ -263,7 +263,7 @@ class _ProviderAvatar extends StatelessWidget {
       child: CachedNetworkImage(
         imageUrl: avatarUrl,
         memCacheWidth: 150,
-        memCacheHeight: 150,
+        maxWidthDiskCache: 300,
         imageBuilder: (context, imageProvider) =>
             CircleAvatar(radius: 21, backgroundImage: imageProvider),
         placeholder: (context, url) => Container(

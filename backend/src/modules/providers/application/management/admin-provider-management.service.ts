@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -12,8 +13,13 @@ import {
   ProviderType,
   ReviewStatus,
 } from '@prisma/client';
+import { discoveryProviderSummaryCacheKey } from '../../../../common/cache/discovery-cache.keys';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../../infrastructure/cache/cache-store';
 import {
   PROVIDER_LOCATION_STORE,
   type ProviderLocationStore,
@@ -105,6 +111,7 @@ export class AdminProviderManagementService {
     @Inject(PROVIDER_LOCATION_STORE)
     private readonly locations: ProviderLocationStore,
     @Inject(MEDIA_STORAGE) private readonly mediaStorage: MediaStorage,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async findAll(query: AdminProviderQueryDto) {
@@ -266,6 +273,9 @@ export class AdminProviderManagementService {
     if (result.nextStatus === ProviderProfileStatus.SUSPENDED) {
       await this.locations.remove(providerId).catch(() => undefined);
     }
+    await this.cache
+      ?.delete(discoveryProviderSummaryCacheKey(providerId))
+      .catch(() => undefined);
 
     return {
       success: true,
@@ -335,14 +345,18 @@ export class AdminProviderManagementService {
         await transaction.$queryRaw(
           Prisma.sql`SELECT "id" FROM "provider_profiles" WHERE "id" = ${providerId} FOR UPDATE`,
         );
-        if (onlyIfMissing) {
-          const current = await transaction.providerProfile.findUnique({
-            where: { id: providerId },
-            select: { avatarUrl: true, user: { select: { avatarUrl: true } } },
-          });
-          if (current?.avatarUrl && current.user.avatarUrl) {
-            throw new BadRequestException('Avatar already synchronized.');
-          }
+        await transaction.$queryRaw(
+          Prisma.sql`SELECT "id" FROM "users" WHERE "id" = ${provider.userId} FOR UPDATE`,
+        );
+        const current = await transaction.providerProfile.findUnique({
+          where: { id: providerId },
+          select: {
+            avatarUrl: true,
+            user: { select: { avatarUrl: true, avatarPublicId: true } },
+          },
+        });
+        if (onlyIfMissing && current?.avatarUrl && current.user.avatarUrl) {
+          throw new BadRequestException('Avatar already synchronized.');
         }
         const currentPortrait =
           await transaction.providerApplicationDocument.findFirst({
@@ -388,21 +402,27 @@ export class AdminProviderManagementService {
           request,
           transaction,
         );
-        return this.mapDetail(profile);
+        return {
+          data: this.mapDetail(profile),
+          previousAvatarPublicId: current?.user?.avatarPublicId ?? null,
+        };
       });
 
+      await this.cache
+        ?.delete(discoveryProviderSummaryCacheKey(providerId))
+        .catch(() => undefined);
       if (
-        provider.user.avatarPublicId &&
-        provider.user.avatarPublicId !== avatar.publicId
+        updated.previousAvatarPublicId &&
+        updated.previousAvatarPublicId !== avatar.publicId
       ) {
         await this.mediaStorage
-          .deleteImage(provider.user.avatarPublicId)
+          .deleteImage(updated.previousAvatarPublicId)
           .catch(() => undefined);
       }
       return {
         success: true,
         message: 'Đã đồng bộ ảnh chân dung thành ảnh đại diện.',
-        data: updated,
+        data: updated.data,
       };
     } catch (error: unknown) {
       await this.mediaStorage

@@ -280,7 +280,11 @@ export function validateEnvironment(
       throw new Error('SEPAY_ENVIRONMENT must be sandbox or production');
     }
     requireValue(config, 'SEPAY_MERCHANT_ID');
-    requireValue(config, 'SEPAY_SECRET_KEY');
+    const merchantSecret = requireValue(config, 'SEPAY_SECRET_KEY');
+    const ipnSecret = requireValue(config, 'SEPAY_IPN_SECRET_KEY');
+    if (merchantSecret === ipnSecret) {
+      throw new Error('SEPAY_IPN_SECRET_KEY must differ from SEPAY_SECRET_KEY');
+    }
     requireHttpsUrl(config, 'SEPAY_PUBLIC_BASE_URL');
     requireHttpsUrl(config, 'SEPAY_IPN_URL');
   }

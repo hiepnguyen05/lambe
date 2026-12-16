@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import {
   Prisma,
   WalletHoldStatus,
@@ -11,6 +15,104 @@ export class OrderWalletService {
     return transaction.$queryRaw(
       Prisma.sql`SELECT "id" FROM "provider_wallets" WHERE "id" = ${id} FOR UPDATE`,
     );
+  }
+
+  async hold(
+    transaction: Prisma.TransactionClient,
+    walletId: string | undefined,
+    orderId: string,
+    amount: number,
+    canReceive: (wallet: {
+      balanceAmount: number;
+      heldAmount: number;
+    }) => boolean,
+  ): Promise<void> {
+    if (!walletId) throw new BadRequestException('Nhà cung cấp chưa có ví.');
+    await this.lockWallet(transaction, walletId);
+    const freshWallet = await transaction.providerWallet.findUniqueOrThrow({
+      where: { id: walletId },
+    });
+    if (!canReceive(freshWallet)) {
+      throw new BadRequestException(
+        'Số dư khả dụng không đủ mức tối thiểu để nhận đơn và giữ hoa hồng dự kiến.',
+      );
+    }
+    const heldAfter = freshWallet.heldAmount + amount;
+    await transaction.providerWallet.update({
+      where: { id: freshWallet.id },
+      data: { heldAmount: heldAfter },
+    });
+    await transaction.walletHold.create({
+      data: {
+        walletId: freshWallet.id,
+        orderId,
+        amount,
+      },
+    });
+    await transaction.walletTransaction.create({
+      data: {
+        walletId: freshWallet.id,
+        orderId,
+        type: WalletTransactionType.HOLD,
+        amount,
+        balanceBeforeAmount: freshWallet.balanceAmount,
+        balanceAfterAmount: freshWallet.balanceAmount,
+        heldBeforeAmount: freshWallet.heldAmount,
+        heldAfterAmount: heldAfter,
+        idempotencyKey: `order:${orderId}:hold`,
+      },
+    });
+  }
+
+  async holdAdditional(
+    transaction: Prisma.TransactionClient,
+    walletId: string | undefined,
+    orderId: string,
+    addOnId: string,
+    amount: number,
+  ): Promise<void> {
+    const hold = await transaction.walletHold.findUnique({
+      where: { orderId },
+    });
+    if (
+      !hold ||
+      hold.status !== WalletHoldStatus.ACTIVE ||
+      !walletId ||
+      hold.walletId !== walletId
+    ) {
+      throw new ConflictException('Khoản giữ hoa hồng của đơn không hợp lệ.');
+    }
+    await this.lockWallet(transaction, walletId);
+    const wallet = await transaction.providerWallet.findUniqueOrThrow({
+      where: { id: walletId },
+    });
+    if (wallet.balanceAmount - wallet.heldAmount < amount) {
+      throw new ConflictException(
+        'Ví thợ không đủ số dư khả dụng cho dịch vụ thêm.',
+      );
+    }
+    await transaction.providerWallet.update({
+      where: { id: walletId },
+      data: { heldAmount: { increment: amount } },
+    });
+    await transaction.walletHold.update({
+      where: { orderId },
+      data: { amount: { increment: amount } },
+    });
+    await transaction.walletTransaction.create({
+      data: {
+        walletId,
+        orderId,
+        type: WalletTransactionType.HOLD,
+        amount,
+        balanceBeforeAmount: wallet.balanceAmount,
+        balanceAfterAmount: wallet.balanceAmount,
+        heldBeforeAmount: wallet.heldAmount,
+        heldAfterAmount: wallet.heldAmount + amount,
+        idempotencyKey: `order:${orderId}:addon:${addOnId}:hold`,
+        reason: 'ORDER_ADD_ON',
+      },
+    });
   }
 
   async release(

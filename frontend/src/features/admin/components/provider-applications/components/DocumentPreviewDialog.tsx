@@ -10,6 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { isSafeHttpUrl } from '../../../../../lib/safe-url';
 import type {
   ProviderDocument,
   ProviderDocumentAccess,
@@ -172,11 +173,23 @@ function DocumentCanvas({ access }: { access: ProviderDocumentAccess }) {
     access.url.match(/\.([a-z0-9]+)(?:\?|$)/i)?.[1]?.toLowerCase() ||
     '';
 
+  const safeUrl = isSafeHttpUrl(access.url) ? access.url : null;
+
+  if (!safeUrl) {
+    return (
+      <div className="flex h-full min-h-[420px] flex-col items-center justify-center px-6 text-center text-slate-200">
+        <FileWarning className="h-10 w-10 text-amber-400" />
+        <p className="mt-3 font-semibold">Đường dẫn tài liệu không hợp lệ.</p>
+      </div>
+    );
+  }
+
   if (format === 'pdf') {
     return (
       <iframe
         title="Nội dung tài liệu PDF"
-        src={access.url}
+        src={safeUrl}
+        sandbox="allow-scripts allow-same-origin"
         referrerPolicy="no-referrer"
         className="h-full min-h-[420px] w-full bg-white"
       />
@@ -189,9 +202,9 @@ function DocumentCanvas({ access }: { access: ProviderDocumentAccess }) {
         <FileWarning className="h-10 w-10 text-amber-400" />
         <p className="mt-3 font-semibold">Không thể xem trước định dạng này.</p>
         <a
-          href={access.url}
+          href={safeUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="mt-4 inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-100"
         >
           <ExternalLink className="h-4 w-4" />

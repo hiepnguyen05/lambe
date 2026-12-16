@@ -330,4 +330,80 @@ describe('RedisCacheService', () => {
     expect(subscriber.subscribe).toHaveBeenCalledTimes(2);
     await stop();
   });
+
+  it('discards a failed subscriber connection so a later subscribe can reconnect', async () => {
+    const service = createDisabledService();
+    const brokenSubscriber = {
+      isReady: false,
+      isOpen: false,
+      connect: jest.fn().mockRejectedValue(new Error('connect failed')),
+      destroy: jest.fn(),
+      on: jest.fn(),
+      subscribe: jest.fn(),
+      unsubscribe: jest.fn(),
+    };
+    const healthySubscriber = {
+      isReady: true,
+      isOpen: true,
+      connect: jest.fn().mockResolvedValue(undefined),
+      destroy: jest.fn(),
+      on: jest.fn(),
+      subscribe: jest.fn().mockResolvedValue(undefined),
+      unsubscribe: jest.fn().mockResolvedValue(undefined),
+    };
+    const duplicate = jest
+      .fn()
+      .mockReturnValueOnce(brokenSubscriber)
+      .mockReturnValueOnce(healthySubscriber);
+    (service as unknown as { client: unknown }).client = {
+      isReady: true,
+      duplicate,
+    };
+
+    await expect(
+      service.subscribeTracking('order-1', jest.fn()),
+    ).rejects.toThrow('connect failed');
+    expect(brokenSubscriber.destroy).toHaveBeenCalledTimes(1);
+
+    const stop = await service.subscribeTracking('order-1', jest.fn());
+    expect(duplicate).toHaveBeenCalledTimes(2);
+    expect(healthySubscriber.subscribe).toHaveBeenCalledTimes(1);
+    await stop();
+  });
+
+  it('isolates listener exceptions during ready and message delivery', async () => {
+    const service = createDisabledService();
+    let receive: (() => void) | undefined;
+    const subscriber = {
+      isReady: true,
+      isOpen: true,
+      connect: jest.fn().mockResolvedValue(undefined),
+      on: jest.fn(),
+      subscribe: jest.fn((_channel: string, cb: () => void) => {
+        receive = cb;
+        return Promise.resolve();
+      }),
+      unsubscribe: jest.fn().mockResolvedValue(undefined),
+    };
+    (service as unknown as { client: unknown }).client = {
+      isReady: true,
+      duplicate: () => subscriber,
+    };
+    const failing = jest.fn(() => {
+      throw new Error('listener boom');
+    });
+    const healthy = jest.fn();
+    const stop1 = await service.subscribeTracking('order-iso', failing);
+    const stop2 = await service.subscribeTracking('order-iso', healthy);
+
+    receive?.();
+    const readyCall = subscriber.on.mock.calls.find(
+      (call: [string, () => void]) => call[0] === 'ready',
+    ) as [string, () => void] | undefined;
+    readyCall?.[1]();
+
+    expect(healthy).toHaveBeenCalledTimes(2);
+    await stop1();
+    await stop2();
+  });
 });

@@ -40,15 +40,26 @@ function fixture() {
       callback(transaction),
     ),
     orderOperationalAlert: { findMany: jest.fn().mockResolvedValue([]) },
+    internalAccount: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const mail = { enqueue: jest.fn().mockResolvedValue(undefined) };
+  const notificationRelay = { publishNow: jest.fn().mockResolvedValue(undefined) };
   const service = new OrderOperationalAlertService(
     prisma as never,
     audit as never,
     mail as never,
+    notificationRelay as never,
   );
-  return { service, prisma, transaction, queryRaw, audit, mail };
+  return {
+    service,
+    prisma,
+    transaction,
+    queryRaw,
+    audit,
+    mail,
+    notificationRelay,
+  };
 }
 
 describe('OrderOperationalAlertService', () => {
@@ -73,8 +84,15 @@ describe('OrderOperationalAlertService', () => {
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('queues one email per active staff member and alert', async () => {
-    const { service, queryRaw, transaction, mail } = fixture();
+  it('queues one email per active staff member and alert outside the DB transaction and publishes realtime notifications', async () => {
+    const {
+      service,
+      prisma,
+      queryRaw,
+      transaction,
+      mail,
+      notificationRelay,
+    } = fixture();
     queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ acquired: true }])
@@ -86,7 +104,7 @@ describe('OrderOperationalAlertService', () => {
           type: OrderOperationalAlertType.ARRIVAL_START_OVERDUE,
         },
       ]);
-    transaction.internalAccount.findMany.mockResolvedValue([
+    prisma.internalAccount.findMany.mockResolvedValue([
       { id: 'staff-id', email: 'support@example.test' },
     ]);
     transaction.serviceOrder.findMany.mockResolvedValue([
@@ -103,7 +121,7 @@ describe('OrderOperationalAlertService', () => {
     expect(mail.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ to: 'support@example.test' }),
       'order-alert:alert-id:initial:staff-id',
-      transaction,
+      prisma,
     );
     expect(transaction.orderNotification.createMany).toHaveBeenCalledWith({
       data: [
@@ -111,6 +129,8 @@ describe('OrderOperationalAlertService', () => {
         { userId: 'provider-id', orderId: 'order-id', event: 'ORDER_DELAYED' },
       ],
     });
+    expect(notificationRelay.publishNow).toHaveBeenCalledWith('customer-id');
+    expect(notificationRelay.publishNow).toHaveBeenCalledWith('provider-id');
   });
 
   it('acknowledges an alert and records the support action', async () => {
@@ -185,7 +205,7 @@ describe('OrderOperationalAlertService', () => {
   });
 
   it('batches initial and escalation outbox emails in one enqueueMany call', async () => {
-    const { service, queryRaw, transaction, mail } = fixture();
+    const { service, prisma, queryRaw, transaction, mail } = fixture();
     const enqueueMany = jest.fn().mockResolvedValue(2);
     (mail as Record<string, unknown>).enqueueMany = enqueueMany;
     queryRaw
@@ -199,7 +219,7 @@ describe('OrderOperationalAlertService', () => {
           type: OrderOperationalAlertType.ARRIVAL_START_OVERDUE,
         },
       ]);
-    transaction.orderOperationalAlert.findMany.mockResolvedValue([
+    prisma.orderOperationalAlert.findMany.mockResolvedValue([
       {
         id: 'alert-stale',
         orderId: 'order-2',
@@ -207,7 +227,7 @@ describe('OrderOperationalAlertService', () => {
         detectedAt: new Date(),
       },
     ]);
-    transaction.internalAccount.findMany.mockResolvedValue([
+    prisma.internalAccount.findMany.mockResolvedValue([
       { id: 'staff-1', email: 'staff1@example.test' },
       { id: 'staff-2', email: 'staff2@example.test' },
     ]);

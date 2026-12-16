@@ -4,6 +4,12 @@ import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 export class CreateWalletTopUpDto {
+  @ApiPropertyOptional({
+    description: 'Stable identifier for retries of the same top-up.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  idempotencyKey?: string;
   @ApiProperty({ example: 100000, minimum: 1000, maximum: 50000000 })
   @Type(() => Number)
   @IsInt()

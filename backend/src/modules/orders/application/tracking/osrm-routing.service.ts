@@ -9,6 +9,7 @@ export interface TrackingRoute {
 
 const QUOTE_DISTANCE_TIMEOUT_MS = 800;
 const QUOTE_DISTANCE_TTL_SECONDS = 300;
+const ROUTE_CACHE_TTL_SECONDS = 120;
 
 @Injectable()
 export class OsrmRoutingService {
@@ -76,6 +77,17 @@ export class OsrmRoutingService {
     }
     const baseUrl = process.env.OSRM_URL;
     if (!baseUrl) return null;
+    const cacheKey = `lambe:osrm:route:v1:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
+    const cached = await this.cache?.get<TrackingRoute>(cacheKey);
+    if (
+      cached &&
+      Array.isArray(cached.coordinates) &&
+      cached.coordinates.length >= 2 &&
+      typeof cached.distanceMeters === 'number' &&
+      typeof cached.durationSeconds === 'number'
+    ) {
+      return cached;
+    }
     const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
     const url = `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`;
     try {
@@ -87,11 +99,13 @@ export class OsrmRoutingService {
       const payload: unknown = await response.json();
       if (!isRouteResponse(payload)) return null;
       const route = payload.routes[0];
-      return {
+      const result: TrackingRoute = {
         coordinates: route.geometry.coordinates,
         distanceMeters: route.distance,
         durationSeconds: route.duration,
       };
+      void this.cache?.set(cacheKey, result, ROUTE_CACHE_TTL_SECONDS);
+      return result;
     } catch (error: unknown) {
       this.logger.warn(
         `OSRM route unavailable: ${error instanceof Error ? error.message : 'unknown error'}`,

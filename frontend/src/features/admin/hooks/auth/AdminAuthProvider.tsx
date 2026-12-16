@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   apiRequest,
   refreshAdminSession,
@@ -8,6 +9,7 @@ import type { AdminAccount } from '../../types/admin-auth.types';
 import { AdminAuthContext } from './admin-auth.context';
 
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(null);
   const [account, setAccount] = useState<AdminAccount | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
@@ -17,10 +19,21 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       setAdminAccessToken(null);
       setToken(null);
       setAccount(null);
+      queryClient.clear();
+    };
+    const handleTokenRefreshed = (event: Event) => {
+      const nextToken = (event as CustomEvent<string>).detail;
+      if (typeof nextToken === 'string' && nextToken) {
+        setToken(nextToken);
+      }
     };
     window.addEventListener('lambe:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('lambe:unauthorized', handleUnauthorized);
-  }, []);
+    window.addEventListener('lambe:token-refreshed', handleTokenRefreshed);
+    return () => {
+      window.removeEventListener('lambe:unauthorized', handleUnauthorized);
+      window.removeEventListener('lambe:token-refreshed', handleTokenRefreshed);
+    };
+  }, [queryClient]);
 
   useEffect(() => {
     let mounted = true;
@@ -42,16 +55,18 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
     void restoreSession();
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const login = (newToken: string, accountData: AdminAccount) => {
+  const login = useCallback((newToken: string, accountData: AdminAccount) => {
     setAdminAccessToken(newToken);
     setToken(newToken);
     setAccount(accountData);
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     if (token) {
       try {
         await apiRequest('/admin/auth/logout', { method: 'POST' });
@@ -62,10 +77,23 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     setAdminAccessToken(null);
     setToken(null);
     setAccount(null);
-  };
+    queryClient.clear();
+  }, [queryClient, token]);
+
+  const contextValue = useMemo(
+    () => ({
+      token,
+      account,
+      isInitializing,
+      isAuthenticated: Boolean(token && account),
+      login,
+      logout,
+    }),
+    [token, account, isInitializing, login, logout],
+  );
 
   return (
-    <AdminAuthContext.Provider value={{ token, account, isInitializing, isAuthenticated: !!token && !!account, login, logout }}>
+    <AdminAuthContext.Provider value={contextValue}>
       {children}
     </AdminAuthContext.Provider>
   );

@@ -131,21 +131,15 @@ class _HomeChatbotMascotFabState extends State<HomeChatbotMascotFab>
               : const SizedBox.shrink(key: ValueKey('mascot_bubble_hidden')),
         ),
 
-        // 2. Linh vật nổi trực tiếp (không nền tròn, không chấm xanh)
-        RepaintBoundary(
-          child: AppPressScale(
-            pressedScale: 0.94,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _handleTap(context),
-              child: LambeMascot(
-                size: 76,
-                showShadow: true,
-                showSparkles: true,
-                onTap: () => _handleTap(context),
-                isPlaying: isPlaying,
-              ),
-            ),
+        // 2. Linh vật nổi trực tiếp (LambeMascot đã có sẵn RepaintBoundary và GestureDetector)
+        AppPressScale(
+          pressedScale: 0.94,
+          child: LambeMascot(
+            size: 76,
+            showShadow: true,
+            showSparkles: true,
+            onTap: () => _handleTap(context),
+            isPlaying: isPlaying,
           ),
         ),
       ],

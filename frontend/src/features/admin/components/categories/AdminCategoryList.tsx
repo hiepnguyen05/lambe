@@ -112,7 +112,6 @@ export function AdminCategoryList() {
       }
 
       setIsModalOpen(false);
-      refetch(); // Tải lại danh sách để chắc chắn dữ liệu mới nhất
     } catch (error: unknown) {
       showDialog({ title: 'Lỗi', message: error instanceof Error ? error.message : 'Không thể lưu danh mục.', type: 'error' });
     } finally {
@@ -300,18 +299,20 @@ export function AdminCategoryList() {
         </div>
       )}
 
-      <CategoryFormModal 
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSubmit={handleSubmitModal}
-        initialData={editingCategory}
-        isLoading={isSubmitting}
-        nextSortOrder={nextSortOrder}
-        onRemoveCover={editingCategory?.coverImageUrl ? async () => {
-          await removeCoverImage(editingCategory.id);
-          setEditingCategory({ ...editingCategory, coverImageUrl: '' });
-        } : undefined}
-      />
+      {isModalOpen && (
+        <CategoryFormModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onSubmit={handleSubmitModal}
+          initialData={editingCategory}
+          isLoading={isSubmitting}
+          nextSortOrder={nextSortOrder}
+          onRemoveCover={editingCategory?.coverImageUrl ? async () => {
+            await removeCoverImage(editingCategory.id);
+            setEditingCategory({ ...editingCategory, coverImageUrl: '' });
+          } : undefined}
+        />
+      )}
     </div>
   );
 }

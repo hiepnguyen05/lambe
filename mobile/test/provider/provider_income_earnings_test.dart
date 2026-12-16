@@ -30,11 +30,17 @@ class _FakeWalletRepo implements ProviderWalletRepository {
   }) async => transactions;
 
   @override
-  Future<TopUpResponseEntity> createSepayTopUp(double amount) =>
-      throw UnimplementedError();
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  }) => throw UnimplementedError();
 
   @override
   Future<TopUpResponseEntity> getTopUpDetail(String id) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TopUpResponseEntity> cancelTopUp(String id) =>
       throw UnimplementedError();
 }
 
@@ -116,7 +122,13 @@ void main() {
         // Today completed
         {
           'status': 'COMPLETED',
-          'completedAt': DateTime(2026, 11, 27, 10, 0).toUtc().toIso8601String(),
+          'completedAt': DateTime(
+            2026,
+            11,
+            27,
+            10,
+            0,
+          ).toUtc().toIso8601String(),
           'totalAmount': 300000,
           'platformFundedAmount': 20000,
           'commissionAmount': 48000,
@@ -124,7 +136,13 @@ void main() {
         // Same week (Tuesday Nov 24)
         {
           'status': 'COMPLETED',
-          'completedAt': DateTime(2026, 11, 24, 15, 0).toUtc().toIso8601String(),
+          'completedAt': DateTime(
+            2026,
+            11,
+            24,
+            15,
+            0,
+          ).toUtc().toIso8601String(),
           'totalAmount': 200000,
           'platformFundedAmount': 0,
           'commissionAmount': 30000,
@@ -132,7 +150,13 @@ void main() {
         // Same month (earlier week Nov 10)
         {
           'status': 'COMPLETED',
-          'completedAt': DateTime(2026, 11, 10, 15, 0).toUtc().toIso8601String(),
+          'completedAt': DateTime(
+            2026,
+            11,
+            10,
+            15,
+            0,
+          ).toUtc().toIso8601String(),
           'totalAmount': 500000,
           'platformFundedAmount': 0,
           'commissionAmount': 75000,
@@ -140,7 +164,13 @@ void main() {
         // Non-completed ignored
         {
           'status': 'CANCELLED',
-          'completedAt': DateTime(2026, 11, 27, 11, 0).toUtc().toIso8601String(),
+          'completedAt': DateTime(
+            2026,
+            11,
+            27,
+            11,
+            0,
+          ).toUtc().toIso8601String(),
           'totalAmount': 999000,
           'commissionAmount': 99000,
         },
@@ -205,12 +235,14 @@ void main() {
                 availableAmount: 0,
                 currencyCode: 'VND',
                 sepayTopUpAvailable: true,
-             ),
+              ),
               transactions: const [],
             ),
           ),
           providerWalletNotifierProvider.overrideWith(
-            (ref) => ProviderWalletNotifier(ref.watch(providerWalletRepositoryProvider)),
+            (ref) => ProviderWalletNotifier(
+              ref.watch(providerWalletRepositoryProvider),
+            ),
           ),
           providerCompletedOrdersProvider.overrideWith(
             (ref) async => [
@@ -244,91 +276,92 @@ void main() {
     expect(find.text('Income Tab'), findsOneWidget);
   });
 
-  testWidgets('ProviderIncomeScreen switches period tabs and displays ledger transactions', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final todayIso = now.toUtc().toIso8601String();
-    final thisMonthEarlier = DateTime(now.year, now.month, 1, 9, 0);
-    final walletRepo = _FakeWalletRepo(
-      wallet: const WalletEntity(
-        balanceAmount: 250000,
-        heldAmount: 30000,
-        availableAmount: 220000,
-        currencyCode: 'VND',
-      ),
-      transactions: [
-        WalletTransactionEntity.fromJson({
-          'id': 'tx-topup',
-          'type': 'TOP_UP',
-          'amount': 100000,
-          'balanceBeforeAmount': 150000,
-          'balanceAfterAmount': 250000,
-          'heldAfterAmount': 30000,
-          'reason': 'MOMO transaction 999',
-          'createdAt': todayIso,
-        }),
-        WalletTransactionEntity.fromJson({
-          'id': 'tx-comm',
-          'orderId': 'ord-99990000',
-          'type': 'COMMISSION',
-          'amount': 30000,
-          'balanceBeforeAmount': 180000,
-          'balanceAfterAmount': 150000,
-          'heldAfterAmount': 0,
-          'createdAt': todayIso,
-        }),
-      ],
-    );
+  testWidgets(
+    'ProviderIncomeScreen switches period tabs and displays ledger transactions',
+    (tester) async {
+      final now = DateTime.now();
+      final todayIso = now.toUtc().toIso8601String();
+      final thisMonthEarlier = DateTime(now.year, now.month, 1, 9, 0);
+      final walletRepo = _FakeWalletRepo(
+        wallet: const WalletEntity(
+          balanceAmount: 250000,
+          heldAmount: 30000,
+          availableAmount: 220000,
+          currencyCode: 'VND',
+        ),
+        transactions: [
+          WalletTransactionEntity.fromJson({
+            'id': 'tx-topup',
+            'type': 'TOP_UP',
+            'amount': 100000,
+            'balanceBeforeAmount': 150000,
+            'balanceAfterAmount': 250000,
+            'heldAfterAmount': 30000,
+            'reason': 'MOMO transaction 999',
+            'createdAt': todayIso,
+          }),
+          WalletTransactionEntity.fromJson({
+            'id': 'tx-comm',
+            'orderId': 'ord-99990000',
+            'type': 'COMMISSION',
+            'amount': 30000,
+            'balanceBeforeAmount': 180000,
+            'balanceAfterAmount': 150000,
+            'heldAfterAmount': 0,
+            'createdAt': todayIso,
+          }),
+        ],
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          providerWalletNotifierProvider.overrideWith(
-            (ref) => ProviderWalletNotifier(walletRepo),
-          ),
-          providerCompletedOrdersProvider.overrideWith(
-            (ref) async => [
-              {
-                'status': 'COMPLETED',
-                'completedAt': todayIso,
-                'totalAmount': 200000,
-                'platformFundedAmount': 0,
-                'commissionAmount': 30000,
-              },
-              if (thisMonthEarlier.day != now.day)
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            providerWalletNotifierProvider.overrideWith(
+              (ref) => ProviderWalletNotifier(walletRepo),
+            ),
+            providerCompletedOrdersProvider.overrideWith(
+              (ref) async => [
                 {
                   'status': 'COMPLETED',
-                  'completedAt': thisMonthEarlier.toUtc().toIso8601String(),
-                  'totalAmount': 500000,
+                  'completedAt': todayIso,
+                  'totalAmount': 200000,
                   'platformFundedAmount': 0,
-                  'commissionAmount': 75000,
+                  'commissionAmount': 30000,
                 },
-            ],
-          ),
-        ],
-        child: const MaterialApp(home: ProviderIncomeScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('170.000 đ'), findsOneWidget);
-    expect(find.text('Nạp tiền ví qua MoMo'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(TransactionHistoryList),
-        matching: find.text('+100.000 đ'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Khấu trừ hoa hồng đơn hàng'), findsOneWidget);
-    expect(find.text('-30.000 đ'), findsOneWidget);
-    expect(find.text('#ORD99990'), findsOneWidget);
-
-    if (thisMonthEarlier.day != now.day) {
-      await tester.tap(find.text('Tháng này'));
+                if (thisMonthEarlier.day != now.day)
+                  {
+                    'status': 'COMPLETED',
+                    'completedAt': thisMonthEarlier.toUtc().toIso8601String(),
+                    'totalAmount': 500000,
+                    'platformFundedAmount': 0,
+                    'commissionAmount': 75000,
+                  },
+              ],
+            ),
+          ],
+          child: const MaterialApp(home: ProviderIncomeScreen()),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('595.000 đ'), findsOneWidget);
-    }
-  });
+
+      expect(find.text('170.000 đ'), findsOneWidget);
+      expect(find.text('Nạp tiền ví qua MoMo'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TransactionHistoryList),
+          matching: find.text('+100.000 đ'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Khấu trừ hoa hồng đơn hàng'), findsOneWidget);
+      expect(find.text('-30.000 đ'), findsOneWidget);
+      expect(find.text('#ORD99990'), findsOneWidget);
+
+      if (thisMonthEarlier.day != now.day) {
+        await tester.tap(find.text('Tháng này'));
+        await tester.pumpAndSettle();
+        expect(find.text('595.000 đ'), findsOneWidget);
+      }
+    },
+  );
 }

@@ -203,15 +203,20 @@ export class DiscoveryCacheService {
   async setProviderSummaries(entries: CachedProviderSummary[]): Promise<void> {
     if (!this.cache || !entries.length) return;
     try {
-      await Promise.all(
-        entries.map((entry) =>
-          this.cache!.set(
-            discoveryProviderSummaryCacheKey(entry.id),
-            entry,
-            jitterTtlSeconds(PROVIDER_SUMMARY_TTL_SECONDS),
+      const items = entries.map((entry) => ({
+        key: discoveryProviderSummaryCacheKey(entry.id),
+        value: entry,
+        ttlSeconds: jitterTtlSeconds(PROVIDER_SUMMARY_TTL_SECONDS),
+      }));
+      if (this.cache.setMany) {
+        await this.cache.setMany(items);
+      } else {
+        await Promise.all(
+          items.map((item) =>
+            this.cache!.set(item.key, item.value, item.ttlSeconds),
           ),
-        ),
-      );
+        );
+      }
     } catch {
       // Fail-open.
     }

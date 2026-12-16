@@ -1,163 +1,79 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation, Navigate } from 'react-router-dom';
-import { ROUTES } from './app/routes';
-import { AdminLayout } from './features/admin/components/layout/AdminLayout';
-import { AdminAuthProvider } from './features/admin/hooks/auth/AdminAuthProvider';
-import { useAdminAuth } from './features/admin/hooks/auth/useAdminAuth';
-import { DialogProvider } from './components/ui/DialogProvider';
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+} from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
-import { canAccessFeature, type AdminFeature } from './features/admin/auth/admin-permissions';
-import { ForbiddenPage } from './features/admin/components/system/ForbiddenPage';
-import { NotFoundPage } from './features/admin/components/system/NotFoundPage';
+import { isAdminRoute, ROUTES } from './app/routes';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { LandingPage } from './features/landing/pages/LandingPage';
 
-const AdminLoginScreen = lazy(() =>
-  import('./features/admin/components/AdminLoginScreen').then((m) => ({ default: m.AdminLoginScreen }))
+const AdminApp = lazy(() =>
+  import('./features/admin/AdminApp').then((m) => ({ default: m.AdminApp }))
 );
-const AdminCustomerList = lazy(() =>
-  import('./features/admin/components/customers/AdminCustomerList').then((m) => ({ default: m.AdminCustomerList }))
-);
-const AdminCategoryList = lazy(() =>
-  import('./features/admin/components/categories/AdminCategoryList').then((m) => ({ default: m.AdminCategoryList }))
-);
-const AdminServiceList = lazy(() =>
-  import('./features/admin/components/services/AdminServiceList').then((m) => ({ default: m.AdminServiceList }))
-);
-const AdminProviderApplicationList = lazy(() =>
-  import('./features/admin/components/provider-applications/AdminProviderApplicationList').then((m) => ({
-    default: m.AdminProviderApplicationList,
+const LegalPolicyPage = lazy(() =>
+  import('./features/landing/pages/LegalPolicyPage').then((m) => ({
+    default: m.LegalPolicyPage,
   }))
 );
-const AdminProviderApplicationDetail = lazy(() =>
-  import('./features/admin/components/provider-applications/AdminProviderApplicationDetail').then((m) => ({
-    default: m.AdminProviderApplicationDetail,
+const PublicNotFoundPage = lazy(() =>
+  import('./features/landing/pages/PublicNotFoundPage').then((m) => ({
+    default: m.PublicNotFoundPage,
   }))
 );
-const AdminProviderList = lazy(() =>
-  import('./features/admin/components/providers/AdminProviderList').then((m) => ({ default: m.AdminProviderList }))
-);
-const AdminOrderOperations = lazy(() =>
-  import('./features/admin/components/orders/AdminOrderOperations').then((m) => ({ default: m.AdminOrderOperations }))
-);
-const AdminServiceChanges = lazy(() =>
-  import('./features/admin/components/service-changes/AdminServiceChanges').then((m) => ({ default: m.AdminServiceChanges }))
-);
-const AdminVouchers = lazy(() =>
-  import('./features/admin/components/vouchers/AdminVouchers').then((m) => ({ default: m.AdminVouchers }))
-);
-const AdminInternalAdministration = lazy(() =>
-  import('./features/admin/components/internal/AdminInternalAdministration').then((m) => ({ default: m.AdminInternalAdministration }))
-);
-const AdminDashboard = lazy(() =>
-  import('./features/admin/components/dashboard/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
-);
-const AdminChangePasswordScreen = lazy(() =>
-  import('./features/admin/components/auth/AdminChangePasswordScreen').then((m) => ({ default: m.AdminChangePasswordScreen }))
-);
-const AdminActivateScreen = lazy(() =>
-  import('./features/admin/components/auth/AdminActivateScreen').then((m) => ({ default: m.AdminActivateScreen }))
-);
 
-function PageLoading() {
+function RouteLoadingFallback() {
   return (
-    <div className="flex h-64 w-full items-center justify-center text-slate-500">
-      <LoaderCircle className="mr-2 h-6 w-6 animate-spin text-teal-700" />
-      <span>Đang tải nội dung...</span>
+    <div className="flex min-h-screen w-full items-center justify-center bg-surface text-slate-500">
+      <LoaderCircle className="mr-2 h-5 w-5 animate-spin text-teal-700" />
+      <span>Đang tải trang...</span>
     </div>
   );
 }
 
-function FeatureRoute({ feature, children }: { feature: AdminFeature | AdminFeature[]; children: React.ReactNode }) {
-  const { account } = useAdminAuth();
-  const features = Array.isArray(feature) ? feature : [feature];
-  return features.some((item) => canAccessFeature(account?.roles, item)) ? children : <ForbiddenPage />;
-}
-
-function AppContent() {
+function AppRouter() {
   const location = useLocation();
-  const { account, isAuthenticated, isInitializing } = useAdminAuth();
-  const isLoginPage = location.pathname === ROUTES.ADMIN.LOGIN;
-  const isActivationPage = location.pathname === ROUTES.ADMIN.ACTIVATE;
 
-  if (isInitializing) {
+  if (isAdminRoute(location.pathname)) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-50">
-        <div className="flex items-center text-slate-500">
-          <LoaderCircle className="mr-2 h-5 w-5 animate-spin text-teal-700" />
-          <span>Đang kiểm tra phiên đăng nhập...</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (location.pathname === '/') {
-    return <Navigate to={ROUTES.ADMIN.DASHBOARD} replace />;
-  }
-
-  if (location.pathname === '/provider/register') {
-    return <Navigate to={ROUTES.ADMIN.LOGIN} replace />;
-  }
-
-  if (isActivationPage) {
-    return <Suspense fallback={<PageLoading />}><AdminActivateScreen /></Suspense>;
-  }
-
-  if (isLoginPage) {
-    if (isAuthenticated) {
-      return <Navigate to={account?.mustChangePassword ? ROUTES.ADMIN.CHANGE_PASSWORD : ROUTES.ADMIN.DASHBOARD} replace />;
-    }
-    return (
-      <Suspense fallback={<PageLoading />}>
-        <Routes>
-          <Route path={ROUTES.ADMIN.LOGIN} element={<AdminLoginScreen />} />
-        </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <AdminApp />
       </Suspense>
     );
-  }
-
-  if (!isAuthenticated && location.pathname.startsWith(ROUTES.ADMIN.DASHBOARD)) {
-    return <Navigate to={ROUTES.ADMIN.LOGIN} state={{ from: location }} replace />;
-  }
-
-  if (account?.mustChangePassword && location.pathname !== ROUTES.ADMIN.CHANGE_PASSWORD) {
-    return <Navigate to={ROUTES.ADMIN.CHANGE_PASSWORD} replace />;
   }
 
   return (
-    <AdminLayout>
-      <Suspense fallback={<PageLoading />}>
-        <Routes>
-          <Route path={ROUTES.ADMIN.DASHBOARD} element={<AdminDashboard />} />
-          <Route path={ROUTES.ADMIN.CHANGE_PASSWORD} element={<AdminChangePasswordScreen />} />
-          <Route path={ROUTES.ADMIN.CUSTOMERS} element={<FeatureRoute feature="customers"><AdminCustomerList /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.CATEGORIES} element={<FeatureRoute feature="catalog"><AdminCategoryList /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.SERVICES} element={<FeatureRoute feature="catalog"><AdminServiceList /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.PROVIDER_APPLICATIONS} element={<FeatureRoute feature="providerApplications"><AdminProviderApplicationList /></FeatureRoute>} />
-          <Route path={`${ROUTES.ADMIN.PROVIDER_APPLICATIONS}/:id`} element={<FeatureRoute feature="providerApplications"><AdminProviderApplicationDetail /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.PROVIDERS} element={<FeatureRoute feature="providers"><AdminProviderList /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.ORDERS} element={<FeatureRoute feature="orders"><AdminOrderOperations /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.SERVICE_CHANGES} element={<FeatureRoute feature="serviceChanges"><AdminServiceChanges /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.VOUCHERS} element={<FeatureRoute feature="vouchers"><AdminVouchers /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.INTERNAL_ACCOUNTS} element={<FeatureRoute feature="internalAdministration"><AdminInternalAdministration /></FeatureRoute>} />
-          <Route path={ROUTES.ADMIN.AUDIT_LOGS} element={<FeatureRoute feature="internalAdministration"><AdminInternalAdministration initialTab="audit" /></FeatureRoute>} />
-          <Route path="/admin/beauticians" element={<Navigate to={ROUTES.ADMIN.PROVIDERS} replace />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Suspense>
-    </AdminLayout>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
+        <Route path={ROUTES.PUBLIC.HOME} element={<LandingPage />} />
+        <Route
+          path={ROUTES.PUBLIC.PRIVACY}
+          element={<LegalPolicyPage documentKey="privacy" />}
+        />
+        <Route
+          path={ROUTES.PUBLIC.TERMS}
+          element={<LegalPolicyPage documentKey="terms" />}
+        />
+        <Route
+          path="/provider/register"
+          element={<Navigate to="/#tro-thanh-chuyen-gia" replace />}
+        />
+        <Route path="*" element={<PublicNotFoundPage />} />
+      </Routes>
+    </Suspense>
   );
 }
 
 function App() {
   return (
-    <Router>
-      <DialogProvider>
-        <AdminAuthProvider>
-          <Routes>
-            <Route path="*" element={<AppContent />} />
-          </Routes>
-        </AdminAuthProvider>
-      </DialogProvider>
-    </Router>
+    <ErrorBoundary fallbackTitle="Ứng dụng gặp sự cố">
+      <Router>
+        <AppRouter />
+      </Router>
+    </ErrorBoundary>
   );
 }
 

@@ -24,6 +24,23 @@ import {
 import { canReceiveProviderNotification } from '../../provider-notifications/application/provider-notification-push.policy';
 
 const MAX_ATTEMPTS = 8;
+const DELIVER_BATCH_SIZE = 20;
+const DELIVER_CONCURRENCY = 8;
+
+export interface PushEnqueueInput {
+  userId: string;
+  sourceId: string;
+  event: string;
+  entityType:
+    | 'ORDER'
+    | 'CHAT'
+    | 'APPLICATION'
+    | 'SERVICE_CHANGE'
+    | 'FEED_NOTICE'
+    | 'PROVIDER_NOTIFICATION';
+  entityId: string;
+  recipientRole: 'CUSTOMER' | 'PROVIDER' | 'PROVIDER_OWNER';
+}
 
 @Injectable()
 export class PushOutboxService {
@@ -39,43 +56,62 @@ export class PushOutboxService {
 
   async enqueue(
     tx: Prisma.TransactionClient,
-    input: {
-      userId: string;
-      sourceId: string;
-      event: string;
-      entityType:
-        | 'ORDER'
-        | 'CHAT'
-        | 'APPLICATION'
-        | 'SERVICE_CHANGE'
-        | 'FEED_NOTICE'
-        | 'PROVIDER_NOTIFICATION';
-      entityId: string;
-      recipientRole: 'CUSTOMER' | 'PROVIDER' | 'PROVIDER_OWNER';
-    },
+    input: PushEnqueueInput,
   ): Promise<void> {
+    await this.enqueueBatch(tx, [input]);
+  }
+
+  async enqueueBatch(
+    tx: Prisma.TransactionClient,
+    inputs: readonly PushEnqueueInput[],
+  ): Promise<void> {
+    if (!inputs.length) return;
+    const uniqueUserIds = Array.from(new Set(inputs.map((i) => i.userId)));
     const devices = await tx.userPushDevice.findMany({
       where: {
-        userId: input.userId,
+        userId: uniqueUserIds.length === 1 ? uniqueUserIds[0] : { in: uniqueUserIds },
         revokedAt: null,
         user: { status: 'ACTIVE' },
       },
       orderBy: { lastSeenAt: 'desc' },
-      take: 20,
-      select: { id: true },
+      ...(uniqueUserIds.length === 1 ? { take: 20 } : {}),
+      select: { id: true, userId: true },
     });
     if (!devices.length) return;
+
+    const devicesByUser = new Map<string, string[]>();
+    for (const device of devices) {
+      const ownerId =
+        device.userId ??
+        (uniqueUserIds.length === 1 ? uniqueUserIds[0] : undefined);
+      if (!ownerId) continue;
+      const list = devicesByUser.get(ownerId) ?? [];
+      if (list.length < 20) {
+        list.push(device.id);
+        devicesByUser.set(ownerId, list);
+      }
+    }
+
+    const data: Prisma.PushOutboxCreateManyInput[] = [];
+    for (const input of inputs) {
+      const userDevices = devicesByUser.get(input.userId);
+      if (!userDevices?.length) continue;
+      for (const deviceId of userDevices) {
+        data.push({
+          userId: input.userId,
+          deviceId,
+          deduplicationKey: `${input.entityType}:${input.sourceId}:${deviceId}`,
+          event: input.event,
+          entityType: input.entityType,
+          entityId: input.entityId,
+          sourceId: input.sourceId,
+          recipientRole: input.recipientRole,
+        });
+      }
+    }
+    if (!data.length) return;
     await tx.pushOutbox.createMany({
-      data: devices.map(({ id }) => ({
-        userId: input.userId,
-        deviceId: id,
-        deduplicationKey: `${input.entityType}:${input.sourceId}:${id}`,
-        event: input.event,
-        entityType: input.entityType,
-        entityId: input.entityId,
-        sourceId: input.sourceId,
-        recipientRole: input.recipientRole,
-      })),
+      data,
       skipDuplicates: true,
     });
   }
@@ -91,27 +127,37 @@ export class PushOutboxService {
     return runWithRequestId(undefined, async () => {
       const counts = { sent: 0, retry: 0, invalid: 0, failed: 0, errors: 0 };
       try {
-        for (let i = 0; i < 20; i++) {
-          const [row] = await this.prisma.$queryRaw<PushOutbox[]>(Prisma.sql`
+        const rows = await this.prisma.$queryRaw<PushOutbox[]>(Prisma.sql`
           WITH candidate AS (
             SELECT "id" FROM "push_outbox"
             WHERE "sentAt" IS NULL AND "failedAt" IS NULL AND "availableAt" <= NOW()
               AND ("lockedUntil" IS NULL OR "lockedUntil" < NOW())
-            ORDER BY "availableAt", "id" FOR UPDATE SKIP LOCKED LIMIT 1
+            ORDER BY "availableAt", "id" FOR UPDATE SKIP LOCKED LIMIT ${DELIVER_BATCH_SIZE}
           )
           UPDATE "push_outbox" AS push
           SET "lockedUntil" = NOW() + INTERVAL '2 minutes', "attempts" = push."attempts" + 1
           FROM candidate WHERE push."id" = candidate."id" RETURNING push.*
         `);
-          if (!row) break;
-          const result = await this.deliver(row).catch((error: unknown) => {
-            this.metrics?.recordEvent('push', 'delivery-error');
-            throw error;
-          });
-          counts[result]++;
-          this.metrics?.recordPushOutcome(
-            result === 'invalid' ? 'token-invalid' : result,
+        for (let i = 0; i < rows.length; i += DELIVER_CONCURRENCY) {
+          const chunk = rows.slice(i, i + DELIVER_CONCURRENCY);
+          const outcomes = await Promise.allSettled(
+            chunk.map((row) =>
+              this.deliver(row).catch((error: unknown) => {
+                this.metrics?.recordEvent('push', 'delivery-error');
+                throw error;
+              }),
+            ),
           );
+          for (const outcome of outcomes) {
+            if (outcome.status === 'fulfilled') {
+              counts[outcome.value]++;
+              this.metrics?.recordPushOutcome(
+                outcome.value === 'invalid' ? 'token-invalid' : outcome.value,
+              );
+            } else {
+              counts.errors++;
+            }
+          }
         }
       } catch {
         counts.errors++;

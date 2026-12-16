@@ -1,8 +1,18 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { UserStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { userSessionCacheKey } from '../../../common/cache/session-cache.constants';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
+import {
+  CACHE_STORE,
+  type CacheStore,
+} from '../../../infrastructure/cache/cache-store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import { toPublicUser } from './user.model';
 import { UserTokenService } from './user-token.service';
@@ -15,6 +25,7 @@ export class UserSessionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly tokens: UserTokenService,
+    @Optional() @Inject(CACHE_STORE) private readonly cache?: CacheStore,
   ) {}
 
   async create(userId: string, phone: string, request: RequestMetadata) {
@@ -123,6 +134,7 @@ export class UserSessionService {
           transaction,
         );
       });
+      await this.cache?.delete(userSessionCacheKey(session.id)).catch(() => undefined);
     }
     return { success: true, message: 'Đăng xuất thành công.' };
   }
@@ -165,6 +177,7 @@ export class UserSessionService {
         transaction,
       );
     });
+    await this.cache?.delete(userSessionCacheKey(sessionId)).catch(() => undefined);
   }
 
   private async findSignedSession(refreshToken: string) {

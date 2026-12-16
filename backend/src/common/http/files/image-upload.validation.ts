@@ -3,32 +3,77 @@ import 'multer';
 
 export const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
+const ALLOWED_SVG_TAGS = new Set([
+  'svg',
+  'g',
+  'path',
+  'circle',
+  'ellipse',
+  'rect',
+  'line',
+  'polyline',
+  'polygon',
+  'defs',
+  'lineargradient',
+  'radialgradient',
+  'stop',
+  'clippath',
+  'mask',
+  'title',
+  'desc',
+]);
+
 export function isSafeSvgBuffer(buffer: Buffer): boolean {
-  if (buffer.length < 10) return false;
+  if (buffer.length < 10 || buffer.includes(0x00)) return false;
   const sample = buffer
     .subarray(0, Math.min(buffer.length, 1024))
     .toString('utf8')
     .trim()
     .toLowerCase();
   if (!sample.includes('<svg') && !sample.startsWith('<?xml')) return false;
-  const fullText = buffer.toString('utf8').toLowerCase();
+  const fullText = buffer.toString('utf8');
+  const lower = fullText.toLowerCase();
   if (
-    fullText.includes('<script') ||
-    fullText.includes('<foreignobject') ||
-    fullText.includes('<iframe') ||
-    fullText.includes('<object') ||
-    fullText.includes('<embed') ||
-    fullText.includes('<animate') ||
-    fullText.includes('<set') ||
-    fullText.includes('<use') ||
-    fullText.includes('javascript:') ||
-    fullText.includes('data:') ||
-    fullText.includes('&#') ||
-    /on[a-z]+\s*=/i.test(fullText)
+    lower.includes('<!doctype') ||
+    lower.includes('<!entity') ||
+    lower.includes('<!element') ||
+    lower.includes('<script') ||
+    lower.includes('<foreignobject') ||
+    lower.includes('<iframe') ||
+    lower.includes('<object') ||
+    lower.includes('<embed') ||
+    lower.includes('<style') ||
+    lower.includes('<image') ||
+    lower.includes('<feimage') ||
+    lower.includes('<animate') ||
+    lower.includes('<set') ||
+    lower.includes('<use') ||
+    lower.includes('javascript:') ||
+    lower.includes('vbscript:') ||
+    lower.includes('data:') ||
+    lower.includes('&#') ||
+    lower.includes('@import') ||
+    /\b(?:xlink:)?href\s*=/i.test(lower) ||
+    /\bon[a-z]+\s*=/i.test(lower) ||
+    /url\s*\(\s*['"]?\s*(?:https?:|\/\/|data:|javascript:)/i.test(lower)
   ) {
     return false;
   }
-  return fullText.includes('</svg>');
+  if (!lower.includes('</svg>')) return false;
+
+  // Enforce a strict allowlist of static vector elements.
+  const withoutCommentsAndPi = fullText
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?[\s\S]*?\?>/g, '');
+  const tagRegex = /<\s*\/?\s*([a-zA-Z][a-zA-Z0-9:-]*)/g;
+  let match: RegExpExecArray | null;
+  let sawSvgRoot = false;
+  while ((match = tagRegex.exec(withoutCommentsAndPi)) !== null) {
+    const tagName = match[1].toLowerCase();
+    if (!ALLOWED_SVG_TAGS.has(tagName)) return false;
+    if (tagName === 'svg') sawSvgRoot = true;
+  }
+  return sawSvgRoot;
 }
 
 export class ImageContentValidator extends FileValidator<

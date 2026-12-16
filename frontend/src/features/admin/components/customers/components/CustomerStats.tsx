@@ -2,32 +2,41 @@ import { Users, UserCheck, ShieldAlert, Sparkles } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '../../../../../lib/api-client';
 
-interface CountResponse {
-  meta?: { total?: number };
+interface CustomerSummary {
+  total: number;
+  active: number;
+  blocked: number;
+  inactive: number;
 }
 
-export function CustomerStats() {
-  const { data, isLoading } = useQuery({
+interface CountResponse {
+  meta?: { total?: number; summary?: CustomerSummary };
+}
+
+interface CustomerStatsProps {
+  summary?: CustomerSummary | null;
+  isLoading?: boolean;
+}
+
+export function CustomerStats({ summary, isLoading: parentLoading }: CustomerStatsProps = {}) {
+  const { data: fallbackData, isLoading: queryLoading } = useQuery({
     queryKey: ['admin-customer-summary'],
-    queryFn: async () => {
-      const paths = [
-        '/admin/customers?page=1&limit=1',
-        '/admin/customers?status=ACTIVE&page=1&limit=1',
-        '/admin/customers?status=BLOCKED&page=1&limit=1',
-        '/admin/customers?status=INACTIVE&page=1&limit=1',
-      ];
-      const [total, active, blocked, inactive] = await Promise.all(
-        paths.map((path) => apiRequest<CountResponse>(path)),
-      );
+    queryFn: async ({ signal }) => {
+      const response = await apiRequest<CountResponse>('/admin/customers?page=1&limit=1', { signal });
+      if (response.meta?.summary) return response.meta.summary;
       return {
-        total: total.meta?.total ?? 0,
-        active: active.meta?.total ?? 0,
-        blocked: blocked.meta?.total ?? 0,
-        inactive: inactive.meta?.total ?? 0,
+        total: response.meta?.total ?? 0,
+        active: 0,
+        blocked: 0,
+        inactive: 0,
       };
     },
+    enabled: summary === undefined,
     staleTime: 30_000,
   });
+
+  const data = summary ?? fallbackData;
+  const isLoading = summary === undefined ? queryLoading : Boolean(parentLoading && !summary);
 
   const value = (key: keyof NonNullable<typeof data>) =>
     isLoading || !data ? '—' : data[key].toLocaleString('vi-VN');

@@ -7,12 +7,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  InternalRole,
   Prisma,
-  ProviderApplicationStatus,
   ProviderApplicationSection,
   ProviderDocumentType,
   ReviewStatus,
 } from '@prisma/client';
+import { canReviewProviderKyc } from '../../domain/provider-review-permissions.policy';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
@@ -61,7 +62,9 @@ export class ProviderApplicationDocumentsService {
     }
     assertApplicationEditable(application);
     if (type === ProviderDocumentType.BUSINESS_LICENSE) {
-      throw new BadRequestException('Hồ sơ đối tác cá nhân không cần giấy phép kinh doanh.');
+      throw new BadRequestException(
+        'Hồ sơ đối tác cá nhân không cần giấy phép kinh doanh.',
+      );
     }
     if (
       query.applicationServiceId &&
@@ -192,36 +195,6 @@ export class ProviderApplicationDocumentsService {
   }
 
   async remove(applicationId: string, documentId: string, userId: string) {
-    const application = await this.prisma.providerApplication.findFirst({
-      where: { id: applicationId, userId },
-    });
-    if (!application) {
-      throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
-    }
-    assertApplicationEditable(application);
-    const document = await this.prisma.providerApplicationDocument.findFirst({
-      where: { id: documentId, applicationId },
-    });
-    if (!document) throw new NotFoundException('Không tìm thấy tài liệu.');
-    if (application.status === ProviderApplicationStatus.NEEDS_CHANGES) {
-      const check = await this.prisma.providerApplicationCheck.findUnique({
-        where: {
-          applicationId_section: {
-            applicationId,
-            section: providerDocumentSection(document.type),
-          },
-        },
-      });
-      if (
-        document.status !== ReviewStatus.NEEDS_CHANGES &&
-        check?.status !== ReviewStatus.NEEDS_CHANGES &&
-        check?.status !== ReviewStatus.PENDING
-      ) {
-        throw new ConflictException(
-          'Tài liệu đã bị khóa vì không được yêu cầu bổ sung.',
-        );
-      }
-    }
     const removed = await this.prisma.$transaction(async (transaction) => {
       await lockProviderApplication(transaction, applicationId, userId);
       const current = await transaction.providerApplication.findFirst({
@@ -297,19 +270,32 @@ export class ProviderApplicationDocumentsService {
     documentId: string,
     actorId: string,
     request: RequestMetadata,
+    roles?: InternalRole[],
   ) {
     const document = await this.prisma.providerApplicationDocument.findFirst({
-      where: { id: documentId, applicationId },
+      where: {
+        id: documentId,
+        applicationId,
+        ...(roles && !canReviewProviderKyc(roles)
+          ? {
+              type: {
+                in: [
+                  ProviderDocumentType.PROFESSIONAL_CERTIFICATE,
+                  ProviderDocumentType.PORTFOLIO,
+                ],
+              },
+            }
+          : {}),
+      },
       select: {
         id: true,
-        fileUrl: true,
         publicId: true,
         fileFormat: true,
         deliveryType: true,
       },
     });
     if (!document) throw new NotFoundException('Không tìm thấy tài liệu.');
-    const url = this.createInternalAccessUrl(document);
+    const url = this.createAccessUrl(document);
     await this.audit.record(
       {
         actorInternalAccountId: actorId,
@@ -331,13 +317,32 @@ export class ProviderApplicationDocumentsService {
     applicationId: string,
     actorId: string,
     request: RequestMetadata,
+    roles?: InternalRole[],
   ) {
+    const application = await this.prisma.providerApplication.findFirst({
+      where: { id: applicationId },
+      select: { id: true },
+    });
+    if (!application) {
+      throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
+    }
     const documents = await this.prisma.providerApplicationDocument.findMany({
-      where: { applicationId },
+      where: {
+        applicationId,
+        ...(roles && !canReviewProviderKyc(roles)
+          ? {
+              type: {
+                in: [
+                  ProviderDocumentType.PROFESSIONAL_CERTIFICATE,
+                  ProviderDocumentType.PORTFOLIO,
+                ],
+              },
+            }
+          : {}),
+      },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,
-        fileUrl: true,
         publicId: true,
         fileFormat: true,
         deliveryType: true,
@@ -345,7 +350,7 @@ export class ProviderApplicationDocumentsService {
     });
     const data = documents.map((document) => ({
       documentId: document.id,
-      url: this.createInternalAccessUrl(document),
+      url: this.createAccessUrl(document),
       fileFormat: document.fileFormat,
     }));
     await this.audit.record(
@@ -411,20 +416,6 @@ export class ProviderApplicationDocumentsService {
     return this.mediaStorage.createPrivateDownloadUrl(
       document.publicId,
       document.fileFormat,
-    );
-  }
-
-  private createInternalAccessUrl(document: {
-    fileUrl: string;
-    publicId: string;
-    fileFormat: string | null;
-    deliveryType: string;
-  }): string {
-    if (document.deliveryType === 'authenticated' && document.fileFormat) {
-      return this.createAccessUrl(document);
-    }
-    throw new ConflictException(
-      'Tài liệu KYC cũ chưa được chuyển sang kho lưu trữ riêng tư.',
     );
   }
 

@@ -42,11 +42,17 @@ class _WalletRepository implements ProviderWalletRepository {
   }) async => const [];
 
   @override
-  Future<TopUpResponseEntity> createSepayTopUp(double amount) =>
-      throw UnimplementedError();
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  }) => throw UnimplementedError();
 
   @override
   Future<TopUpResponseEntity> getTopUpDetail(String id) =>
+      throw UnimplementedError();
+
+  @override
+  Future<TopUpResponseEntity> cancelTopUp(String id) =>
       throw UnimplementedError();
 }
 

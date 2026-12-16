@@ -1,4 +1,5 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../../../lib/api-client';
 import { useAdminAuth } from '../auth/useAdminAuth';
 import { useDebounce } from '../useDebounce';
@@ -33,46 +34,47 @@ export interface AdminService {
 }
 
 export function useAdminServices() {
-  const [services, setServices] = useState<AdminService[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState('');
   const debouncedSearch = useDebounce(searchQuery.trim(), 350);
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [targetAudienceFilter, setTargetAudienceFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [targetAudienceFilter, setTargetAudienceFilter] = useState('all');
   const [pagination, setPagination] = useState({ page: 1, limit: 10 });
-  const [totalCount, setTotalCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const activeRequestIdRef = useRef(0);
 
-  const { token } = useAdminAuth();
+  const { isAuthenticated } = useAdminAuth();
+  const queryClient = useQueryClient();
 
   const changeSearch = useCallback((val: string) => {
     setSearchQuery(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   }, []);
 
   const changeStatus = useCallback((val: string) => {
     setStatusFilter(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   }, []);
 
   const changeCategory = useCallback((val: string) => {
     setCategoryFilter(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   }, []);
 
   const changeTargetAudience = useCallback((val: string) => {
     setTargetAudienceFilter(val);
-    setPagination(prev => prev.page === 1 ? prev : { ...prev, page: 1 });
+    setPagination((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
   }, []);
 
-  const fetchServices = useCallback(async () => {
-    if (!token) return;
-    const currentRequestId = ++activeRequestIdRef.current;
-    setIsLoading(true);
-    setError(null);
-    try {
+  const query = useQuery({
+    queryKey: [
+      'admin-services',
+      pagination.page,
+      pagination.limit,
+      debouncedSearch,
+      statusFilter,
+      categoryFilter,
+      targetAudienceFilter,
+    ],
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
         page: pagination.page.toString(),
         limit: pagination.limit.toString(),
@@ -82,26 +84,19 @@ export function useAdminServices() {
       if (categoryFilter !== 'all') params.append('categoryId', categoryFilter);
       if (targetAudienceFilter !== 'all') params.append('targetAudience', targetAudienceFilter);
 
-      const res = await apiRequest<{ data: AdminService[], meta: { total: number } }>(`/admin/services?${params.toString()}`);
-      if (currentRequestId === activeRequestIdRef.current) {
-        setServices(res.data || []);
-        setTotalCount(res.meta?.total || 0);
-      }
-    } catch (err: unknown) {
-      if (currentRequestId === activeRequestIdRef.current) {
-        setError(err instanceof Error ? err.message : 'Lỗi khi tải danh sách dịch vụ');
-      }
-    } finally {
-      if (currentRequestId === activeRequestIdRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, [token, pagination.page, pagination.limit, debouncedSearch, statusFilter, categoryFilter, targetAudienceFilter]);
+      return apiRequest<{ data: AdminService[]; meta: { total: number } }>(
+        `/admin/services?${params.toString()}`,
+        { signal },
+      );
+    },
+    enabled: isAuthenticated,
+    placeholderData: keepPreviousData,
+  });
 
-  useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect
-    void fetchServices();
-  }, [fetchServices]);
+  const invalidate = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['admin-services'] }),
+    [queryClient],
+  );
 
   const getService = async (id: string) => {
     const res = await apiRequest<{ data: AdminService }>(`/admin/services/${id}`);
@@ -111,39 +106,39 @@ export function useAdminServices() {
   const createService = async (data: Partial<AdminService>) => {
     const res = await apiRequest<{ data: AdminService }>('/admin/services', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
     });
-    await fetchServices();
+    await invalidate();
     return res.data;
   };
 
   const updateService = async (id: string, data: Partial<AdminService>) => {
     const res = await apiRequest<{ data: AdminService }>(`/admin/services/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
     });
-    await fetchServices();
+    await invalidate();
     return res.data;
   };
 
   const updateStatus = async (id: string, status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED') => {
     const res = await apiRequest<{ data: AdminService }>(`/admin/services/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status })
+      body: JSON.stringify({ status }),
     });
-    await fetchServices();
+    await invalidate();
     return res.data;
   };
 
   const uploadCoverImage = async (id: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    
+
     const res = await apiRequest<{ data: AdminService }>(`/admin/services/${id}/cover-image`, {
       method: 'POST',
-      body: formData
+      body: formData,
     });
-    await fetchServices();
+    await invalidate();
     return res.data;
   };
 
@@ -151,7 +146,7 @@ export function useAdminServices() {
     const res = await apiRequest<{ data: AdminService }>(`/admin/services/${id}/cover-image`, {
       method: 'DELETE',
     });
-    await fetchServices();
+    await invalidate();
     return res.data;
   };
 
@@ -160,26 +155,37 @@ export function useAdminServices() {
       method: 'PATCH',
       body: JSON.stringify({ items }),
     });
-    await fetchServices();
+    await invalidate();
   };
 
   return {
-    services,
-    totalCount,
-    searchQuery, setSearchQuery: changeSearch,
-    statusFilter, setStatusFilter: changeStatus,
-    categoryFilter, setCategoryFilter: changeCategory,
-    targetAudienceFilter, setTargetAudienceFilter: changeTargetAudience,
-    pagination, setPagination,
-    isLoading,
-    error,
-    refetch: fetchServices,
+    services: query.data?.data ?? [],
+    totalCount: query.data?.meta?.total ?? 0,
+    searchQuery,
+    setSearchQuery: changeSearch,
+    statusFilter,
+    setStatusFilter: changeStatus,
+    categoryFilter,
+    setCategoryFilter: changeCategory,
+    targetAudienceFilter,
+    setTargetAudienceFilter: changeTargetAudience,
+    pagination,
+    setPagination,
+    isLoading: query.isLoading || query.isFetching,
+    error: query.error
+      ? query.error instanceof Error
+        ? query.error.message
+        : 'Lỗi khi tải danh sách dịch vụ'
+      : null,
+    refetch: async () => {
+      await query.refetch();
+    },
     createService,
     getService,
     updateService,
     updateStatus,
     uploadCoverImage,
     removeCoverImage,
-    reorderServices
+    reorderServices,
   };
 }

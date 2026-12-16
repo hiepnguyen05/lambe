@@ -15,30 +15,31 @@ import {
   type CacheDomain,
   type RedisCommandGroup,
 } from '../observability/observability-metrics.service';
-import type { CacheStatus, CacheStore } from './cache-store';
+import type { CacheSetEntry, CacheStatus, CacheStore } from './cache-store';
 import type {
   ProviderLocationPoint,
   ProviderLocationStore,
   ProviderPosition,
 } from '../location/provider-location.store';
 
-const PROVIDER_GEO_KEY = 'lambe:providers:online:geo';
-const PROVIDER_HEARTBEAT_KEY = 'lambe:providers:online:heartbeat';
+import {
+  cleanupStaleProviders,
+  findNearbyProviders,
+  getProviderPosition,
+  isProviderOnline,
+  removeProviderPosition,
+  upsertProviderPosition,
+} from './redis-location.ops';
+import {
+  runRedisRateLimit,
+  type RateLimitRecord,
+} from './redis-rate-limit.ops';
 
-export interface RateLimitRecord {
-  totalHits: number;
-  timeToExpire: number;
-  isBlocked: boolean;
-  timeToBlockExpire: number;
-}
+export type { RateLimitRecord };
 
 @Injectable()
 export class RedisCacheService
-  implements
-    CacheStore,
-    ProviderLocationStore,
-    OnModuleInit,
-    OnModuleDestroy
+  implements CacheStore, ProviderLocationStore, OnModuleInit, OnModuleDestroy
 {
   private readonly logger = new Logger(RedisCacheService.name);
   private client?: RedisClientType;
@@ -326,31 +327,45 @@ export class RedisCacheService
     const client = this.requireRealtimeClient();
     if (!this.trackingSubscriber) {
       // Queue subscription cleanup across reconnect; business commands never queue offline.
-      this.trackingSubscriber = client.duplicate({
+      const subscriber = client.duplicate({
         disableOfflineQueue: false,
       });
-      this.trackingSubscriber.on('error', () => {
+      subscriber.on('error', () => {
         if (!this.shuttingDown) {
           this.metrics?.recordRedisConnection('subscriber', 'errors');
           this.logOperationFailure('subscription');
         }
       });
       // Catch up active streams after Redis has restored its subscriptions.
-      this.trackingSubscriber.on('ready', () => {
+      subscriber.on('ready', () => {
         for (const entry of this.trackingListeners.values()) {
-          for (const callback of entry.callbacks) callback();
+          for (const callback of entry.callbacks) {
+            this.invokeListener(callback);
+          }
         }
       });
-      this.trackingSubscriber.on('reconnecting', () => {
+      subscriber.on('reconnecting', () => {
         if (!this.shuttingDown)
           this.metrics?.recordRedisConnection('subscriber', 'reconnects');
       });
-      this.trackingSubscriberConnect = this.trackingSubscriber
-        .connect()
-        .then(() => undefined);
+      const connectPromise = subscriber.connect().then(() => undefined);
+      // Prevent unhandled rejection if waitForConnection times out before connect() rejects.
+      connectPromise.catch(() => undefined);
+      this.trackingSubscriber = subscriber;
+      this.trackingSubscriberConnect = connectPromise;
     }
-    await this.waitForConnection(this.trackingSubscriberConnect!, 'subscriber');
     const subscriber = this.trackingSubscriber;
+    const connectPromise = this.trackingSubscriberConnect!;
+    try {
+      await this.waitForConnection(connectPromise, 'subscriber');
+    } catch (error: unknown) {
+      if (this.trackingSubscriberConnect === connectPromise) {
+        this.trackingSubscriber = undefined;
+        this.trackingSubscriberConnect = undefined;
+        if (typeof subscriber.destroy === 'function') subscriber.destroy();
+      }
+      throw error;
+    }
     await this.trackingUnsubscribes.get(channel);
     let entry = this.trackingListeners.get(channel);
     if (!entry) {
@@ -360,7 +375,7 @@ export class RedisCacheService
           .subscribe(channel, () => {
             for (const callback of this.trackingListeners.get(channel)
               ?.callbacks ?? []) {
-              callback();
+              this.invokeListener(callback);
             }
           })
           .then(() => undefined),
@@ -423,6 +438,86 @@ export class RedisCacheService
     }
   }
 
+  async setMany(entries: ReadonlyArray<CacheSetEntry>): Promise<void> {
+    if (!entries.length) return;
+    const client = this.client;
+    if (!client?.isReady) return;
+
+    try {
+      await this.observeCommand('write', async () => {
+        const multi = client.multi();
+        for (const entry of entries) {
+          multi.set(entry.key, JSON.stringify(entry.value), {
+            expiration: {
+              type: 'EX',
+              value: entry.ttlSeconds ?? this.defaultTtlSeconds,
+            },
+          });
+        }
+        await multi.exec();
+      });
+    } catch {
+      this.logOperationFailure('batch_write');
+    }
+  }
+
+  async acquireSseSlot(
+    key: string,
+    maxSlots: number,
+    ttlSeconds: number,
+  ): Promise<boolean | null> {
+    const client = this.client;
+    if (!client?.isReady) return null;
+
+    try {
+      const acquired = await this.observeCommand('write', () =>
+        client.eval(
+          `
+          local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+          if current >= tonumber(ARGV[1]) then return 0 end
+          redis.call('INCR', KEYS[1])
+          redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
+          return 1
+          `,
+          {
+            keys: [key],
+            arguments: [String(maxSlots), String(ttlSeconds)],
+          },
+        ),
+      );
+      return acquired === 1;
+    } catch {
+      this.logOperationFailure('sse_slot_acquire');
+      return null;
+    }
+  }
+
+  async releaseSseSlot(key: string): Promise<void> {
+    const client = this.client;
+    if (!client?.isReady) return;
+
+    try {
+      await this.observeCommand('write', () =>
+        client.eval(
+          `
+          local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+          if current <= 1 then
+            redis.call('DEL', KEYS[1])
+            return 0
+          end
+          return redis.call('DECR', KEYS[1])
+          `,
+          {
+            keys: [key],
+            arguments: [],
+          },
+        ),
+      );
+    } catch {
+      this.logOperationFailure('sse_slot_release');
+    }
+  }
+
   async delete(key: string): Promise<void> {
     const client = this.client;
     if (!client?.isReady) return;
@@ -441,62 +536,30 @@ export class RedisCacheService
 
   async upsert(position: ProviderPosition): Promise<boolean> {
     const client = this.requireRealtimeClient();
-    const result = await this.observeCommand('tracking', () =>
-      client.eval(
-        `
-      local previousSequence = tonumber(redis.call('HGET', KEYS[3], 'sequence') or '-1')
-      local previousCaptured = tonumber(redis.call('HGET', KEYS[3], 'capturedAtMs') or '-1')
-      if previousSequence >= tonumber(ARGV[7]) or previousCaptured >= tonumber(ARGV[6]) then return 0 end
-      if tonumber(ARGV[6]) < tonumber(ARGV[8]) - 60000 or tonumber(ARGV[6]) > tonumber(ARGV[8]) + 15000 then return 0 end
-      redis.call('GEOADD', KEYS[1], ARGV[4], ARGV[5], ARGV[1])
-      redis.call('ZADD', KEYS[2], ARGV[8], ARGV[1])
-      redis.call('HSET', KEYS[3], 'sessionId', ARGV[2], 'accuracyMeters', ARGV[3], 'capturedAtMs', ARGV[6], 'sequence', ARGV[7])
-      redis.call('EXPIRE', KEYS[3], ARGV[9])
-      return 1
-      `,
-        {
-          keys: [
-            PROVIDER_GEO_KEY,
-            PROVIDER_HEARTBEAT_KEY,
-            `lambe:providers:online:state:${position.providerId}`,
-          ],
-          arguments: [
-            position.providerId,
-            position.sessionId,
-            String(position.accuracyMeters),
-            String(position.longitude),
-            String(position.latitude),
-            String(position.capturedAtMs),
-            String(position.sequence),
-            String(Date.now()),
-            String(this.providerLocationTtlSeconds + 120),
-          ],
-        },
-      ),
+    return upsertProviderPosition(
+      client,
+      (op, work) => this.observeCommand(op, work),
+      position,
+      this.providerLocationTtlSeconds,
     );
-    return result === 1;
   }
 
   async remove(providerId: string): Promise<void> {
     const client = this.requireRealtimeClient();
-    await this.observeCommand('tracking', () =>
-      client
-        .multi()
-        .zRem(PROVIDER_GEO_KEY, providerId)
-        .zRem(PROVIDER_HEARTBEAT_KEY, providerId)
-        .del(`lambe:providers:online:state:${providerId}`)
-        .exec(),
+    return removeProviderPosition(
+      client,
+      (op, work) => this.observeCommand(op, work),
+      providerId,
     );
   }
 
   async isOnline(providerId: string): Promise<boolean> {
     const client = this.requireRealtimeClient();
-    const lastHeartbeat = await this.observeCommand('tracking', () =>
-      client.zScore(PROVIDER_HEARTBEAT_KEY, providerId),
-    );
-    return (
-      lastHeartbeat !== null &&
-      lastHeartbeat >= Date.now() - this.providerLocationTtlSeconds * 1000
+    return isProviderOnline(
+      client,
+      (op, work) => this.observeCommand(op, work),
+      providerId,
+      this.providerLocationTtlSeconds,
     );
   }
 
@@ -509,60 +572,29 @@ export class RedisCacheService
     const client = this.requireRealtimeClient();
     const now = Date.now();
     if (now - this.lastProviderCleanupAt >= 15_000) {
-      this.lastProviderCleanupAt = now;
-      // Atomic cleanup avoids deleting a location refreshed concurrently by a heartbeat.
-      await this.observeCommand('tracking', () =>
-        client.eval(
-          `
-      local ids = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 1000)
-      for _, id in ipairs(ids) do
-        redis.call('ZREM', KEYS[1], id)
-        redis.call('ZREM', KEYS[2], id)
-        redis.call('DEL', 'lambe:providers:online:state:' .. id)
-      end
-      return #ids
-    `,
-          {
-            keys: [PROVIDER_GEO_KEY, PROVIDER_HEARTBEAT_KEY],
-            arguments: [String(now - this.providerLocationTtlSeconds * 1000)],
-          },
-        ),
+      await cleanupStaleProviders(
+        client,
+        (op, work) => this.observeCommand(op, work),
+        now - this.providerLocationTtlSeconds * 1000,
       );
+      this.lastProviderCleanupAt = now;
     }
-    const candidates = await this.observeCommand('tracking', () =>
-      client.geoSearchWith(
-        PROVIDER_GEO_KEY,
-        { latitude, longitude },
-        { radius: radiusKm, unit: 'km' },
-        ['WITHDIST'],
-        { SORT: 'ASC', COUNT: Math.min(limit * 3, 300) },
-      ),
+    return findNearbyProviders(
+      client,
+      (op, work) => this.observeCommand(op, work),
+      latitude,
+      longitude,
+      radiusKm,
+      limit,
+      this.providerLocationTtlSeconds,
     );
-    if (!candidates.length) return [];
-
-    const providerIds = candidates.map((candidate) => String(candidate.member));
-    const heartbeats = await this.observeCommand('tracking', () =>
-      client.zmScore(PROVIDER_HEARTBEAT_KEY, providerIds),
-    );
-    const freshAfter = Date.now() - this.providerLocationTtlSeconds * 1000;
-
-    return candidates
-      .filter((_, index) => {
-        const heartbeat = heartbeats[index];
-        return heartbeat !== null && heartbeat >= freshAfter;
-      })
-      .slice(0, limit)
-      .map((candidate) => ({
-        providerId: String(candidate.member),
-        distanceKm: Number(candidate.distance ?? 0),
-      }));
   }
 
-  private requireRealtimeClient(): RedisClientType {
+  private requireRealtimeClient(
+    message = 'Dịch vụ vị trí thời gian thực đang tạm thời không khả dụng.',
+  ): RedisClientType {
     if (!this.client?.isReady) {
-      throw new ServiceUnavailableException(
-        'Dịch vụ vị trí thời gian thực đang tạm thời không khả dụng.',
-      );
+      throw new ServiceUnavailableException(message);
     }
     return this.client;
   }
@@ -571,24 +603,12 @@ export class RedisCacheService
     providerId: string,
   ): Promise<{ latitude: number; longitude: number } | null> {
     const client = this.requireRealtimeClient();
-    const result: unknown = await this.observeCommand('tracking', () =>
-      client.eval(
-        `
-      local heartbeat = redis.call('ZSCORE', KEYS[2], ARGV[1])
-      if not heartbeat or tonumber(heartbeat) < tonumber(ARGV[2]) then return nil end
-      return redis.call('GEOPOS', KEYS[1], ARGV[1])[1]
-    `,
-        {
-          keys: [PROVIDER_GEO_KEY, PROVIDER_HEARTBEAT_KEY],
-          arguments: [
-            providerId,
-            String(Date.now() - this.providerLocationTtlSeconds * 1000),
-          ],
-        },
-      ),
+    return getProviderPosition(
+      client,
+      (op, work) => this.observeCommand(op, work),
+      providerId,
+      this.providerLocationTtlSeconds,
     );
-    if (!Array.isArray(result) || result.length !== 2) return null;
-    return { longitude: Number(result[0]), latitude: Number(result[1]) };
   }
 
   async incrementRateLimit(
@@ -599,62 +619,22 @@ export class RedisCacheService
     throttlerName: string,
     deadlineMs?: number,
   ): Promise<RateLimitRecord> {
-    const client = this.requireRealtimeClient();
-    const namespace = `lambe:throttle:${throttlerName}:${key}`;
-    const result: unknown = await this.observeCommand(
-      'rateLimit',
-      () =>
-        client
-          .withCommandOptions({
-            timeout: Math.min(
-              this.commandTimeoutMs,
-              deadlineMs ?? this.commandTimeoutMs,
-            ),
-          })
-          .eval(
-            `
-      local blockTtl = redis.call('PTTL', KEYS[2])
-      if blockTtl > 0 then
-        local current = tonumber(redis.call('GET', KEYS[1]) or ARGV[2])
-        local counterTtl = redis.call('PTTL', KEYS[1])
-        return {current, counterTtl, 1, blockTtl}
-      end
-
-      local hits = redis.call('INCR', KEYS[1])
-      if hits == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-      local counterTtl = redis.call('PTTL', KEYS[1])
-      if hits > tonumber(ARGV[2]) then
-        redis.call('SET', KEYS[2], '1', 'PX', ARGV[3])
-        return {hits, counterTtl, 1, tonumber(ARGV[3])}
-      end
-      return {hits, counterTtl, 0, 0}
-    `,
-            {
-              keys: [`${namespace}:count`, `${namespace}:block`],
-              arguments: [String(ttl), String(limit), String(blockDuration)],
-            },
-          ),
-      Math.min(this.commandTimeoutMs, deadlineMs ?? this.commandTimeoutMs),
+    const client = this.requireRealtimeClient(
+      'Dịch vụ giới hạn truy cập đang tạm thời không khả dụng.',
     );
-    if (!Array.isArray(result) || result.length !== 4) {
-      throw new ServiceUnavailableException(
-        'Redis trả về kết quả giới hạn truy cập không hợp lệ.',
-      );
-    }
-
-    const [totalHits, timeToExpireMs, blocked, timeToBlockExpireMs] =
-      result.map(Number);
-    return {
-      totalHits,
-      timeToExpire: this.toSeconds(timeToExpireMs, ttl),
-      isBlocked: blocked === 1,
-      timeToBlockExpire: this.toSeconds(timeToBlockExpireMs, blockDuration),
-    };
-  }
-
-  private toSeconds(milliseconds: number, fallback: number): number {
-    const value = milliseconds > 0 ? milliseconds : fallback;
-    return Math.max(1, Math.ceil(value / 1000));
+    return runRedisRateLimit(
+      client,
+      (op, work, timeout) => this.observeCommand(op, work, timeout),
+      {
+        key,
+        ttl,
+        limit,
+        blockDuration,
+        throttlerName,
+        commandTimeoutMs: this.commandTimeoutMs,
+        deadlineMs,
+      },
+    );
   }
 
   private logOperationFailure(operation: string): void {
@@ -742,6 +722,14 @@ export class RedisCacheService
       ]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  private invokeListener(callback: () => void): void {
+    try {
+      callback();
+    } catch {
+      this.logOperationFailure('subscription');
     }
   }
 

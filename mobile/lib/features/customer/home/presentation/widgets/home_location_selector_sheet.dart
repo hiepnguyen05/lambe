@@ -200,7 +200,6 @@ class HomeLocationSelectorSheet extends ConsumerWidget {
             const SizedBox(height: 8),
             Flexible(
               child: ListView.separated(
-                shrinkWrap: true,
                 itemCount: liveAddresses.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (ctx, idx) {

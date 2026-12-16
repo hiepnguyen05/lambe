@@ -83,7 +83,7 @@ class BookingDetailsCards extends StatelessWidget {
                       imageUrl: avatarUrl!,
                       fit: BoxFit.cover,
                       memCacheWidth: 138,
-                      memCacheHeight: 138,
+                      maxWidthDiskCache: 280,
                       errorWidget: (_, __, ___) => const _ProviderFallback(),
                     )
                   : const _ProviderFallback(),

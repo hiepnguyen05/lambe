@@ -190,7 +190,6 @@ describe('validateEnvironment', () => {
     ).toMatchObject({ FIREBASE_ENABLED: 'true' });
   });
 
-
   it('requires SePay sandbox credentials and public HTTPS endpoints when enabled', () => {
     expect(() =>
       validateEnvironment({ ...validEnvironment, SEPAY_ENABLED: 'true' }),
@@ -211,11 +210,30 @@ describe('validateEnvironment', () => {
         SEPAY_ENVIRONMENT: 'sandbox',
         SEPAY_MERCHANT_ID: 'merchant',
         SEPAY_SECRET_KEY: 'secret',
+        SEPAY_IPN_SECRET_KEY: 'independent-ipn-secret',
         SEPAY_PUBLIC_BASE_URL: 'https://lambe.ngrok-free.app',
         SEPAY_IPN_URL: 'https://lambe.ngrok-free.app/api/payments/sepay/ipn',
       }),
     ).toMatchObject({ SEPAY_ENABLED: 'true' });
   });
+
+  it.each([undefined, 'merchant-secret'])(
+    'rejects missing or reused IPN credentials for production SePay',
+    (ipnSecret) => {
+      expect(() =>
+        validateEnvironment({
+          ...validEnvironment,
+          SEPAY_ENABLED: 'true',
+          SEPAY_ENVIRONMENT: 'production',
+          SEPAY_MERCHANT_ID: 'SP-LIVE-example',
+          SEPAY_SECRET_KEY: 'merchant-secret',
+          SEPAY_IPN_SECRET_KEY: ipnSecret,
+          SEPAY_PUBLIC_BASE_URL: 'https://api.example.test',
+          SEPAY_IPN_URL: 'https://api.example.test/api/payments/sepay/ipn',
+        }),
+      ).toThrow(/SEPAY_IPN_SECRET_KEY/);
+    },
+  );
 
   it('requires the internal JWT secret outside production too', () => {
     const environmentWithoutInternalSecret = { ...validEnvironment };

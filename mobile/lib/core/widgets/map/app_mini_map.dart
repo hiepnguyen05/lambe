@@ -52,7 +52,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   static const double _maxSmoothJumpMeters = 1500.0;
 
   late final AnimationController _movement;
-  late final Animation<double> _curvedMovement;
+  late final CurvedAnimation _curvedMovement;
   late final AnimationController _pulse;
   final AdaptiveMotionDuration _motionDuration = AdaptiveMotionDuration();
   MapMotionPath? _motionPath;
@@ -248,6 +248,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _movement.removeListener(_onMovementTick);
+    _curvedMovement.dispose();
     _movement.dispose();
     _pulse.dispose();
     super.dispose();

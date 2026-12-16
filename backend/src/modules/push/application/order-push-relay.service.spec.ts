@@ -35,7 +35,7 @@ describe('OrderPushRelayService', () => {
           fn(tx),
         ),
     };
-    const outbox = { enqueue: jest.fn().mockResolvedValue(undefined) };
+    const outbox = { enqueueBatch: jest.fn().mockResolvedValue(undefined) };
     const relay = new OrderPushRelayService(
       prisma as unknown as PrismaService,
       outbox as unknown as PushOutboxService,
@@ -43,16 +43,18 @@ describe('OrderPushRelayService', () => {
 
     await relay.enqueuePending();
 
-    expect(outbox.enqueue).toHaveBeenCalledWith(tx, {
-      userId: 'provider-user',
-      sourceId: 'notification-id',
-      event: 'ORDER_REQUESTED',
-      entityType: 'ORDER',
-      entityId: 'order-id',
-      recipientRole: 'PROVIDER',
-    });
+    expect(outbox.enqueueBatch).toHaveBeenCalledWith(tx, [
+      {
+        userId: 'provider-user',
+        sourceId: 'notification-id',
+        event: 'ORDER_REQUESTED',
+        entityType: 'ORDER',
+        entityId: 'order-id',
+        recipientRole: 'PROVIDER',
+      },
+    ]);
     expect(tx.orderNotification.updateMany).toHaveBeenCalledWith({
-      where: { id: 'notification-id', pushQueuedAt: null },
+      where: { id: { in: ['notification-id'] }, pushQueuedAt: null },
       data: { pushQueuedAt: expect.any(Date) },
     });
   });

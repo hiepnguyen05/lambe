@@ -6,9 +6,11 @@ import { PostgresModule } from '../../infrastructure/persistence/postgres/postgr
 import { AuthModule } from '../auth/auth.module';
 import { ChatModule } from '../chat/chat.module';
 import { OrderEligibilityService } from './application/order-eligibility.service';
+import { OrderQueryService } from './application/order-query.service';
 import { OrdersService } from './application/orders.service';
 import { CustomerOrdersController } from './controllers/booking/customer-orders.controller';
 import { ProviderOrdersController } from './controllers/booking/provider-orders.controller';
+import { ProviderOrderLifecycleController } from './controllers/lifecycle/provider-order-lifecycle.controller';
 import { BookingCalendarController } from './controllers/booking/booking-calendar.controller';
 import { BookingCalendarService } from './application/scheduling/booking-calendar.service';
 import { BookingAvailabilityService } from './application/scheduling/booking-availability.service';
@@ -28,6 +30,7 @@ import { OrderNotificationsService } from './application/notifications/order-not
 import { OrderNotificationRelayService } from './application/notifications/order-notification-relay.service';
 import { OrderNotificationsController } from './controllers/lifecycle/order-notifications.controller';
 import { InternalAuthModule } from '../internal-auth/internal-auth.module';
+import { AdminOrderAnalyticsService } from './application/operations/admin-order-analytics.service';
 import { AdminOrderQueryService } from './application/operations/admin-order-query.service';
 import { AdminOrdersController } from './controllers/operations/admin-orders.controller';
 import { VoucherService } from './application/pricing/voucher.service';
@@ -69,6 +72,7 @@ import { PushModule } from '../push/push.module';
   controllers: [
     CustomerOrdersController,
     ProviderOrdersController,
+    ProviderOrderLifecycleController,
     BookingCalendarController,
     OrderEvidenceController,
     SupportOrderCancellationsController,
@@ -88,6 +92,7 @@ import { PushModule } from '../push/push.module';
   ],
   providers: [
     OrderEligibilityService,
+    OrderQueryService,
     OrdersService,
     BookingCalendarService,
     BookingAvailabilityService,
@@ -100,6 +105,7 @@ import { PushModule } from '../push/push.module';
     OrderReviewService,
     OrderNotificationsService,
     OrderNotificationRelayService,
+    AdminOrderAnalyticsService,
     AdminOrderQueryService,
     VoucherService,
     OrderTrackingService,
