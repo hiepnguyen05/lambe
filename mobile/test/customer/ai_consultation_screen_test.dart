@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/features/customer/ai_consultation/di/ai_consultation_providers.dart';
 import 'package:mobile/features/customer/ai_consultation/domain/entities/ai_consultation_entities.dart';
 import 'package:mobile/features/customer/ai_consultation/domain/repositories/ai_consultation_repository.dart';
@@ -51,6 +52,17 @@ void main() {
     );
 
     expect(find.textContaining('60 phút'), findsOneWidget);
+    final selectButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Chọn chuyên viên'),
+    );
+    expect(
+      selectButton.style?.backgroundColor?.resolve({}),
+      AppColors.primaryContainer,
+    );
+    expect(
+      selectButton.style?.foregroundColor?.resolve({}),
+      AppColors.onPrimary,
+    );
     await tester.tap(find.text('Xem hồ sơ'));
     await tester.tap(find.text('Chọn chuyên viên'));
     expect(opened, 'provider');

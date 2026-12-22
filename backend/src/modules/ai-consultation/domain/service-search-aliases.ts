@@ -17,6 +17,7 @@ export const DOMAINS = {
   nail: [
     'mong',
     'nail',
+    'bo vuot',
     'manicure',
     'pedicure',
     'son gel',
@@ -113,6 +114,8 @@ export const ACTIONS = {
     'dinh da',
     'nail art',
     'nail design',
+    'nail nghe thuat',
+    'mong nghe thuat',
   ],
   removal: ['thao gel', 'pha gel', 'thao mong', 'thao mi'],
   polish: ['son mong', 'son thuong', 'nail polish'],

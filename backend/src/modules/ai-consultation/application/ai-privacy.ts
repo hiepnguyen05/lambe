@@ -63,16 +63,15 @@ export function blocksBookingForSafety(text: string): boolean {
   );
 }
 
-export function isSimpleGreeting(text: string): boolean {
-  const normalized = text
-    .normalize('NFC')
-    .toLocaleLowerCase('vi-VN')
-    .replace(/[.!?…,]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+export function signalsConfrontation(text: string): boolean {
+  return /\b(?:chuan bi|sap|dinh|se|muon|dang|dang tren duong|di) (?:di )?danh ghen\b/u.test(
+    normalizeName(text),
+  );
+}
 
-  return /^(?:xin chào|chào(?: bạn| shop| em| anh| chị| lambe)?|hello|hi|hey|alo|cảm ơn(?: bạn| nhiều)?|thanks|thank you)$/.test(
-    normalized,
+export function isSimpleGreeting(text: string): boolean {
+  return /^(?:(?:xin )?chao(?: ban| shop| em| anh| chi| lambe| may| cau)?|hello|hi|hey|alo|e)(?: nha| nhe)?$/.test(
+    normalizeName(text).replace(/[.!?…,]+$/u, '').trim(),
   );
 }
 
@@ -112,6 +111,9 @@ const NAMED_VENUE_CLAIM_RE = /(?:Salon|Tiệm)\s+[\p{Lu}0-9]/u;
 const SERVICE_PROMISE_RE =
   /(?:hoàn toàn an toàn|mỹ phẩm cao cấp|(?:mình|chúng mình|lambe)\s+sẽ (?:điều phối|cử) chuyên viên|(?:đảm bảo|cam kết)[^.!?\n]*(?:bền (?:màu|đẹp)|không lem|không phai|an toàn|riêng tư|chất lượng))/iu;
 
+const CATALOG_CLAIM_RE =
+  /\b(?:(?:lambe|ben (?:minh|lambe)|chung minh|chung toi)\s+(?:(?:hien (?:tai|gio)|hoan toan|van|da|chua|khong|dang|se)\s+)*(?:co|cung cap|nhan lam|ho tro dich vu)|(?:goi y|de xuat|chon|dung|su dung|dat) (?:cac )?dich vu|dich vu[^.!?\n]* (?:cua|tren|tai) lambe)\b/u;
+
 const MEDICAL_CLAIM_RE =
   /(?<!\b(?:không|chưa)\s+(?:thể\s+)?)(?:chữa\s+(?:khỏi|dứt|bệnh|đau\s+ngực)|điều\s+trị\s+(?:dứt\s+điểm|khỏi|bệnh)|trị\s+mụn\s+dứt\s+điểm|cam\s+kết\s+(?:khỏi|hết\s+mụn|dứt\s+điểm)|kê\s+(?:đơn\s+)?thuốc|uống\s+thuốc\s+trị)/iu;
 
@@ -129,6 +131,7 @@ export function containsUnsupportedClaim(text: string): boolean {
     COMMERCIAL_OR_OPERATIONAL_CLAIM_RE.test(normalized) ||
     NAMED_VENUE_CLAIM_RE.test(normalized) ||
     SERVICE_PROMISE_RE.test(normalized) ||
+    CATALOG_CLAIM_RE.test(normalizeName(normalized)) ||
     MEDICAL_CLAIM_RE.test(normalized)
   );
 }

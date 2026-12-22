@@ -33,11 +33,21 @@ import {
 import { AiRecommendationRefreshService } from './ai-recommendation-refresh.service';
 import { AiMessageProcessingService } from './ai-message-processing.service';
 import {
+  acknowledgeAdvice,
   asksAboutDuration,
+  asksAboutServiceAvailability,
+  asksForAdviceOnly,
+  asksForCatalogOverview,
   asksForServiceOptions,
+  asksOnlyAboutOccasion,
+  asksToFindOfferedProvider,
+  asksToStartBooking,
   buildConsultationOutcome,
   consultationFallbackQuestion,
   expressesServiceIntent,
+  isBookingQuestion,
+  nailDesignAdvice,
+  partyMakeupAdvice,
   readMakeupRepair,
   replyToConversationCue,
   withoutBookingPrompt,
@@ -58,6 +68,7 @@ import {
   safeConsultationAdvice,
   pausesConsultation,
   blocksBookingForSafety,
+  signalsConfrontation,
 } from './ai-privacy';
 
 export type { AiConsultationResult } from './ai-consultation-result';
@@ -74,8 +85,10 @@ function readModelCopy(
     reply:
       durationAdvice ||
       (answer?.reply ? safeConsultationAdvice(answer.reply) : ''),
-    followUp: safeModelText(answer?.followUpQuestion),
-    softNudge: safeModelText(answer?.softNudge),
+    followUp:
+      answer?.followUpQuestion && !isBookingQuestion(answer.followUpQuestion)
+        ? safeModelText(answer.followUpQuestion)
+        : null,
   };
 }
 
@@ -253,19 +266,53 @@ export class AiConsultationService {
         .slice(0, 5)
         .map((turn) => turn.text);
       const [previousUserText] = recentUserTexts;
-      const recentTopic = recentUserTexts
-        .map(parseConsultationRequest)
-        .find((turn) => turn.explicit);
+      const recentRequests = recentUserTexts.map(parseConsultationRequest);
+      const topicIndex = recentRequests.findIndex((turn) => turn.explicit);
+      const recentTopic = recentRequests[topicIndex];
       const currentTopic = request.explicit ? request : recentTopic;
-      const conversationReply = selectedFromCard
-        ? null
-        : replyToConversationCue(text, previousUserText);
-      const explicitlyRequestedProvider = explicitlyWantsProvider(text);
-      const outOfScope = isClearlyOutOfScope(text);
-      const greeting = isSimpleGreeting(text);
-      const asksDuration = asksAboutDuration(text);
+      const hasCurrentServiceTopic = Boolean(
+        currentTopic || previousContext.serviceNames.length,
+      );
+      const greeting = !selectedFromCard && isSimpleGreeting(text);
+      const catalogOverview =
+        !selectedFromCard &&
+        asksForCatalogOverview(text, hasCurrentServiceTopic);
+      const asksAboutCurrentService =
+        !selectedFromCard &&
+        !catalogOverview &&
+        !request.explicit &&
+        hasCurrentServiceTopic &&
+        asksForCatalogOverview(text);
+      const confrontation = signalsConfrontation(text);
       const affirmative = isAffirmativeReply(text);
+      const acceptsProviderOffer =
+        (previousContext.nextAction === 'OFFER_PROVIDER_SEARCH' ||
+          previousContext.nextAction === 'REQUEST_LOCATION' ||
+          previousContext.nextAction === 'REQUEST_BOOKING_TIME') &&
+        affirmative;
+      const requestsFollowThrough =
+        !request.explicit &&
+        previousContext.serviceNames.length > 0 &&
+        (asksToStartBooking(text) || asksToFindOfferedProvider(text));
+      const explicitlyRequestedProvider =
+        explicitlyWantsProvider(text) || requestsFollowThrough;
+      const conversationReply = confrontation
+        ? 'Nếu bạn đang định đi gặp họ để đối chất, hãy dừng lại và giữ khoảng cách để tránh xô xát. Bạn có thể gọi một người tin cậy để nói chuyện trước khi quyết định làm gì tiếp.'
+        : selectedFromCard || requestsFollowThrough || acceptsProviderOffer
+          ? null
+          : greeting || catalogOverview
+            ? await this.describeCatalog(greeting)
+            : !currentTopic && asksOnlyAboutOccasion(text)
+              ? 'Tết sắp tới rồi. Bạn muốn chuẩn bị phần nào trước để mình tư vấn?'
+              : (replyToConversationCue(text, previousUserText) ??
+                acknowledgeAdvice(text, previousContext.followUpQuestion));
+      const outOfScope = isClearlyOutOfScope(text);
+      const asksDuration = asksAboutDuration(text);
+      const requestsOptions = asksForServiceOptions(text);
+      const wantsPrice = !conversationReply && isPriceInquiry(text);
+      const serviceIntent = expressesServiceIntent(text);
       const safetyHold =
+        confrontation ||
         blocksBookingForSafety(text) ||
         sourceContext.safetyHold ||
         previousContext.safetyHold;
@@ -302,21 +349,20 @@ export class AiConsultationService {
           : {}),
         ...(exclusions.length ? { rememberedExclusions: exclusions } : {}),
       };
-      const continuesProviderFlow =
-        (previousContext.nextAction === 'OFFER_PROVIDER_SEARCH' ||
-          previousContext.nextAction === 'REQUEST_LOCATION' ||
-          previousContext.nextAction === 'REQUEST_BOOKING_TIME') &&
-        (affirmative || explicitlyRequestedProvider);
-      let wantsProvider =
+      const wantsProvider =
         !conversationReply &&
+        !outOfScope &&
+        !wantsPrice &&
         !paused &&
         (Boolean(selectedFromCard) ||
           explicitlyRequestedProvider ||
-          continuesProviderFlow);
-      const requestsOptions = asksForServiceOptions(text);
-      const wantsPrice = !conversationReply && isPriceInquiry(text);
+          acceptsProviderOffer ||
+          (serviceIntent &&
+            Boolean(dto.bookingType) &&
+            Boolean(dto.customerAddressId || dto.latitude !== undefined)));
       const answersDiscovery =
-        previousContext.askedFollowUp &&
+        previousContext.followUpQuestion &&
+        !affirmative &&
         Boolean(
           previousUserText &&
           expressesServiceIntent(previousUserText) &&
@@ -334,21 +380,75 @@ export class AiConsultationService {
         !wantsPrice &&
         !paused &&
         !sourceContext.paused;
-      const canOfferService =
-        !conversationReply &&
-        (offerMakeupRedo ||
-          requestsOptions ||
-          expressesServiceIntent(text) ||
-          answersDiscovery);
       const durationAdvice =
         !wantsProvider && sameTopic && asksDuration
           ? this.providerDurationAdvice(previousResult?.result)
           : '';
+      const isNailDesignTopic =
+        currentTopic?.query.domains.includes('nail') &&
+        !currentTopic.query.actions.some((action) => action !== 'nailDesign');
+      const nailAdvice =
+        isNailDesignTopic &&
+        !wantsProvider &&
+        !wantsPrice &&
+        !safetyHold &&
+        !outOfScope &&
+        !asksAboutServiceAvailability(text) &&
+        !exclusions.some((term) =>
+          parseConsultationRequest(term).query.domains.includes('nail'),
+        )
+          ? nailDesignAdvice(text)
+          : null;
+      const nailDesignTopic =
+        nailAdvice ||
+        (asksAboutCurrentService &&
+          isNailDesignTopic &&
+          recentUserTexts.slice(0, topicIndex + 1).some(nailDesignAdvice))
+          ? parseConsultationRequest('Vẽ Nail Nghệ Thuật')
+          : undefined;
       const onTopicAdvice =
         conversationReply ??
-        (durationAdvice || (wantsPrice ? '' : (makeupRepair?.reply ?? '')));
-      let needsModel =
-        !onTopicAdvice && !wantsProvider && !outOfScope && !wantsPrice;
+        (durationAdvice ||
+          (wantsPrice ? '' : (makeupRepair?.reply ?? nailAdvice ?? '')));
+      const checksServiceAvailability =
+        !onTopicAdvice &&
+        !paused &&
+        !wantsProvider &&
+        !wantsPrice &&
+        !outOfScope &&
+        (asksAboutCurrentService ||
+          (request.explicit && asksAboutServiceAvailability(text)));
+      const needsModel =
+        !onTopicAdvice &&
+        !wantsProvider &&
+        !outOfScope &&
+        !wantsPrice &&
+        !checksServiceAvailability;
+      const occasionMakeupAdvice =
+        needsModel &&
+        !paused &&
+        !asksForAdviceOnly(text) &&
+        !asksDuration &&
+        !currentTopic?.query.domains.some((domain) => domain !== 'makeup') &&
+        !request.query.actions.some((action) => action !== 'party') &&
+        !exclusions.some((term) =>
+          parseConsultationRequest(term).query.domains.includes('makeup'),
+        )
+          ? partyMakeupAdvice(text, recentUserTexts)
+          : null;
+      const occasionService = occasionMakeupAdvice
+        ? (
+            await this.recommendations.services(
+              [],
+              {
+                ...request,
+                query: parseConsultationRequest('Trang điểm đi tiệc').query,
+                explicit: true,
+              },
+              remembered,
+            )
+          )[0]
+        : undefined;
       const catalogTokens = consultationCatalogTokens(
         request,
         previousContext.serviceNames.length
@@ -357,13 +457,20 @@ export class AiConsultationService {
             ? [recentTopic.text]
             : [],
       );
-      const availableServices =
-        needsModel && !greeting
+      const availableServices = occasionMakeupAdvice
+        ? (occasionService ? [occasionService.name] : [])
+        : needsModel && (catalogTokens.length || (requestsOptions && !paused))
           ? await this.loadModelCatalog(catalogTokens)
           : [];
-      let answer = needsModel
+      const requestedServiceUnavailable =
+        needsModel &&
+        serviceIntent &&
+        request.explicit &&
+        catalogTokens.length > 0 &&
+        !availableServices.length;
+      const answer = needsModel && !requestedServiceUnavailable
         ? await this.gemini.analyze(
-            this.formatModelHistory(history.reverse(), request, {
+            this.formatModelHistory(history.slice(0, 8).reverse(), request, {
               budget: currentBudget,
               exclusions,
               safetyHold,
@@ -372,57 +479,80 @@ export class AiConsultationService {
             availableServices,
           )
         : null;
-      let copy = readModelCopy(answer, onTopicAdvice);
-      let intent: AiConsultationIntent = conversationReply
+      const copy = readModelCopy(answer, onTopicAdvice);
+      if (requestedServiceUnavailable) {
+        copy.reply = request.query.domains.includes('hair')
+          ? 'Lambe hiện chưa có dịch vụ làm tóc. Mình có thể giúp bạn chọn kiểu tóc theo dáng mặt hoặc độ dài bạn muốn.'
+          : 'Mình chưa tìm được dịch vụ khớp với yêu cầu này trong danh mục Lambe. Mình vẫn có thể tư vấn thêm về kiểu bạn muốn làm.';
+      }
+      if (occasionMakeupAdvice) {
+        const recommendsActiveService = answer?.recommendations?.some(
+          ({ serviceName }) => serviceName === occasionService?.name,
+        );
+        const advice = normalizeName(copy.reply);
+        if (
+          !recommendsActiveService ||
+          !/\b(?:son|phan mat|mau mat|eyeliner|lop nen|ma hong|nhu)\b/u.test(advice) ||
+          /\b(?:cham soc da|doi kieu toc|thay doi kieu toc|tao kieu toc)\b/u.test(advice)
+        ) {
+          copy.reply = occasionMakeupAdvice;
+        }
+        copy.followUp = null;
+      }
+      const intent: AiConsultationIntent = conversationReply
         ? 'CONSULTATION'
         : outOfScope
           ? 'OUT_OF_SCOPE'
           : wantsProvider
             ? 'PROVIDER_SEARCH'
-            : answer?.intent === 'OUT_OF_SCOPE'
+            : answer?.intent === 'OUT_OF_SCOPE' && !occasionMakeupAdvice
               ? 'OUT_OF_SCOPE'
               : wantsPrice
                 ? 'PRICE_INQUIRY'
                 : 'CONSULTATION';
-      let stage = offerMakeupRedo ? ('NUDGE_BOOKING' as const) : answer?.stage;
       const hasExplicitQuery = request.explicit;
-      const readyWithBookingDetails =
+      const hasPriorConsultation = history.some(
+        (turn) => turn.role === 'assistant',
+      );
+      const canOfferService =
+        intent === 'CONSULTATION' &&
+        !conversationReply &&
         !paused &&
-        canOfferService &&
-        stage === 'NUDGE_BOOKING' &&
-        Boolean(dto.bookingType) &&
-        Boolean(dto.customerAddressId || dto.latitude !== undefined);
-      if (readyWithBookingDetails && intent === 'CONSULTATION') {
-        wantsProvider = true;
-        intent = 'PROVIDER_SEARCH';
-      }
-      const suppressServicesForStage =
-        paused ||
-        (intent === 'CONSULTATION' &&
-          (!canOfferService ||
-            stage === 'RAPPORT' ||
-            stage === 'DISCOVERY' ||
-            (stage === 'ADVISE' &&
-              Boolean(copy.followUp) &&
-              !answer?.recommendations?.length)));
-      const searchTerms = suppressServicesForStage
-        ? []
-        : [
-            ...(answer?.searchTerms ?? []).filter(
-              (term) =>
-                !answer?.recommendations?.some(
-                  (item) =>
-                    item.relationship !== 'EXACT' &&
-                    normalizeName(item.serviceName) === normalizeName(term),
-                ),
+        !greeting &&
+        !requestedServiceUnavailable &&
+        (occasionMakeupAdvice
+          ? Boolean(occasionService)
+          : checksServiceAvailability ||
+          Boolean(nailAdvice) ||
+          offerMakeupRedo ||
+          requestsOptions ||
+          (!asksDuration &&
+            !asksForAdviceOnly(text) &&
+            (!copy.followUp ||
+                (serviceIntent &&
+                  request.query.actions.length > 0 &&
+                  Boolean(answer?.recommendations?.length))) &&
+            (serviceIntent ||
+              answersDiscovery ||
+              Boolean(answer?.recommendations?.length) ||
+              ((hasExplicitQuery || hasPriorConsultation) &&
+                Boolean(answer?.searchTerms.length)))));
+      const searchTerms = [
+        ...(answer?.searchTerms ?? []).filter(
+          (term) =>
+            !answer?.recommendations?.some(
+              (item) =>
+                item.relationship !== 'EXACT' &&
+                normalizeName(item.serviceName) === normalizeName(term),
             ),
-            ...(answer?.recommendations ?? [])
-              .filter((item) => item.relationship === 'EXACT')
-              .map((item) => item.serviceName),
-            ...(continuesProviderFlow && affirmative
-              ? previousContext.serviceNames
-              : []),
-          ];
+        ),
+        ...(answer?.recommendations ?? [])
+          .filter((item) => item.relationship === 'EXACT')
+          .map((item) => item.serviceName),
+        ...(acceptsProviderOffer
+          ? previousContext.serviceNames
+          : []),
+      ];
       const refersToPrevious =
         previousContext.serviceNames.length > 0 &&
         !hasExplicitQuery &&
@@ -432,28 +562,27 @@ export class AiConsultationService {
             previousContext.serviceNames,
           )) &&
         (isServiceFollowUp(request) ||
-          continuesProviderFlow ||
+          (asksAboutCurrentService &&
+            (!recentTopic ||
+              sameConsultationTopic(recentTopic, previousContext.serviceNames))) ||
+          acceptsProviderOffer ||
           explicitlyRequestedProvider);
-      const hasPriorConsultation = history.some(
-        (turn) => turn.role === 'assistant',
-      );
       const allowContextualModelTerms =
-        hasPriorConsultation && !greeting && !outOfScope;
+        ((requestsOptions && Boolean(answer?.searchTerms.length)) ||
+          hasPriorConsultation ||
+          Boolean(answer?.recommendations?.length)) &&
+        !greeting &&
+        !outOfScope;
       const shouldResolveServices =
-        intent !== 'OUT_OF_SCOPE' &&
-        !suppressServicesForStage &&
-        (intent !== 'CONSULTATION' ||
-          offerMakeupRedo ||
-          searchTerms.length > 0 ||
-          (!answer && hasExplicitQuery) ||
-          refersToPrevious);
+        wantsProvider || intent === 'PRICE_INQUIRY' || canOfferService;
       const recommendationOptions = {
         ...remembered,
+        ...(checksServiceAvailability ? { allowCategoryMatches: true } : {}),
         ...(refersToPrevious
           ? {
               contextTerms: previousContext.serviceNames,
               referencePrice: previousContext.referencePrice,
-              reuseContext: wantsProvider || intent === 'PRICE_INQUIRY',
+              reuseContext: wantsProvider || checksServiceAvailability || intent === 'PRICE_INQUIRY',
             }
           : {}),
         ...(allowContextualModelTerms
@@ -462,15 +591,16 @@ export class AiConsultationService {
       };
       // This is a catalog query, not a fabricated card. A general makeup repair
       // should not match bridal or photo packages with a different purpose.
-      const lookupTopic =
-        makeupRepair &&
+      const lookupTopic = nailDesignTopic ??
+        (makeupRepair &&
         !request.query.actions.length &&
         (offerMakeupRedo || wantsProvider) &&
         !refersToPrevious
           ? parseConsultationRequest('Trang điểm đi tiệc')
-          : wantsProvider && !hasExplicitQuery && !refersToPrevious
+          : (wantsProvider || checksServiceAvailability) &&
+              !hasExplicitQuery && !refersToPrevious
             ? recentTopic
-            : undefined;
+            : undefined);
       const lookupRequest = lookupTopic
         ? { ...request, query: lookupTopic.query, explicit: true }
         : request;
@@ -479,47 +609,42 @@ export class AiConsultationService {
           ? []
           : selectedFromCard
             ? [selectedFromCard]
-            : shouldResolveServices
-              ? await this.recommendations.services(
-                  searchTerms,
-                  lookupRequest,
-                  recommendationOptions,
-                )
-              : [];
+            : occasionService
+              ? [occasionService]
+              : shouldResolveServices
+                ? await this.recommendations.services(
+                    searchTerms,
+                    lookupRequest,
+                    recommendationOptions,
+                  )
+                : [];
       if (
-        !services.length &&
-        !needsModel &&
-        !onTopicAdvice &&
-        !paused &&
-        !selectedFromCard &&
-        hasExplicitQuery &&
-        intent !== 'OUT_OF_SCOPE'
+        canOfferService &&
+        !occasionService &&
+        !nailDesignTopic &&
+        !checksServiceAvailability &&
+        !hasExplicitQuery &&
+        !refersToPrevious
       ) {
-        // Fast-path requests that fail catalog lookup still deserve useful consultation.
-        // Ground the fallback in the same active catalog, without silently substituting an offering.
-        const candidates = await this.loadModelCatalog(catalogTokens, true);
-        answer = await this.gemini.analyze(
-          this.formatModelHistory(history.slice().reverse(), request),
-          candidates,
+        const names = searchTerms.map(normalizeName);
+        const namedMatches = services.filter((item) =>
+          names.includes(normalizeName(item.name)),
         );
-        needsModel = true;
-        if (answer && answer.intent !== 'OUT_OF_SCOPE') {
-          intent = 'CONSULTATION';
-          wantsProvider = false;
-          stage = answer.stage;
-          copy = readModelCopy(answer);
+        if (
+          namedMatches.length ||
+          answer?.recommendations?.some((item) => item.relationship === 'EXACT')
+        ) {
+          services = namedMatches;
         }
       }
       if (
         !services.length &&
         !paused &&
         !makeupRepair &&
+        !checksServiceAvailability &&
         canOfferService &&
         (!copy.followUp || Boolean(answer?.recommendations?.length)) &&
-        intent === 'CONSULTATION' &&
-        hasExplicitQuery &&
-        stage !== 'RAPPORT' &&
-        stage !== 'DISCOVERY'
+        hasExplicitQuery
       ) {
         services = await this.recommendations.services(searchTerms, request, {
           ...remembered,
@@ -580,19 +705,59 @@ export class AiConsultationService {
         if (offered) services = [offered];
         else if (lookupTopic) services = services.slice(0, 1);
       }
+      if (canOfferService) services = services.slice(0, 2);
       const resolvedServices = services;
-      const sanitizedReply = copy.reply;
+      if (checksServiceAvailability) {
+        copy.reply =
+          services.length === 1
+            ? `Lambe hiện có gói ${services[0].name} phù hợp với nhu cầu của bạn.`
+            : services.length > 1
+              ? 'Lambe hiện có dịch vụ phù hợp với yêu cầu của bạn. Bạn có thể xem chi tiết bên dưới.'
+              : 'Lambe hiện chưa có dịch vụ khớp với yêu cầu này.';
+      }
+      if (canOfferService && requestsOptions && services.length)
+        copy.followUp = null;
+      const modelUnavailable =
+        needsModel &&
+        !occasionMakeupAdvice &&
+        !requestedServiceUnavailable &&
+        (!answer || (!copy.reply && !copy.followUp && !services.length));
+      if (canOfferService && !copy.reply && !copy.followUp) {
+        if (services.length) {
+          copy.reply =
+            services[0].fitReason ||
+            `Bạn có thể cân nhắc ${services[0].name} cho nhu cầu này.`;
+        } else if (requestsOptions) {
+          copy.reply =
+            'Mình chưa tìm được dịch vụ phù hợp trong danh mục Lambe. Bạn muốn ưu tiên điều gì để mình kiểm tra lại?';
+        }
+      }
       const previousOffers = sameTopic ? sourceContext.offeredServiceIds : [];
-      if (intent === 'CONSULTATION' && !requestsOptions) {
+      if (
+        intent === 'CONSULTATION' &&
+        !requestsOptions &&
+        !checksServiceAvailability
+      ) {
         services = services.filter((item) => !previousOffers.includes(item.id));
       }
       if (intent === 'CONSULTATION' && !conversationReply)
         copy.reply = withoutBookingPrompt(copy.reply);
-      if (offerMakeupRedo && services.length) {
-        copy.softNudge =
-          'Nếu cần làm lại makeup sớm, mình có thể kiểm tra chuyên viên Lambe gần địa điểm bạn chọn.';
-        copy.reply = `${copy.reply} ${copy.softNudge}`.trim();
+      if (
+        occasionService &&
+        services.length &&
+        !normalizeName(copy.reply).includes(normalizeName(occasionService.name))
+      ) {
+        copy.reply = `${copy.reply} Lambe có gói ${occasionService.name}. Bạn có thể dặn chuyên viên chọn màu son hợp trang phục.`;
       }
+      if (nailAdvice && services.length) {
+        copy.reply = `${copy.reply} Lambe có gói ${services[0].name} phù hợp với kiểu này.`;
+      }
+      const bookingInvitation =
+        offerMakeupRedo && services.length
+          ? 'Nếu cần làm lại makeup sớm, mình có thể kiểm tra chuyên viên Lambe gần địa điểm bạn chọn.'
+          : undefined;
+      if (bookingInvitation)
+        copy.reply = `${copy.reply} ${bookingInvitation}`.trim();
       if (
         intent === 'CONSULTATION' &&
         !copy.reply &&
@@ -604,7 +769,7 @@ export class AiConsultationService {
         );
       }
       const previousSelection =
-        !hasExplicitQuery && continuesProviderFlow
+        !hasExplicitQuery && wantsProvider && refersToPrevious
           ? previousContext.selectedServiceId
           : undefined;
       const selectedId = selectedFromCard?.id ?? previousSelection;
@@ -632,16 +797,15 @@ export class AiConsultationService {
       const unresolved =
         !paused &&
         !makeupRepair &&
+        !checksServiceAvailability &&
+        !requestedServiceUnavailable &&
         !resolvedServices.length &&
         canOfferService &&
         Boolean(copy.reply) &&
         hasExplicitQuery &&
-        !copy.followUp &&
-        stage !== 'RAPPORT' &&
-        stage !== 'DISCOVERY';
+        !copy.followUp;
       const outcome = buildConsultationOutcome({
         intent,
-        stage,
         wantsProvider,
         needsLocation,
         needsBookingTime,
@@ -656,7 +820,7 @@ export class AiConsultationService {
             ? `${copy.reply}\n\nMình chưa tìm được dịch vụ khớp với yêu cầu này trong danh mục đang kiểm tra. Nếu bạn muốn, mình có thể tư vấn thêm theo mục tiêu của bạn.`
             : copy.reply,
         safeFollowUp: copy.followUp,
-        safeSoftNudge: copy.softNudge,
+        bookingInvitation,
         services,
         providersCount: providers.length,
         requiresServiceSelection,
@@ -712,15 +876,7 @@ export class AiConsultationService {
         followUpQuestion: outcome.followUpQuestion,
         conversionPrompt: outcome.conversionPrompt,
         nextAction: outcome.nextAction,
-        degradedMode:
-          discoveryDegraded ||
-          (needsModel &&
-            (!answer ||
-              !copy.reply ||
-              sanitizedReply !== answer.reply ||
-              copy.followUp !== (answer.followUpQuestion ?? null) ||
-              (Boolean(answer.softNudge) &&
-                copy.softNudge !== answer.softNudge))),
+        degradedMode: discoveryDegraded || modelUnavailable,
         citations:
           intent !== 'OUT_OF_SCOPE' && copy.reply
             ? (answer?.citations ?? []).filter((item) =>
@@ -751,8 +907,28 @@ export class AiConsultationService {
     }
   }
 
-  private async loadModelCatalog(tokens: string[], fallback = false) {
-    const query = {
+  private async describeCatalog(greeting: boolean): Promise<string> {
+    const categories = await this.prisma.serviceCategory.findMany({
+      where: { status: 'ACTIVE', services: { some: { status: 'ACTIVE' } } },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      ...(greeting ? { take: 3 } : {}),
+      select: { name: true },
+    });
+    const names = new Intl.ListFormat('vi', { type: 'conjunction' }).format(
+      categories.map(({ name }) => name),
+    );
+    if (greeting) {
+      return names
+        ? `Chào bạn! Lambe có các nhóm dịch vụ như ${names}. Bạn đang muốn mình tư vấn về điều gì?`
+        : 'Chào bạn! Bạn đang muốn mình tư vấn gì về làm đẹp?';
+    }
+    return names
+      ? `Lambe hiện có dịch vụ thuộc các nhóm ${names}. Bạn muốn xem nhóm nào?`
+      : 'Lambe hiện chưa có dịch vụ đang hoạt động trong danh mục.';
+  }
+
+  private async loadModelCatalog(tokens: string[]) {
+    const items = await this.prisma.service.findMany({
       where: {
         status: 'ACTIVE',
         category: { status: 'ACTIVE' },
@@ -760,25 +936,13 @@ export class AiConsultationService {
           ? {
               OR: tokens.flatMap((token) => {
                 const name = { normalizedName: { contains: token } };
-                return fallback ? [name] : [name, { category: name }];
+                return [name, { category: name }];
               }),
             }
           : {}),
       },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      take: fallback ? 80 : 100,
-    } satisfies Prisma.ServiceFindManyArgs;
-    if (fallback) {
-      const items = await this.prisma.service.findMany({
-        ...query,
-        select: { name: true, description: true },
-      });
-      return items.map(({ name, description }) =>
-        description ? { name, description: description.slice(0, 240) } : name,
-      );
-    }
-    const items = await this.prisma.service.findMany({
-      ...query,
+      take: 30,
       select: {
         name: true,
         description: true,
@@ -807,7 +971,7 @@ export class AiConsultationService {
   private formatModelHistory(
     history: Parameters<AiConsultationService['formatHistoryTurn']>[0][],
     request: ConsultationRequest,
-    context?: {
+    context: {
       budget: { min?: number; max?: number };
       exclusions: string[];
       safetyHold: boolean;
@@ -816,7 +980,7 @@ export class AiConsultationService {
   ) {
     return history.map((turn, index) => {
       const formatted = this.formatHistoryTurn(turn, request);
-      if (!context || index !== history.length - 1 || formatted.role !== 'user')
+      if (index !== history.length - 1 || formatted.role !== 'user')
         return formatted;
       const facts = [
         context.budget.min !== undefined
@@ -1040,10 +1204,6 @@ export class AiConsultationService {
     if (typeof followUp === 'string' && followUp.trim()) {
       parts.push(followUp.trim());
     }
-    const nudge = turn.result.conversionPrompt;
-    if (typeof nudge === 'string' && nudge.trim()) {
-      parts.push(nudge.trim());
-    }
     return { role: turn.role, text: redactForGemini(parts.join('\n')) };
   }
 
@@ -1053,7 +1213,7 @@ export class AiConsultationService {
         nextAction: null,
         serviceNames: [] as string[],
         offeredServiceIds: [] as string[],
-        askedFollowUp: false,
+        followUpQuestion: undefined as string | undefined,
         referencePrice: undefined,
         selectedServiceId: undefined as string | undefined,
         budget: {} as { min?: number; max?: number },
@@ -1090,9 +1250,10 @@ export class AiConsultationService {
     return {
       nextAction:
         typeof value.nextAction === 'string' ? value.nextAction : null,
-      askedFollowUp:
-        typeof value.followUpQuestion === 'string' &&
-        Boolean(value.followUpQuestion.trim()),
+      followUpQuestion:
+        typeof value.followUpQuestion === 'string'
+          ? value.followUpQuestion.trim() || undefined
+          : undefined,
       selectedServiceId:
         typeof value.selectedServiceId === 'string'
           ? value.selectedServiceId

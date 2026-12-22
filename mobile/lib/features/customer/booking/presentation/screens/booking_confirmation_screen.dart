@@ -3,6 +3,7 @@ import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.da
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
@@ -427,9 +428,9 @@ class _BookingConfirmationScreenState
                   child: ElevatedButton(
                     onPressed: canSubmit ? () => _submitOrder(draft) : null,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F766E),
+                      backgroundColor: AppColors.primaryContainer,
                       disabledBackgroundColor: const Color(0xFFE2E8F0),
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onPrimary,
                       disabledForegroundColor: const Color(0xFF94A3B8),
                       elevation: 0,
                       shape: RoundedRectangleBorder(

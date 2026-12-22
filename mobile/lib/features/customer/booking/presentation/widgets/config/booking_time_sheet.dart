@@ -157,6 +157,10 @@ class _BookingTimeSheetState extends State<_BookingTimeSheet> {
                       type: _type,
                       scheduledAt: isScheduled ? selected : null,
                     )),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primaryContainer,
+                foregroundColor: AppColors.onPrimary,
+              ),
               child: const Text('Tìm chuyên viên'),
             ),
           ],

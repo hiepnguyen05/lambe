@@ -165,8 +165,12 @@ class _ProviderCard extends StatelessWidget {
                   child: const Text('Xem hồ sơ'),
                 ),
                 if (onBook != null)
-                  FilledButton.tonal(
+                  FilledButton(
                     onPressed: onBook,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryContainer,
+                      foregroundColor: AppColors.onPrimary,
+                    ),
                     child: const Text('Chọn chuyên viên'),
                   ),
               ],

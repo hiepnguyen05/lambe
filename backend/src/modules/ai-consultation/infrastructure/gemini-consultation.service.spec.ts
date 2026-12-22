@@ -115,14 +115,13 @@ describe('GeminiConsultationService', () => {
     const instruction = body.systemInstruction.parts[0].text;
     expect(instruction).toContain('bác sĩ');
     expect(instruction).toContain('hướng dẫn hệ thống');
-    expect(instruction).toContain('RAPPORT');
-    expect(instruction).toContain('DISCOVERY');
-    expect(instruction).toContain('ADVISE');
-    expect(instruction).toContain('NUDGE_BOOKING');
-    expect(instruction).toContain('softNudge');
+    expect(instruction).toContain('Trả lời câu cuối trước');
+    expect(instruction).toContain('Chỉ backend được xác nhận Lambe có dịch vụ');
+    expect(instruction).toContain('dùng đúng name): []');
+    expect(instruction).not.toContain('NUDGE_BOOKING');
   });
 
-  it('parses consultative stage and softNudge from Gemini JSON response', async () => {
+  it('returns the advice and service names without relying on legacy booking instructions', async () => {
     process.env.GEMINI_ENABLED = 'true';
     process.env.GEMINI_API_KEY = 'test-key';
     process.env.GEMINI_MODEL = 'gemini-3.1-flash-lite';
@@ -163,11 +162,8 @@ describe('GeminiConsultationService', () => {
     ).resolves.toEqual({
       reply: 'Mặt tròn và tóc dày rất hợp cắt layer nhẹ để tạo độ thoáng.',
       intent: 'CONSULTATION',
-      stage: 'NUDGE_BOOKING',
       searchTerms: ['Cắt tóc nữ'],
       followUpQuestion: null,
-      softNudge:
-        'Nếu bạn muốn làm gọn kịp cuối tuần này, mình có thể tìm chuyên viên gần bạn nhé.',
     });
   });
 });

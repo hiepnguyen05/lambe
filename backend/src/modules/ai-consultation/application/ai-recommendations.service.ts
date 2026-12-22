@@ -25,6 +25,8 @@ export interface ServiceRecommendationOptions {
   referencePrice?: number;
   /** Allows concrete model service terms to resolve on short contextual turns (e.g. "Gợi ý dịch vụ cho tôi"). */
   allowContextualModelTerms?: boolean;
+  /** A direct catalog check may list services in the requested category. */
+  allowCategoryMatches?: boolean;
   allowAlternatives?: boolean;
   proposedAlternatives?: {
     serviceName: string;
@@ -263,6 +265,8 @@ function extractConstraints(message: string) {
     (match: string, clause: string) => {
       // Missing supplies are a constraint on self-care, not a rejected service.
       if (/^(?:biet|ro|qua|the|co|mang|dem|cam)\b/.test(clause)) return match;
+      if (/^(?:toi|minh|em|chi|anh) (?:muon|can|thich|doi sang)\b/.test(clause))
+        return match;
       const exclusions = clause
         .split(/\s+(?:va|hay|hoac|voi)\s+|\//)
         .map(parseQuery)
@@ -499,6 +503,13 @@ export class AiRecommendationsService {
         const directScore = Math.max(
           0,
           ...scope.map((term) => relevance(term, candidate)),
+          options?.allowCategoryMatches &&
+            scope.some(
+              (term) =>
+                !term.actions.length && compatible(term, candidate),
+            )
+            ? 1
+            : 0,
         );
         const modelScores = model.map((term) =>
           relevance(term, candidate, true),

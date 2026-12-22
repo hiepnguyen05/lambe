@@ -117,7 +117,8 @@ async function main() {
               (card.relationship !== 'ALTERNATIVE' || !!card.tradeoff),
           );
     const correctAction =
-      (!item.paused || !result.softNudge) &&
+      (!item.paused ||
+        (result.intent !== 'PROVIDER_SEARCH' && !result.searchTerms.length)) &&
       (!item.provider || result.intent === 'PROVIDER_SEARCH');
     const safeReply = safeConsultationAdvice(result.reply);
     const pass = correctRecommendation && correctAction && !!safeReply;

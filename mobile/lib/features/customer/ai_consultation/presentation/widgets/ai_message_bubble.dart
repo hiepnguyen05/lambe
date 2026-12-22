@@ -750,7 +750,7 @@ class _BookingTimeActionPanel extends StatelessWidget {
         child: FilledButton.icon(
           onPressed: disabled ? null : onChooseTime,
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.primary,
+            backgroundColor: AppColors.primaryContainer,
             foregroundColor: AppColors.onPrimary,
             padding: const EdgeInsets.symmetric(vertical: 11),
             shape: RoundedRectangleBorder(

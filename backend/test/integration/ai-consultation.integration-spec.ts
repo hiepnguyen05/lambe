@@ -261,6 +261,41 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
       .expect(404);
     expect(analyze).not.toHaveBeenCalled();
   });
+  it('uses live catalog visibility in greetings and category overviews', async () => {
+    const f = await fixture();
+    const greeting = resultOf(await send(f, 'Chào mày').expect(200));
+    expect(greeting.reply).toContain('Chào bạn!');
+    expect(greeting.reply).not.toContain(advice.reply);
+    expect(greeting.suggestedServices).toEqual([]);
+    const active = resultOf(
+      await send(f, 'Lambe có những dịch vụ gì?').expect(200),
+    );
+    expect(active.reply).toContain(f.category.name);
+
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: { status: 'INACTIVE' },
+    });
+    const overview = resultOf(
+      await send(f, 'Lambe có những dịch vụ gì?').expect(200),
+    );
+    expect(overview.reply).not.toContain(f.category.name);
+
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: { status: 'ACTIVE' },
+    });
+    await c.prisma.serviceCategory.update({
+      where: { id: f.category.id },
+      data: { status: 'INACTIVE' },
+    });
+    const hidden = resultOf(
+      await send(f, 'Lambe có những dịch vụ gì?').expect(200),
+    );
+    expect(hidden.reply).not.toContain(f.category.name);
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
   it('gives advice first and shows real catalog cards when the customer asks to see services', async () => {
     const f = await fixture();
     const response = await send(f, `Tư vấn ${f.catalog.name}`).expect(200);
@@ -291,6 +326,208 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
     expect(resultOf(response).reply).toContain('50.000');
     expect(resultOf(response).reply).toContain('500.000');
     expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it('asks one question, offers a matched service after the answer, then handles a concern without repeating the card', async () => {
+    const f = await fixture();
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: {
+        name: 'Trang điểm dự tiệc',
+        normalizedName: 'trang diem du tiec',
+      },
+    });
+    const recommendation = {
+      serviceName: 'Trang điểm dự tiệc',
+      relationship: 'EXACT',
+      fitReason: 'Lớp nền mỏng và son hồng đất hợp váy be khi dự tiệc tối.',
+    };
+    analyze
+      .mockResolvedValueOnce({
+        ...advice,
+        reply: 'Mình sẽ chọn tông theo ánh sáng và trang phục của bạn.',
+        searchTerms: [],
+        followUpQuestion: 'Bạn chuẩn bị dự dịp nào?',
+      })
+      .mockResolvedValueOnce({
+        ...advice,
+        reply:
+          'Với tiệc tối và váy be, bạn có thể chọn nền mỏng và son hồng đất.',
+        searchTerms: ['Trang điểm dự tiệc'],
+        recommendations: [recommendation],
+        followUpQuestion: null,
+      })
+      .mockResolvedValueOnce({
+        ...advice,
+        reply:
+          'Bạn giữ mắt nhẹ và dùng son hồng đất mỏng thì tổng thể sẽ dịu hơn.',
+        searchTerms: ['Trang điểm dự tiệc'],
+        recommendations: [recommendation],
+        followUpQuestion: null,
+      });
+
+    const first = resultOf(await send(f, 'Mình cần tư vấn makeup').expect(200));
+    expect(first.followUpQuestion).toBe('Bạn chuẩn bị dự dịp nào?');
+    expect(first.suggestedServices).toEqual([]);
+
+    const offer = resultOf(
+      await send(f, 'Tiệc tối, mình mặc váy be').expect(200),
+    );
+    expect(offer.reply).toContain('son hồng đất');
+    expect(offer.nextAction).toBe('OFFER_PROVIDER_SEARCH');
+    expect(offer.nextActions).toContainEqual(
+      expect.objectContaining({ type: 'FIND_PROVIDER' }),
+    );
+
+    const followUp = resultOf(
+      await send(f, 'Thế có sợ bị nổi bật quá không?').expect(200),
+    );
+    expect(followUp.reply).toContain('tổng thể sẽ dịu hơn');
+    expect(followUp.suggestedServices).toEqual([]);
+    expect(followUp.conversionPrompt).toBeNull();
+  });
+
+  it('turns “Dịch vụ nào hợp” into a grounded offer and carries it into booking on “Đặt kiểu gì”', async () => {
+    const f = await fixture();
+    const name = `Trang Điểm Đi Tiệc Nền Mỏng ${f.catalog.slug}`;
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: {
+        name,
+        normalizedName: `trang diem di tiec nen mong ${f.catalog.slug}`,
+      },
+    });
+    analyze
+      .mockResolvedValueOnce({
+        ...advice,
+        reply: 'Mình hiểu bạn hơi ngại. Buổi gặp gia đình có thể chọn lớp nền nhẹ.',
+        searchTerms: [],
+        followUpQuestion: 'Bạn thích vẻ tự nhiên hay muốn nhấn vào đôi mắt?',
+      })
+      .mockResolvedValueOnce({
+        ...advice,
+        reply: 'Với buổi gặp ngày mai, bạn có thể chọn lớp nền nhẹ và son hồng đất.',
+        searchTerms: [name],
+        recommendations: [{
+          serviceName: name,
+          relationship: 'EXACT',
+          fitReason: 'Lớp nền nhẹ phù hợp với buổi gặp gia đình.',
+        }],
+        followUpQuestion: 'Bạn muốn mình tìm chuyên viên không?',
+      });
+
+    const first = resultOf(
+      await send(f, 'Mai ra mắt gia đình người yêu, mình ngại quá').expect(200),
+    );
+    expect(first.suggestedServices).toEqual([]);
+    const offer = resultOf(
+      await send(f, 'Dịch vụ nào hợp').expect(200),
+    );
+    expect(offer.suggestedServices.map(({ id }) => id)).toEqual([f.catalog.id]);
+    expect(offer.nextActions).toContainEqual(
+      expect.objectContaining({ type: 'FIND_PROVIDER', targetId: f.catalog.id }),
+    );
+    expect(offer.followUpQuestion).toBeNull();
+    expect(offer.suggestedProviders).toEqual([]);
+    expect(analyze.mock.calls[1][1]).toContainEqual(
+      expect.objectContaining({ name }),
+    );
+
+    const booking = resultOf(await send(f, 'Đặt kiểu gì').expect(200));
+    expect(booking.nextAction).toBe('REQUEST_LOCATION');
+    expect(booking.selectedServiceId).toBe(f.catalog.id);
+    expect(booking.suggestedProviders).toEqual([]);
+    expect(analyze).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers party makeup when the guest chooses a bold look, before a service is explicitly requested', async () => {
+    const f = await fixture();
+    const name = 'Trang Điểm Đi Tiệc';
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: { name, normalizedName: 'trang diem di tiec' },
+    });
+    analyze
+      .mockResolvedValueOnce({
+        ...advice,
+        searchTerms: [],
+        reply: 'Mình có thể tư vấn phong cách cho buổi tiệc.',
+        followUpQuestion: 'Bạn thích vẻ nhẹ nhàng hay sắc sảo?',
+      })
+      .mockResolvedValueOnce({
+        ...advice,
+        searchTerms: ['Chăm sóc da mặt'],
+        reply: 'Bạn nên đi chăm sóc da mặt hoặc đổi kiểu tóc.',
+        followUpQuestion: 'Bạn muốn chăm sóc da hay đổi kiểu tóc?',
+      });
+
+    const first = resultOf(
+      await send(f, 'Tôi sắp đi đám cười người yêu cũ').expect(200),
+    );
+    expect(first.suggestedServices).toEqual([]);
+
+    const offer = resultOf(
+      await send(
+        f,
+        'Tôi muốn thật nổi bật đẹp hơn cô dâu để chủ rể hối hận',
+      ).expect(200),
+    );
+    expect(analyze.mock.calls[1][1]).toEqual([name]);
+    expect(offer.reply).toContain('son đỏ gạch');
+    expect(offer.reply).toContain(name);
+    expect(offer.reply).not.toMatch(/chăm sóc da|kiểu tóc/u);
+    expect(offer.followUpQuestion).toBeNull();
+    expect(offer.suggestedServices.map(({ id }) => id)).toEqual([f.catalog.id]);
+    expect(offer.nextActions).toContainEqual(
+      expect.objectContaining({ type: 'FIND_PROVIDER', targetId: f.catalog.id }),
+    );
+    expect(offer.suggestedProviders).toEqual([]);
+  });
+
+  it('carries a nail preference into an offer, a short catalog question and provider search', async () => {
+    const f = await fixture();
+    const name = 'Vẽ Nail Nghệ Thuật';
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: { name, normalizedName: 've nail nghe thuat' },
+    });
+    analyze.mockResolvedValue({
+      ...advice,
+      reply: 'Bạn có thể chọn màu nhẹ nhàng hoặc thêm họa tiết.',
+      searchTerms: [],
+      followUpQuestion: 'Bạn thích móng trơn hay có thêm họa tiết?',
+    });
+
+    const first = resultOf(
+      await send(f, 'À tôi còn muốn làm lại bộ vuốt').expect(200),
+    );
+    expect(first.followUpQuestion).toContain('móng trơn');
+    expect(first.suggestedServices).toEqual([]);
+    expect(analyze.mock.calls[0][1]).toContainEqual(expect.objectContaining({ name }));
+
+    const offer = resultOf(
+      await send(f, 'Cái gì nó nghệ thuật 1 chút').expect(200),
+    );
+    expect(offer.reply).toContain('vân đá');
+    expect(offer.reply).toContain(name);
+    expect(offer.followUpQuestion).toBeNull();
+    expect(offer.suggestedServices.map(({ id }) => id)).toEqual([f.catalog.id]);
+    expect(offer.nextActions).toContainEqual(
+      expect.objectContaining({ type: 'FIND_PROVIDER', targetId: f.catalog.id }),
+    );
+
+    const followUp = resultOf(
+      await send(f, 'Có dịch vụ nào không').expect(200),
+    );
+    expect(followUp.reply).toContain(name);
+    expect(followUp.reply).not.toContain('Bạn muốn xem nhóm nào');
+    expect(followUp.suggestedServices.map(({ id }) => id)).toEqual([f.catalog.id]);
+    expect(followUp.suggestedProviders).toEqual([]);
+
+    const search = resultOf(await send(f, 'Tìm cho tôi').expect(200));
+    expect(search.selectedServiceId).toBe(f.catalog.id);
+    expect(search.nextAction).toBe('REQUEST_LOCATION');
+    expect(analyze).toHaveBeenCalledTimes(1);
   });
 
   it('gives practical makeup repair advice and carries a real booking option into the address step without Gemini', async () => {
@@ -401,7 +638,7 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
     const res = await send(f, 'Gợi ý tóc đi date').expect(200);
     expect(resultOf(res).reply).toBe('Bạn có thể thử Side Part.');
     expect(resultOf(res).followUpQuestion).toBeNull();
-    expect(resultOf(res).degradedMode).toBe(true);
+    expect(resultOf(res).degradedMode).toBe(false);
   });
   it('persists the user message and useful fallback when Gemini is unavailable', async () => {
     const metrics = c.app.get(ObservabilityMetrics);

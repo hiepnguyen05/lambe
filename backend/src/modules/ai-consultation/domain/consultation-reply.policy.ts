@@ -5,12 +5,43 @@ const BOOKING_GUIDANCE =
 
 function asksHowToBook(text: string): boolean {
   return (
-    /\b(?:dat lich|dat hen|dat dich vu|book lich)\b/u.test(text) &&
-    /\b(?:cach|huong dan|lam sao|the nao|kieu gi|o dau|sai khong|duoc khong|on khong)\b/u.test(
-      text,
-    ) &&
-    !/\b(?:dich vu nao|nen dat lich nao)\b/u.test(text)
+    asksToStartBooking(text) ||
+    (/\b(?:dat lich|dat hen|dat dich vu|book lich)\b/u.test(text) &&
+      /\b(?:cach|huong dan|lam sao|the nao|kieu gi|o dau|sai khong|duoc khong|on khong)\b/u.test(
+        text,
+      ) &&
+      !/\b(?:dich vu nao|nen dat lich nao)\b/u.test(text))
   );
+}
+
+export function asksToStartBooking(text: string): boolean {
+  return /^(?:(?:the |vay )?dat(?: lich)? (?:kieu gi|the nao|nhu the nao|ra sao|lam sao)|(?:lam sao de dat|cach dat)(?: lich)?)(?: vay| a)?[.!?,… ]*$/u.test(
+    normalizeName(text),
+  );
+}
+
+export function asksToFindOfferedProvider(text: string): boolean {
+  return /^(?:tim|kiem) (?:cho|giup) (?:toi|minh|em|chi)(?: voi| nhe| di)?[.!?,… ]*$/u.test(
+    normalizeName(text),
+  );
+}
+
+export function acknowledgeAdvice(
+  text: string,
+  previousQuestion?: string,
+): string | null {
+  const current = normalizeName(text).replace(/[.!?,…]+$/u, '').trim();
+  if (/^(?:tot|hay lam|cam on(?: ban| nhieu)?)$/u.test(current))
+    return 'Nếu cần tư vấn thêm, bạn cứ nói mình nhé.';
+  if (/^(?:a )?(?:the a|vay a|ra vay|hieu roi)$/u.test(current))
+    return 'Đúng rồi bạn.';
+  if (!/^(?:ok(?:ay)?|duoc(?: nhe| nha)?|dc|u|um|uh|uhm)$/u.test(current))
+    return null;
+  if (!previousQuestion) return 'Ừ, bạn cứ nói mình nếu cần thêm nhé.';
+  const question = normalizeName(previousQuestion);
+  if (/\bhay\b/u.test(question) && !/\bhay khong\b/u.test(question))
+    return 'Bạn thích phương án nào trong hai lựa chọn đó hơn?';
+  return null;
 }
 
 export function replyToConversationCue(
@@ -20,6 +51,8 @@ export function replyToConversationCue(
   const current = normalizeName(text)
     .replace(/[.!?,…]+$/u, '')
     .trim();
+  if (/^(?:cam on(?: ban| nhieu)?|thanks|thank you)$/u.test(current))
+    return 'Không có gì nhé.';
   if (
     /^(?:e[, ]+)?(?:nghe (?:toi|minh) noi|(?:ban )?khong nghe (?:toi|minh) noi(?: a)?|(?:toi|minh) co y dinh (?:the nay|nhu nay)|doi (?:toi|minh) noi het)(?: voi| nhe)?$/u.test(
       current,
@@ -51,9 +84,84 @@ export function replyToConversationCue(
 
 export function asksForServiceOptions(text: string): boolean {
   const request = normalizeName(text);
-  return /\b(?:(?:goi y|cho xem|chon|so sanh|co) (?:giup (?:toi|minh) )?(?:loai )?dich vu|dich vu nao|phuong an (?:khac|re hon)|loai nao (?:khac|re hon)|re hon)\b/u.test(
+  return /\b(?:(?:goi y|cho xem|xem lai|chon|so sanh|co) (?:giup (?:toi|minh) )?(?:loai )?dich vu|dich vu nao|phuong an (?:khac|re hon)|loai nao (?:khac|re hon)|re hon)\b/u.test(
     request,
   );
+}
+
+export function asksForCatalogOverview(
+  text: string,
+  hasCurrentTopic = false,
+): boolean {
+  const request = normalizeName(text).replace(/[.!?,…]+$/u, '').trim();
+  if (
+    hasCurrentTopic &&
+    !/\b(?:nhung dich vu|cac dich vu|danh sach|danh muc|tat ca)\b/u.test(request)
+  ) return false;
+  return /^(?:(?:hien (?:tai|gio) )?(?:(?:ben (?:lambe|minh|ban|nay|day)|lambe|app) )?(?:hien (?:tai|gio) )?co (?:nhung |cac |tat ca )?(?:danh muc |loai )?dich vu (?:gi|nao)(?: vay| the| a| khong)?|(?:cho (?:minh|toi) )?xem (?:danh sach|danh muc|tat ca) dich vu)$/u.test(
+    request,
+  );
+}
+
+export function asksAboutServiceAvailability(text: string): boolean {
+  const request = normalizeName(text);
+  return (
+    !/\b(?:lam duoc the|nhu the|nhu vay|the nay|the do)\b/u.test(request) &&
+    /(?:\b(?:ben (?:lambe|minh|ban|nay|day)|lambe|app) (?:hien tai |hien gio )?co\b|^co (?:dich vu|lam|nhan lam|cung cap)\b).+\b(?:khong|ko)(?: a| vay| the)?[.!?,… ]*$/u.test(
+      request,
+    )
+  );
+}
+
+export function asksForAdviceOnly(text: string): boolean {
+  return /\b(?:(?:tu van|goi y) (?:kieu toc|toc|mau nail|tone|tong mau)|co nen|co so|lieu co|co bi|duoc khong|co lau khong|bao lau|cach (?:tu lam|giu nep|cham soc|dam lai)|co sexy|the nao de)\b/u.test(
+    normalizeName(text),
+  );
+}
+
+export function nailDesignAdvice(text: string): string | null {
+  const request = normalizeName(text);
+  if (
+    asksForAdviceOnly(text) ||
+    /\bkhong (?:muon |thich |can )?(?:lam |ve |qua )?(?:nail |mong )?(?:nghe thuat|hoa tiet|van da)\b/u.test(request) ||
+    !/\b(?:nghe thuat|hoa tiet|van da|la vang|mau loang)\b/u.test(request)
+  ) return null;
+  return 'Nếu thích bộ móng có điểm nhấn, bạn có thể chọn nền nude và vẽ vân đá trên một hoặc hai móng. Các móng còn lại giữ màu trơn để tổng thể vẫn nhẹ nhàng.';
+}
+
+export function asksOnlyAboutOccasion(text: string): boolean {
+  return /^(?:(?:sap|gan|den|toi) tet(?: roi| nua roi)?|tet (?:sap toi|den roi|roi))[.!?,… ]*$/u.test(
+    normalizeName(text),
+  );
+}
+
+export function partyMakeupAdvice(
+  text: string,
+  recentUserTexts: string[],
+): string | null {
+  const latest = normalizeName(text);
+  const turns = [latest, ...recentUserTexts.map(normalizeName)];
+  const occasion = turns.some((turn) =>
+    /\b(?:dam cuoi|an cuoi|du tiec|di tiec|tiec toi|du gala|di su kien|ra mat gia dinh)\b/u.test(
+      turn,
+    ),
+  );
+  if (
+    !occasion ||
+    turns.some((turn) =>
+      /\b(?:la co dau|lam co dau|dam cuoi cua (?:toi|minh|em))\b/u.test(turn),
+    )
+  ) return null;
+
+  const boldLook = /\b(?:noi bat|ruc ro|sac sao|an tuong|dep hon co dau)\b/u;
+  if (
+    /\bkhong (?:muon |can |thich )?(?:qua |that )?(?:noi bat|ruc ro|sac sao|an tuong)\b/u.test(latest) ||
+    !boldLook.test(latest) ||
+    !(/\b(?:muon|thich|chon|uu tien)\b/u.test(latest) ||
+      /^(?:that |kieu |phong cach )?(?:noi bat|ruc ro|sac sao|an tuong)\b/u.test(latest))
+  ) return null;
+
+  return 'Để nổi bật khi dự tiệc, bạn có thể thử tông đồng ánh nhũ nhẹ ở mắt, eyeliner mảnh và son đỏ gạch. Nền mỏng sẽ giúp tổng thể vẫn thanh lịch.';
 }
 
 export function expressesServiceIntent(text: string): boolean {
@@ -65,7 +173,7 @@ export function expressesServiceIntent(text: string): boolean {
   ) {
     return false;
   }
-  return /(?:^|\b(?:muon|can|dinh) (?:lam |duoc )?)(?:cat|uon|nhuom|tao kieu|son gel|thao gel|trang diem|makeup|massage|goi dau|cham soc da|nail|mong|noi mi|uon mi)\b/u.test(
+  return /(?:^|\b(?:muon|can|dinh) (?:duoc )?)(?:lam (?:lai )?(?:bo )?(?:toc|mong|nail|vuot)|(?:lam )?(?:cat|uon|nhuom|tao kieu|son gel|thao gel|trang diem|makeup|massage|goi dau|cham soc da|nail|mong|noi mi|uon mi))\b/u.test(
     request,
   );
 }
@@ -81,6 +189,12 @@ export function withoutBookingPrompt(reply: string): string {
     )
     .join(' ')
     .trim();
+}
+
+export function isBookingQuestion(text: string): boolean {
+  return /\b(?:(?:tim|kiem|xem|chon|goi|ket noi|gioi thieu) (?:giup )?(?:[a-z]+ ){0,3}(?:tho|chuyen vien|salon)|dat (?:lich|hen|dich vu)|(?:quan|phuong|khu vuc|dia chi|vi tri) (?:nao|o dau)|o dau de (?:minh |ban )?tim)\b/u.test(
+    normalizeName(text),
+  );
 }
 
 export function asksAboutDuration(text: string): boolean {
@@ -163,14 +277,13 @@ export function normalizeConsultationText(
 
 export interface ConsultationOutcomeInput {
   intent: 'CONSULTATION' | 'PROVIDER_SEARCH' | 'PRICE_INQUIRY' | 'OUT_OF_SCOPE';
-  stage?: 'RAPPORT' | 'DISCOVERY' | 'ADVISE' | 'NUDGE_BOOKING';
   wantsProvider: boolean;
   needsLocation: boolean;
   needsBookingTime: boolean;
   discoveryDegraded: boolean;
   safeReply: string;
   safeFollowUp: string | null;
-  safeSoftNudge?: string | null;
+  bookingInvitation?: string;
   services: Array<{
     id: string;
     name: string;
@@ -187,22 +300,17 @@ export interface ConsultationOutcomeInput {
 export function buildConsultationOutcome(input: ConsultationOutcomeInput) {
   const service = input.services[0];
   const reply = resolveConsultationReply(input, service);
-  const allowBookingNudge =
-    input.allowServiceNudge &&
-    (input.stage === undefined ||
-      input.stage === 'NUDGE_BOOKING' ||
-      (input.stage === 'ADVISE' && Boolean(input.safeSoftNudge)));
   const conversionPrompt =
     !input.paused &&
     input.intent === 'CONSULTATION' &&
-    allowBookingNudge &&
+    input.allowServiceNudge &&
     input.safeReply &&
     service &&
     !input.safeFollowUp
-      ? input.safeSoftNudge ||
+      ? (input.bookingInvitation ??
         (input.services.length > 1
-          ? 'Bạn có thể chọn phương án hợp nhất, mình sẽ tìm chuyên viên cung cấp đúng dịch vụ đó nhé.'
-          : `Nếu bạn thấy ${service.name} hợp với mình, mình có thể tìm giúp vài chuyên viên gần bạn để bạn xem trước hồ sơ nhé.`)
+          ? 'Bạn có thể chọn phương án ưng ý để xem chuyên viên phù hợp.'
+          : `Bạn muốn xem chuyên viên và giá thực tế cho ${service.name} không?`))
       : null;
 
   const nextActions: Array<{
@@ -297,7 +405,7 @@ function resolveConsultationReply(
   service?: ConsultationOutcomeInput['services'][number],
 ): string {
   if (input.intent === 'OUT_OF_SCOPE') {
-    return 'Mình là trợ lý chuyên tư vấn làm đẹp và dịch vụ tại nhà trên Lambe nên chưa thể tư vấn chủ đề này. Mình có thể giúp bạn về tóc, makeup, nail, massage hoặc chăm sóc da nhé.';
+    return 'Mình có thể tư vấn làm đẹp và tra cứu các dịch vụ hiện có trên Lambe. Bạn đang cần hỗ trợ gì về làm đẹp?';
   }
   if (input.wantsProvider) {
     if (input.requiresServiceSelection)
@@ -334,6 +442,6 @@ function resolveConsultationReply(
   return (
     input.safeReply ||
     input.safeFollowUp ||
-    'Mình có thể giúp bạn chọn kiểu tóc, makeup hoặc chăm sóc phù hợp. Bạn muốn mình tư vấn điều gì cụ thể hơn?'
+    'Bạn đang muốn làm đẹp cho dịp nào, hay cần giải quyết vấn đề gì cụ thể?'
   );
 }
