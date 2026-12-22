@@ -36,6 +36,7 @@ import { InternalRoles } from '../../internal-auth/decorators/internal-roles.dec
 import { InternalJwtAuthGuard } from '../../internal-auth/guards/internal-jwt-auth.guard';
 import { InternalRolesGuard } from '../../internal-auth/guards/internal-roles.guard';
 import type { AuthenticatedInternalAccount } from '../../internal-auth/types/authenticated-internal-account.type';
+import { ApproveProviderApplicationService } from '../application/review/approve-provider-application.service';
 import { ProviderApplicationReviewService } from '../application/review/provider-application-review.service';
 import { ReviewProviderServiceSuggestionService } from '../application/services/review-provider-service-suggestion.service';
 import { ProviderApplicationDocumentsService } from '../application/documents/provider-application-documents.service';
@@ -67,6 +68,7 @@ export class AdminProviderApplicationsController {
   constructor(
     private readonly queryService: ProviderApplicationsQueryService,
     private readonly review: ProviderApplicationReviewService,
+    private readonly approval: ApproveProviderApplicationService,
     private readonly documents: ProviderApplicationDocumentsService,
     private readonly serviceSuggestions: ReviewProviderServiceSuggestionService,
   ) {}
@@ -403,6 +405,6 @@ export class AdminProviderApplicationsController {
     @CurrentInternalAccount() account: AuthenticatedInternalAccount,
     @CurrentRequestMetadata() request: RequestMetadata,
   ) {
-    return this.review.approve(id, account.accountId, request);
+    return this.approval.approve(id, account.accountId, request);
   }
 }

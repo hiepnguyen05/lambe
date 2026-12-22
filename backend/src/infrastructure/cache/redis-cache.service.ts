@@ -324,6 +324,56 @@ export class RedisCacheService
     channel: string,
     listener: () => void,
   ): Promise<() => Promise<void>> {
+    const subscriber = await this.connectTrackingSubscriber();
+    await this.trackingUnsubscribes.get(channel);
+    let entry = this.trackingListeners.get(channel);
+    if (!entry) {
+      const callbacks = new Set<() => void>();
+      const ready = this.observeSubscriberCommand(() =>
+        subscriber
+          .subscribe(channel, () => {
+            for (const callback of this.trackingListeners.get(channel)
+              ?.callbacks ?? []) {
+              this.invokeListener(callback);
+            }
+          })
+          .then(() => undefined),
+      );
+      entry = { callbacks, ready };
+      this.trackingListeners.set(channel, entry);
+    }
+    const releaseListener = () => {
+      entry.callbacks.delete(listener);
+      if (this.trackingListeners.get(channel) !== entry || entry.callbacks.size)
+        return false;
+      this.trackingListeners.delete(channel);
+      return true;
+    };
+    entry.callbacks.add(listener);
+    try {
+      await entry.ready;
+    } catch (error: unknown) {
+      releaseListener();
+      throw error;
+    }
+    return async () => {
+      if (releaseListener() && subscriber.isOpen) {
+        const pending = this.observeSubscriberCommand(() =>
+          subscriber.unsubscribe(channel),
+        );
+        this.trackingUnsubscribes.set(channel, pending);
+        try {
+          await pending;
+        } finally {
+          if (this.trackingUnsubscribes.get(channel) === pending) {
+            this.trackingUnsubscribes.delete(channel);
+          }
+        }
+      }
+    };
+  }
+
+  private async connectTrackingSubscriber() {
     const client = this.requireRealtimeClient();
     if (!this.trackingSubscriber) {
       // Queue subscription cleanup across reconnect; business commands never queue offline.
@@ -366,58 +416,7 @@ export class RedisCacheService
       }
       throw error;
     }
-    await this.trackingUnsubscribes.get(channel);
-    let entry = this.trackingListeners.get(channel);
-    if (!entry) {
-      const callbacks = new Set<() => void>();
-      const ready = this.observeSubscriberCommand(() =>
-        subscriber
-          .subscribe(channel, () => {
-            for (const callback of this.trackingListeners.get(channel)
-              ?.callbacks ?? []) {
-              this.invokeListener(callback);
-            }
-          })
-          .then(() => undefined),
-      );
-      entry = { callbacks, ready };
-      this.trackingListeners.set(channel, entry);
-    }
-    entry.callbacks.add(listener);
-    try {
-      await entry.ready;
-    } catch (error: unknown) {
-      entry.callbacks.delete(listener);
-      if (
-        this.trackingListeners.get(channel) === entry &&
-        !entry.callbacks.size
-      ) {
-        this.trackingListeners.delete(channel);
-      }
-      throw error;
-    }
-    return async () => {
-      entry.callbacks.delete(listener);
-      if (
-        this.trackingListeners.get(channel) === entry &&
-        !entry.callbacks.size
-      ) {
-        this.trackingListeners.delete(channel);
-        if (subscriber.isOpen) {
-          const pending = this.observeSubscriberCommand(() =>
-            subscriber.unsubscribe(channel),
-          );
-          this.trackingUnsubscribes.set(channel, pending);
-          try {
-            await pending;
-          } finally {
-            if (this.trackingUnsubscribes.get(channel) === pending) {
-              this.trackingUnsubscribes.delete(channel);
-            }
-          }
-        }
-      }
-    };
+    return subscriber;
   }
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {

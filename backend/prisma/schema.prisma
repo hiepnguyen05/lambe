@@ -1051,6 +1051,7 @@ model ProviderWallet {
   holds              WalletHold[]
   transactions       WalletTransaction[]
   topUps             WalletTopUpRequest[]
+  topUpIncidents     WalletTopUpIncident[]
   notificationSignal ProviderWalletSignal?
 
   @@map("provider_wallets")
@@ -1117,14 +1118,51 @@ model WalletTopUpRequest {
   expiresAt     DateTime
   nextReconcileAt DateTime?       @default(now())
   reconcileFailures Int           @default(0)
+  reconcileLeaseUntil DateTime?
+  lastReconcileRequestedAt DateTime?
+  lastReconciledAt DateTime?
+  lastReconcileOutcome String?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
   wallet        ProviderWallet    @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  incidents     WalletTopUpIncident[]
 
   @@index([walletId, createdAt])
   @@index([status, expiresAt])
   @@index([provider, nextReconcileAt, id])
   @@map("wallet_top_up_requests")
+}
+
+// One durable case per verified anomaly or provider report. Optional links
+// allow unknown invoices to be investigated without attributing money to a wallet.
+model WalletTopUpIncident {
+  id                    String   @id @default(uuid())
+  dedupeKey             String   @unique
+  topUpId               String?
+  walletId              String?
+  invoiceNumber         String?
+  externalTransactionId String?
+  reasonCode            String
+  status                String   @default("OPEN")
+  reportedAmount        Int?
+  reportedAt            DateTime?
+  userNote              String?
+  claimedBy             String?
+  reviewedBy            String?
+  resolutionCode        String?
+  resolutionNote        String?
+  resolvedAt            DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  topUp                 WalletTopUpRequest? @relation(fields: [topUpId], references: [id], onDelete: Restrict)
+  wallet                ProviderWallet? @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([topUpId, status])
+  @@index([walletId, createdAt])
+  @@index([invoiceNumber])
+  @@index([externalTransactionId])
+  @@map("wallet_top_up_incidents")
 }
 
 model ProviderService {
@@ -1144,6 +1182,7 @@ model ProviderService {
   service             Service                        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   sourceApplication   ProviderApplication            @relation(fields: [sourceApplicationId], references: [id], onDelete: Restrict)
   orders              ServiceOrder[]
+  orderItems          ServiceOrderItem[]
   chatMessages        ChatMessage[]
   orderAddOns         OrderAddOn[]
   changeRequests      ProviderServiceChangeRequest[]
@@ -1276,6 +1315,7 @@ model ServiceOrder {
   provider                   ProviderProfile           @relation(fields: [providerId], references: [id], onDelete: Restrict)
   providerService            ProviderService           @relation(fields: [providerServiceId], references: [id], onDelete: Restrict)
   customerAddress            CustomerAddress?          @relation(fields: [customerAddressId], references: [id], onDelete: SetNull)
+  items                      ServiceOrderItem[]
   statusHistory              OrderStatusHistory[]
   walletHold                 WalletHold?
   calendarBlock              ProviderCalendarBlock?
@@ -1309,6 +1349,25 @@ model ServiceOrder {
   @@index([createdAt(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
   @@map("service_orders")
+}
+
+model ServiceOrderItem {
+  id                String          @id @default(uuid())
+  orderId           String
+  providerServiceId String
+  serviceId         String
+  categoryId        String
+  serviceName       String
+  priceAmount       Int
+  durationMinutes   Int
+  currencyCode      String
+  order             ServiceOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  providerService   ProviderService @relation(fields: [providerServiceId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, serviceId])
+  @@index([providerServiceId])
+  @@index([serviceId])
+  @@map("service_order_items")
 }
 
 model OrderOperationalAlert {

@@ -72,6 +72,20 @@ class OrderTrackingRemoteDataSource {
       maxDelay: const Duration(seconds: 30),
     );
     var snapshotAttemptedInOutage = false;
+    DateTime? newestCapturedAt;
+
+    bool shouldEmit(OrderTrackingSnapshot snapshot) {
+      if (snapshot.status == 'INACTIVE' || snapshot.position == null) {
+        return true;
+      }
+      final capturedAt = snapshot.capturedAt;
+      if (capturedAt == null || !snapshot.hasFreshPosition) return false;
+      if (newestCapturedAt != null && !capturedAt.isAfter(newestCapturedAt!)) {
+        return false;
+      }
+      newestCapturedAt = capturedAt;
+      return true;
+    }
 
     bool isTerminalStatus(int? status) =>
         status == 401 || status == 403 || status == 404;
@@ -106,11 +120,13 @@ class OrderTrackingRemoteDataSource {
                 final snapshot = OrderTrackingSnapshot.fromJson(data);
                 backoff.reset();
                 snapshotAttemptedInOutage = false;
-                yield snapshot;
+                if (shouldEmit(snapshot)) yield snapshot;
                 if (snapshot.status == 'INACTIVE') return;
               }
             } catch (formatError) {
-              debugPrint('[OrderTracking] Malformed SSE event data: $formatError');
+              debugPrint(
+                '[OrderTracking] Malformed SSE event data: $formatError',
+              );
             }
           }
         }
@@ -122,7 +138,9 @@ class OrderTrackingRemoteDataSource {
         if (!snapshotAttemptedInOutage && !isConnectionFailure(error)) {
           snapshotAttemptedInOutage = true;
           try {
-            yield await getSnapshot(orderId);
+            final snapshot = await getSnapshot(orderId);
+            if (shouldEmit(snapshot)) yield snapshot;
+            if (snapshot.status == 'INACTIVE') return;
           } on DioException catch (fallbackError) {
             if (isTerminalStatus(fallbackError.response?.statusCode)) {
               rethrow;
@@ -139,7 +157,9 @@ class OrderTrackingRemoteDataSource {
         if (!snapshotAttemptedInOutage) {
           snapshotAttemptedInOutage = true;
           try {
-            yield await getSnapshot(orderId);
+            final snapshot = await getSnapshot(orderId);
+            if (shouldEmit(snapshot)) yield snapshot;
+            if (snapshot.status == 'INACTIVE') return;
           } catch (fallbackError) {
             debugPrint(
               '[OrderTracking] Fallback snapshot after error failed: $fallbackError',

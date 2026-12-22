@@ -60,6 +60,7 @@ class UserLocationModel {
 class UserLocationNotifier extends StateNotifier<UserLocationModel> {
   UserLocationNotifier() : super(const UserLocationModel());
 
+  Future<UserLocationModel>? _fetchInFlight;
   StreamSubscription<Position>? _positionStreamSub;
   Timer? _geocodeDebounceTimer;
   DateTime? _lastGeocodeTime;
@@ -78,6 +79,23 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
     Duration timeout = const Duration(seconds: 8),
     bool enableStream = false,
   }) async {
+    // Splash, login and home may all request the same fix concurrently.
+    final pending = _fetchInFlight ??= _fetchLocation(timeout);
+    try {
+      final result = await pending;
+      if (mounted &&
+          enableStream &&
+          result.error == null &&
+          result.hasPermission) {
+        startPositionStream();
+      }
+      return result;
+    } finally {
+      if (identical(_fetchInFlight, pending)) _fetchInFlight = null;
+    }
+  }
+
+  Future<UserLocationModel> _fetchLocation(Duration timeout) async {
     try {
       debugPrint('📍 [UserLocation] Kiểm tra dịch vụ định vị GPS...');
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -119,7 +137,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
       if (defaultTargetPlatform == TargetPlatform.android) {
         locationSettings = AndroidSettings(
           accuracy: LocationAccuracy.medium,
-          forceLocationManager: kDebugMode, // Dùng FusedLocationProvider tiết kiệm pin trên máy thật, LocationManager trên emulator debug
+          forceLocationManager: false,
           intervalDuration: const Duration(seconds: 2),
           timeLimit: timeout,
         );
@@ -134,10 +152,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
       // Ưu tiên dùng vị trí gần nhất còn mới (< 2 phút, độ chính xác <= 200m)
       // để tránh bật chip GPS không cần thiết
       try {
-        final lastKnown = await Geolocator.getLastKnownPosition(
-          forceAndroidLocationManager:
-              defaultTargetPlatform == TargetPlatform.android && kDebugMode,
-        );
+        final lastKnown = await Geolocator.getLastKnownPosition();
         if (lastKnown != null &&
             lastKnown.accuracy <= 200 &&
             DateTime.now().difference(lastKnown.timestamp).inSeconds <= 120) {
@@ -164,11 +179,20 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
             '⚠️ [UserLocation] getCurrentPosition lỗi ($gpsError), kiểm tra vị trí gần nhất...',
           );
           try {
-            position = await Geolocator.getLastKnownPosition();
-          } catch (lastKnownError) {
-            debugPrint(
-              '⚠️ [UserLocation] getLastKnownPosition lỗi: $lastKnownError',
+            position = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(
+                accuracy: LocationAccuracy.high,
+                timeLimit: Duration(seconds: 12),
+              ),
             );
+          } catch (_) {
+            final fallback = await Geolocator.getLastKnownPosition();
+            if (fallback != null &&
+                fallback.accuracy <= 200 &&
+                DateTime.now().difference(fallback.timestamp).inSeconds <=
+                    120) {
+              position = fallback;
+            }
           }
         }
       }
@@ -190,11 +214,6 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
 
       await _applyPosition(position);
       if (!mounted) return state;
-
-      // Kích hoạt luồng GPS nếu được yêu cầu rõ ràng
-      if (enableStream) {
-        startPositionStream();
-      }
 
       return state;
     } catch (e) {
@@ -232,7 +251,7 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
       if (defaultTargetPlatform == TargetPlatform.android) {
         streamSettings = AndroidSettings(
           accuracy: LocationAccuracy.high,
-          forceLocationManager: kDebugMode,
+          forceLocationManager: false,
           distanceFilter: 10,
           intervalDuration: const Duration(
             seconds: 10,
@@ -293,6 +312,17 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
   }
 
   Future<void> _applyPosition(Position position) async {
+    if (!mounted) return;
+    // Publish the fix immediately even when the address service is slow.
+    state = UserLocationModel(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      addressLine:
+          '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}',
+      isLoaded: true,
+      hasPermission: true,
+      serviceEnabled: true,
+    );
     String address = '';
     String? district;
     String? city;
@@ -364,7 +394,11 @@ class UserLocationNotifier extends StateNotifier<UserLocationModel> {
           '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
     }
 
-    if (!mounted) return;
+    if (!mounted ||
+        state.latitude != position.latitude ||
+        state.longitude != position.longitude) {
+      return;
+    }
 
     state = UserLocationModel(
       latitude: position.latitude,

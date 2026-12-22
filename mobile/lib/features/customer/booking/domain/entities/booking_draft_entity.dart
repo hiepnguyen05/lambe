@@ -17,9 +17,24 @@ enum BookingType {
   }
 }
 
+typedef AiBookingSource = ({String conversationId, String clientMessageId});
+
 class BookingDraftEntity extends Equatable {
   final ServiceItemEntity service;
+  final List<ServiceItemEntity> additionalServices;
+  final List<String> providerServiceIds;
+
+  List<ServiceItemEntity> get selectedServices => [
+    service,
+    ...additionalServices,
+  ];
+  String get serviceNames => selectedServices.map((s) => s.name).join(" + ");
+  int get estimatedDuration =>
+      selectedServices.fold(0, (sum, s) => sum + s.defaultDurationMinutes);
+  int get estimatedPrice =>
+      selectedServices.fold(0, (sum, s) => sum + s.minPriceAmount);
   final String? providerId;
+  final bool? directProviderOnline;
   final String? providerServiceId;
   final String? providerDisplayName;
   final String? providerAvatarUrl;
@@ -29,6 +44,7 @@ class BookingDraftEntity extends Equatable {
   final String? assignedMemberName;
   final List<String> rejectedProviderIds;
   final String? rematchSourceOrderId;
+  final AiBookingSource? aiBookingSource;
 
   // Address
   final String addressSource; // 'SAVED' | 'INLINE'
@@ -49,7 +65,10 @@ class BookingDraftEntity extends Equatable {
 
   const BookingDraftEntity({
     required this.service,
+    this.additionalServices = const [],
+    this.providerServiceIds = const [],
     this.providerId,
+    this.directProviderOnline,
     this.providerServiceId,
     this.providerDisplayName,
     this.providerAvatarUrl,
@@ -59,6 +78,7 @@ class BookingDraftEntity extends Equatable {
     this.assignedMemberName,
     this.rejectedProviderIds = const [],
     this.rematchSourceOrderId,
+    this.aiBookingSource,
     this.addressSource = 'SAVED',
     this.customerAddressId,
     this.selectedAddress,
@@ -88,10 +108,10 @@ class BookingDraftEntity extends Equatable {
   }
 
   bool get hasValidTime {
-    if (bookingType == BookingType.asap) return true;
+    if (bookingType == BookingType.asap) return directProviderOnline != false;
     if (scheduledAt == null) return false;
     final now = DateTime.now();
-    final minLeadTime = now.add(const Duration(minutes: 55)); // 60 mins cushion
+    final minLeadTime = now.add(const Duration(minutes: 60));
     final maxLeadTime = now.add(const Duration(days: 30));
     return scheduledAt!.isAfter(minLeadTime) &&
         scheduledAt!.isBefore(maxLeadTime);
@@ -101,7 +121,10 @@ class BookingDraftEntity extends Equatable {
 
   BookingDraftEntity copyWith({
     ServiceItemEntity? service,
+    List<ServiceItemEntity>? additionalServices,
+    List<String>? providerServiceIds,
     String? providerId,
+    bool? directProviderOnline,
     String? providerServiceId,
     String? providerDisplayName,
     String? providerAvatarUrl,
@@ -126,7 +149,14 @@ class BookingDraftEntity extends Equatable {
   }) {
     return BookingDraftEntity(
       service: service ?? this.service,
+      additionalServices: additionalServices ?? this.additionalServices,
+      providerServiceIds: clearProvider
+          ? const []
+          : (providerServiceIds ?? this.providerServiceIds),
       providerId: clearProvider ? null : (providerId ?? this.providerId),
+      directProviderOnline: clearProvider
+          ? null
+          : (directProviderOnline ?? this.directProviderOnline),
       providerServiceId: clearProvider
           ? null
           : (providerServiceId ?? this.providerServiceId),
@@ -150,6 +180,7 @@ class BookingDraftEntity extends Equatable {
           : (assignedMemberName ?? this.assignedMemberName),
       rejectedProviderIds: rejectedProviderIds ?? this.rejectedProviderIds,
       rematchSourceOrderId: rematchSourceOrderId ?? this.rematchSourceOrderId,
+      aiBookingSource: aiBookingSource,
       addressSource: addressSource ?? this.addressSource,
       customerAddressId: customerAddressId ?? this.customerAddressId,
       selectedAddress: selectedAddress ?? this.selectedAddress,
@@ -167,7 +198,10 @@ class BookingDraftEntity extends Equatable {
   @override
   List<Object?> get props => [
     service,
+    additionalServices,
+    providerServiceIds,
     providerId,
+    directProviderOnline,
     providerServiceId,
     providerDisplayName,
     providerAvatarUrl,
@@ -177,6 +211,7 @@ class BookingDraftEntity extends Equatable {
     assignedMemberName,
     rejectedProviderIds,
     rematchSourceOrderId,
+    aiBookingSource,
     addressSource,
     customerAddressId,
     selectedAddress,

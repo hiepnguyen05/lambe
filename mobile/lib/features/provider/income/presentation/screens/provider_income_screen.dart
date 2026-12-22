@@ -7,6 +7,7 @@ import 'package:mobile/features/provider/workspace/application/provider_earnings
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
 
 import '../../di/provider_income_providers.dart';
+import 'wallet_recovery_screen.dart';
 import '../widgets/topup/topup_bottom_sheet.dart';
 import '../widgets/wallet/income_overview_section.dart';
 import '../widgets/wallet/transaction_history_list.dart';
@@ -42,6 +43,8 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      ref.invalidate(providerTopUpHistoryProvider);
+      ref.invalidate(providerWalletIncidentsProvider);
       unawaited(
         ref.read(providerWalletNotifierProvider.notifier).loadWalletData(),
       );
@@ -128,6 +131,25 @@ class _ProviderIncomeScreenState extends ConsumerState<ProviderIncomeScreen>
                           ),
                         );
                       },
+                    ),
+                    const SizedBox(height: 24),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const WalletRecoveryScreen(),
+                          ),
+                        );
+                        if (mounted) {
+                          unawaited(
+                            ref
+                                .read(providerWalletNotifierProvider.notifier)
+                                .loadWalletData(),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.receipt_long),
+                      label: const Text('Lịch sử nạp tiền và hỗ trợ'),
                     ),
                     const SizedBox(height: 24),
 

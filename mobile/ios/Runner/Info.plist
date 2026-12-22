@@ -58,7 +58,7 @@
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>Lambe cần vị trí của bạn để xác định và điền địa chỉ nhận dịch vụ.</string>
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-		<string>Lambe cần vị trí liên tục để khách hàng theo dõi hành trình chuyên viên.</string>
+		<string>Lambe sử dụng vị trí nền khi chuyên viên bật nhận đơn để duy trì hoạt động, tìm khách gần và theo dõi hành trình.</string>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>location</string>

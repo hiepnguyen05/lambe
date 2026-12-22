@@ -14,7 +14,10 @@ import '../widgets/provider/booking_provider_card.dart';
 import '../widgets/provider/provider_pre_chat_sheet.dart';
 import '../widgets/provider/select_provider_bottom_bar.dart';
 import '../widgets/provider/select_provider_filter_bar.dart';
+
 import 'package:mobile/core/utils/date_formatters.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 class SelectProviderScreen extends ConsumerStatefulWidget {
   const SelectProviderScreen({super.key});
@@ -178,6 +181,7 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
                     context,
                     filterState.hasActiveFilters,
                     draft.rematchSourceOrderId != null,
+                    draft.selectedServices.length,
                   );
                 }
 
@@ -262,10 +266,8 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
                                       });
                                     }
                                   : null,
-                              onChat: () => ProviderPreChatSheet.show(
-                                context,
-                                candidate,
-                              ),
+                              onChat: () =>
+                                  ProviderPreChatSheet.show(context, candidate),
                               onSelectSlot: draft.rematchSourceOrderId != null
                                   ? null
                                   : (slot) {
@@ -294,6 +296,7 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
       ),
       bottomNavigationBar: SelectProviderBottomBar(
         selectedCandidate: activeCandidate,
+        servicesCount: draft.selectedServices.length,
         onContinue: () {
           if (activeCandidate != null) {
             _handleProceedToConfirmation(draft, activeCandidate);
@@ -307,6 +310,7 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
     BuildContext context,
     bool hasActiveFilters,
     bool isRematch,
+    int servicesCount,
   ) {
     return Center(
       child: Padding(
@@ -347,6 +351,8 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
                   ? 'Hãy thử nới lỏng hoặc bỏ bớt các tiêu chí lọc để xem thêm nhiều chuyên viên khác.'
                   : isRematch
                   ? 'Chưa có chuyên viên khác phù hợp với địa chỉ và thời gian của đơn này.'
+                  : servicesCount > 1
+                  ? 'Hiện chưa có chuyên viên nào cung cấp đồng thời cả $servicesCount dịch vụ bạn đã chọn trong khu vực này. Bạn có thể quay lại điều chỉnh bớt dịch vụ hoặc đổi khung giờ.'
                   : 'Hiện chưa có chuyên viên nào nhận dịch vụ trong bán kính này hoặc các chuyên viên đang bận lịch. Bạn có thể thử thay đổi thời gian hoặc địa chỉ khác.',
               textAlign: TextAlign.center,
               style: const TextStyle(
@@ -379,7 +385,11 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
               ElevatedButton.icon(
                 onPressed: () => context.pop(),
                 icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('Thay đổi cấu hình lịch'),
+                label: Text(
+                  servicesCount > 1
+                      ? 'Điều chỉnh dịch vụ & lịch'
+                      : 'Thay đổi cấu hình lịch',
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0F766E),
                   foregroundColor: Colors.white,
@@ -403,11 +413,23 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
     BookingDraftEntity draft,
     BookingProviderCandidateEntity candidate,
   ) {
+    if (!candidate.available ||
+        (draft.selectedServices.length > 1 &&
+            candidate.providerServiceIds.toSet().length !=
+                draft.selectedServices.length)) {
+      AppDialog.warning(
+        context,
+        message: 'Chuyên viên không còn đáp ứng đầy đủ các dịch vụ. Vui lòng tìm lại.',
+      );
+      ref.invalidate(bookingCandidatesProvider);
+      return;
+    }
     ref
         .read(bookingDraftProvider.notifier)
         .selectProvider(
           providerId: candidate.id,
           providerServiceId: candidate.providerServiceId,
+          providerServiceIds: candidate.providerServiceIds,
           providerDisplayName: candidate.displayName,
           providerAvatarUrl: candidate.avatarUrl,
           providerPriceAmount: candidate.priceAmount,
@@ -430,8 +452,8 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
     final timeText = isAsap
         ? 'Phục vụ ngay'
         : (draft.scheduledAt != null
-            ? _slotFormat.format(draft.scheduledAt!)
-            : 'Hẹn trước');
+              ? _slotFormat.format(draft.scheduledAt!)
+              : 'Hẹn trước');
 
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
@@ -477,17 +499,53 @@ class _SelectProviderScreenState extends ConsumerState<SelectProviderScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  draft.service.name,
-                  style: const TextStyle(
+                if (draft.selectedServices.length > 1) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    margin: const EdgeInsets.only(bottom: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6F5),
+                      borderRadius: BorderRadius.circular(100),
+                    ),
+                    child: Text(
+                      '${draft.selectedServices.length} dịch vụ • ~${draft.estimatedDuration} phút',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F766E),
+                      ),
+                    ),
+                  ),
+                ],
+                OrderServicesList(
+                  items: draft.selectedServices
+                      .map(
+                        (s) => OrderServiceItem(
+                          s.name,
+                          s.minPriceAmount,
+                          s.defaultDurationMinutes,
+                        ),
+                      )
+                      .toList(),
+                  fallbackServiceName: draft.service.name,
+                  compact: true,
+                  maxVisible: 3,
+                  singleTitleStyle: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF0B1C30),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  itemTextStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0B1C30),
+                    height: 1.3,
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Row(
                   children: [
                     Icon(

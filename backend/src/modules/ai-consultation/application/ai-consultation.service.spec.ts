@@ -1,21 +1,17 @@
-import {
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { BookingType } from '@prisma/client';
 import { AiConsultationService } from './ai-consultation.service';
 import { AiMessageProcessingService } from './ai-message-processing.service';
+import { AiRecommendationsService } from './ai-recommendations.service';
+import type { ConsultationAnalysis } from '../infrastructure/gemini-consultation.service';
 
 const messageId = '11111111-1111-4111-8111-111111111111';
 
 function fixture(
-  reply: {
-    intent: string;
-    searchTerms: string[];
-    reply: string;
-    followUpQuestion?: string;
-    citations?: { title: string; url: string }[];
-  } | null,
+  reply:
+    | (Omit<ConsultationAnalysis, 'followUpQuestion'> &
+        Partial<Pick<ConsultationAnalysis, 'followUpQuestion'>>)
+    | null,
 ) {
   const prisma = {
     aiConversation: {
@@ -48,7 +44,10 @@ function fixture(
     customerAddress: {
       findFirst: jest.fn().mockResolvedValue(null),
     },
-    aiActionEvent: { create: jest.fn().mockResolvedValue({}) },
+    aiActionEvent: {
+      create: jest.fn().mockResolvedValue({}),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     aiUsageEntry: {
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn().mockResolvedValue({}),
@@ -61,7 +60,9 @@ function fixture(
   );
   const gemini = { analyze: jest.fn().mockResolvedValue(reply) };
   const discovery = {
-    search: jest.fn().mockResolvedValue({ data: [{ id: 'provider' }] }),
+    search: jest
+      .fn()
+      .mockResolvedValue({ data: [{ id: 'provider', available: true }] }),
   };
   const recommendations = {
     services: jest.fn().mockResolvedValue([
@@ -90,6 +91,373 @@ function fixture(
 }
 
 describe('AiConsultationService', () => {
+  describe('when makeup is ruined and the customer needs help now', () => {
+    const firstTurn = 'Mình bị nước xịt vào mặt, bay hết trang điểm rồi';
+    const noKit =
+      'Có cách nào lấy lại lớp make không, mình không mang đồ vào đây';
+    const makeup = {
+      id: 'makeup',
+      name: 'Trang điểm đi tiệc',
+      slug: 'trang-diem-di-tiec',
+      minPriceAmount: 150000,
+      maxPriceAmount: 300000,
+      currencyCode: 'VND',
+    };
+
+    it('offers one real booking option after giving a practical step without cosmetics', async () => {
+      const { service, prisma, gemini, discovery, recommendations } =
+        fixture(null);
+      prisma.aiMessage.findMany.mockResolvedValue([
+        { role: 'user', text: noKit },
+        { role: 'user', text: firstTurn },
+      ]);
+      recommendations.services.mockResolvedValue([makeup]);
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text: noKit,
+      });
+
+      expect(data.reply).toContain('khăn giấy sạch');
+      expect(data.reply).toContain('chưa thể dặm lại');
+      expect(data.suggestedServices).toEqual([
+        expect.objectContaining({ id: makeup.id }),
+      ]);
+      expect(data.nextAction).toBe('OFFER_PROVIDER_SEARCH');
+      expect(data.nextActions).toContainEqual(
+        expect.objectContaining({ type: 'FIND_PROVIDER', targetId: makeup.id }),
+      );
+      expect(data.conversionPrompt).toContain('làm lại makeup');
+      expect(gemini.analyze).not.toHaveBeenCalled();
+      expect(discovery.search).not.toHaveBeenCalled();
+    });
+
+    it('keeps the situation on a short follow-up without repeating an offer already shown', async () => {
+      const { service, prisma, recommendations } = fixture(null);
+      prisma.aiMessage.findMany.mockResolvedValue([
+        { role: 'user', text: 'Gợi ý cách đi' },
+        { role: 'user', text: noKit },
+        { role: 'user', text: firstTurn },
+      ]);
+      prisma.aiMessage.findFirst.mockResolvedValue({
+        result: {
+          suggestedServices: [makeup],
+          nextAction: 'OFFER_PROVIDER_SEARCH',
+        },
+      });
+      recommendations.services.mockResolvedValue([makeup]);
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text: 'Gợi ý cách đi',
+      });
+
+      expect(data.reply).toContain('khăn giấy sạch');
+      expect(data.suggestedServices).toEqual([]);
+      expect(data.nextActions).toEqual([]);
+      expect(data.conversionPrompt).toBeNull();
+    });
+
+    it('routes the request for a Lambe professional to the right service without the model', async () => {
+      const { service, prisma, gemini, discovery, recommendations } =
+        fixture(null);
+      const text = 'Sao mày ko gợi ý đặt chuyên viên từ Lambe đến cứu';
+      prisma.aiMessage.findMany.mockResolvedValue([
+        { role: 'user', text },
+        { role: 'user', text: noKit },
+        { role: 'user', text: firstTurn },
+      ]);
+      recommendations.services.mockResolvedValue([makeup]);
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text,
+      });
+
+      expect(data.intent).toBe('PROVIDER_SEARCH');
+      expect(data.nextAction).toBe('REQUEST_LOCATION');
+      expect(data.selectedServiceId).toBe(makeup.id);
+      expect(data.reply).toContain('địa chỉ');
+      expect(data.degradedMode).toBe(false);
+      expect(gemini.analyze).not.toHaveBeenCalled();
+      expect(discovery.search).not.toHaveBeenCalled();
+    });
+
+    it('keeps the offered service when an eligible catalog contains another makeup package', async () => {
+      const { service, prisma, recommendations } = fixture(null);
+      const text = 'Có ai qua giúp làm lại makeup không?';
+      prisma.aiMessage.findMany.mockResolvedValue([
+        { role: 'user', text },
+        { role: 'user', text: noKit },
+        { role: 'user', text: firstTurn },
+      ]);
+      prisma.aiMessage.findFirst.mockResolvedValue({
+        result: {
+          suggestedServices: [makeup],
+          nextAction: 'OFFER_PROVIDER_SEARCH',
+        },
+      });
+      recommendations.services.mockResolvedValue([
+        { ...makeup, id: 'other-makeup' },
+        makeup,
+      ]);
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text,
+      });
+
+      expect(data.selectedServiceId).toBe(makeup.id);
+      expect(data.nextAction).toBe('REQUEST_LOCATION');
+    });
+
+    it('continues giving useful advice when the customer declines and the model is unavailable', async () => {
+      const { service, prisma, recommendations } = fixture(null);
+      const text = 'Mình không cần đặt chuyên viên, chỉ gợi ý cách xử lý thôi';
+      prisma.aiMessage.findMany.mockResolvedValue([
+        { role: 'user', text },
+        { role: 'user', text: noKit },
+        { role: 'user', text: firstTurn },
+      ]);
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text,
+      });
+
+      expect(data.reply).toContain('khăn giấy sạch');
+      expect(data.nextActions).toEqual([]);
+      expect(data.conversionPrompt).toBeNull();
+      expect(recommendations.services).not.toHaveBeenCalled();
+    });
+  });
+
+  it('chooses the clicked second card, not the newest first recommendation', async () => {
+    const { service, prisma, discovery, recommendations } = fixture(null);
+    prisma.aiMessage.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        result: {
+          suggestedServices: [
+            { id: 'a', name: 'Cắt tóc nam' },
+            { id: 'b', name: 'Tạo kiểu tóc' },
+          ],
+          nextActions: [{ type: 'FIND_PROVIDER', targetId: 'b' }],
+        },
+      });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tìm chuyên viên cho Tạo kiểu tóc',
+      sourceClientMessageId: 'old',
+      selectedServiceId: 'b',
+      latitude: 21,
+      longitude: 105,
+      bookingType: BookingType.ASAP,
+    });
+    expect(data.selectedServiceId).toBe('b');
+    expect(recommendations.services).not.toHaveBeenCalled();
+    expect(discovery.search).toHaveBeenCalledWith(
+      'customer',
+      expect.objectContaining({ serviceId: 'b' }),
+    );
+  });
+  it('rejects a forged target that was not offered in the source message', async () => {
+    const { service, prisma, discovery } = fixture(null);
+    prisma.aiMessage.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        result: {
+          suggestedServices: [{ id: 'a', name: 'Cắt tóc nam' }],
+          nextActions: [{ type: 'FIND_PROVIDER', targetId: 'a' }],
+        },
+      });
+    await expect(
+      service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text: 'Tìm chuyên viên',
+        sourceClientMessageId: 'old',
+        selectedServiceId: 'forged',
+      }),
+    ).rejects.toThrow('không còn khả dụng');
+    expect(discovery.search).not.toHaveBeenCalled();
+  });
+  it('answers a missing service and introduces a clearly labelled alternative before searching', async () => {
+    const { service, recommendations, discovery } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Tạo kiểu tóc'],
+      reply:
+        'Uốn tóc lâu dài và tạo kiểu sóng tạm thời khác nhau về thời gian duy trì.',
+      followUpQuestion: null,
+    });
+    recommendations.services.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'style',
+        name: 'Tạo kiểu tóc',
+        relationship: 'ALTERNATIVE',
+        fitReason: 'Tạo sóng cho buổi tiệc.',
+        tradeoff: 'Không thay thế uốn lâu dài.',
+      },
+    ]);
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi muốn uốn tóc đi tiệc tối nay',
+    });
+    expect(data.reply).toContain('khác nhau');
+    expect(data.reply).toContain('chưa tìm được dịch vụ đúng');
+    expect(data.suggestedServices[0]).toEqual(
+      expect.objectContaining({
+        id: 'style',
+        relationship: 'ALTERNATIVE',
+        tradeoff: expect.any(String) as unknown,
+      }),
+    );
+    expect(data.nextActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'FIND_PROVIDER', targetId: 'style' }),
+      ]),
+    );
+    expect(discovery.search).not.toHaveBeenCalled();
+  });
+  it('does not hide a validated alternative merely because the model asks a styling question', async () => {
+    const { service, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Tạo kiểu tóc'],
+      reply: 'Tạo kiểu sóng tạm thời phù hợp với buổi tiệc.',
+      followUpQuestion: 'Tóc bạn dài ngang vai hay ngang lưng?',
+      recommendations: [
+        {
+          serviceName: 'Tạo kiểu tóc',
+          relationship: 'EXACT',
+          fitReason: 'Tạo sóng cho buổi tiệc.',
+        },
+      ],
+    });
+    recommendations.services.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'style',
+        name: 'Tạo kiểu tóc',
+        relationship: 'ALTERNATIVE',
+        fitReason: 'Tạo sóng cho buổi tiệc.',
+        tradeoff: 'Không thay thế uốn lâu dài.',
+      },
+    ]);
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi muốn uốn tóc đi tiệc tối nay',
+    });
+    expect(data.suggestedServices[0]).toEqual(
+      expect.objectContaining({ id: 'style', relationship: 'ALTERNATIVE' }),
+    );
+    expect(data.followUpQuestion).toContain('ngang vai');
+  });
+  it('searches providers proactively when consultation is ready and real booking details are supplied', async () => {
+    const { service, discovery } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Side Part gọn hợp nhu cầu của bạn.',
+      followUpQuestion: null,
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi muốn cắt tóc nam kiểu Side Part',
+      customerAddressId: 'address',
+      bookingType: BookingType.ASAP,
+    });
+    expect(data.nextAction).toBe('SHOW_PROVIDERS');
+    expect(data.suggestedProviders).toHaveLength(1);
+    expect(discovery.search).toHaveBeenCalledWith(
+      'customer',
+      expect.objectContaining({
+        customerAddressId: 'address',
+        serviceId: 'service',
+      }),
+    );
+  });
+  it('provides real future slot hints rather than booking a busy provider', async () => {
+    const { service, discovery } = fixture(null);
+    const future = new Date(Date.now() + 3 * 3600000).toISOString();
+    discovery.search.mockResolvedValue({
+      data: [
+        { id: 'busy', available: false, suggestedSlots: [{ startAt: future }] },
+      ],
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tìm thợ cắt tóc giúp tôi',
+      latitude: 21,
+      longitude: 105,
+      bookingType: BookingType.ASAP,
+    });
+    expect(data.suggestedProviders).toEqual([]);
+    expect(data.suggestedBookingSlots).toEqual([future]);
+  });
+  it('keeps a service-specific recommendation and action bound to the correct card', async () => {
+    const { service, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Tỉa layer gọn sẽ dễ giữ nếp hơn.',
+      followUpQuestion: null,
+    });
+    recommendations.services.mockResolvedValue([
+      {
+        id: 'a',
+        name: 'Cắt tóc nam',
+        minPriceAmount: 100000,
+        maxPriceAmount: 200000,
+      },
+      {
+        id: 'b',
+        name: 'Tạo kiểu tóc',
+        minPriceAmount: 100000,
+        maxPriceAmount: 200000,
+      },
+    ]);
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Gợi ý dịch vụ làm tóc đi hẹn hò',
+    });
+    expect(data.nextActions).toEqual(
+      expect.arrayContaining([
+        { type: 'FIND_PROVIDER', label: 'Tìm chuyên viên', targetId: 'a' },
+        { type: 'FIND_PROVIDER', label: 'Tìm chuyên viên', targetId: 'b' },
+      ]),
+    );
+  });
+  it('does not advertise a provider search after a refusal', async () => {
+    const { service, discovery } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Bạn cứ cân nhắc thoải mái.',
+      softNudge: 'Mình tìm chuyên viên nhé.',
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Thôi để sau, tôi chỉ tham khảo',
+    });
+    expect(data.suggestedServices).toEqual([]);
+    expect(data.conversionPrompt).toBeNull();
+    expect(discovery.search).not.toHaveBeenCalled();
+  });
+  it('never claims that a busy-only provider list is bookable', async () => {
+    const { service, discovery } = fixture(null);
+    discovery.search.mockResolvedValue({
+      data: [{ id: 'busy', available: false }],
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tìm thợ cắt tóc giúp tôi',
+      latitude: 21,
+      longitude: 105,
+      bookingType: BookingType.ASAP,
+    });
+    expect(data.suggestedProviders).toEqual([]);
+    expect(data.nextAction).toBe('REQUEST_BOOKING_TIME');
+  });
   it('never exposes generated commercial claims through follow-up questions or citations', async () => {
     const { service } = fixture({
       intent: 'CONSULTATION',
@@ -138,9 +506,9 @@ describe('AiConsultationService', () => {
     expect(result.data.reply).toContain('Side Part');
     expect(result.data.suggestedProviders).toEqual([]);
     expect(discovery.search).not.toHaveBeenCalled();
-    expect(result.data.suggestedServices).toHaveLength(1);
-    expect(result.data.nextAction).toBe('OFFER_PROVIDER_SEARCH');
-    expect(result.data.conversionPrompt).toContain('chuyên viên');
+    expect(result.data.suggestedServices).toEqual([]);
+    expect(result.data.nextAction).toBe('CONTINUE_CONSULTATION');
+    expect(result.data.conversionPrompt).toBeNull();
   });
 
   it('continues provider search when the customer accepts the previous offer', async () => {
@@ -190,6 +558,88 @@ describe('AiConsultationService', () => {
       'customer',
       expect.objectContaining({ serviceId: 'service' }),
     );
+  });
+
+  it('does not return cards on a greeting even if Gemini suggests services', async () => {
+    const { service, recommendations, prisma } = fixture({
+      intent: 'CONSULTATION',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Xin chào bạn.',
+    });
+    const realRecommendations = new AiRecommendationsService(prisma as never);
+    recommendations.services.mockImplementation(
+      (terms: string[], text: string) =>
+        realRecommendations.services(terms, text),
+    );
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Xin chào',
+    });
+    expect(data.suggestedServices).toEqual([]);
+    expect(prisma.service.findMany).not.toHaveBeenCalled();
+    expect(data.conversionPrompt).toBeNull();
+  });
+
+  it('respects the model asking for more detail without service suggestions', async () => {
+    const { service, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      searchTerms: [],
+      reply: 'Mình có thể tư vấn theo phong cách bạn thích.',
+      followUpQuestion: 'Bạn trang điểm cho dịp nào?',
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tư vấn makeup',
+    });
+    expect(data.suggestedServices).toEqual([]);
+    expect(recommendations.services).not.toHaveBeenCalled();
+  });
+
+  it('passes previous services and the reference price for cheaper follow-ups', async () => {
+    const { service, recommendations, prisma } = fixture(null);
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        suggestedServices: [
+          { name: 'Cắt tóc nam cao cấp', minPriceAmount: 350000 },
+        ],
+      },
+    });
+    await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Có loại nào rẻ hơn không?',
+    });
+    expect(recommendations.services).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ text: 'Có loại nào rẻ hơn không?' }),
+      {
+        contextTerms: ['Cắt tóc nam cao cấp'],
+        referencePrice: 350000,
+        reuseContext: false,
+      },
+    );
+  });
+
+  it('never retries an unrelated previous service when a new provider request has no match', async () => {
+    const { service, recommendations, prisma, discovery } = fixture(null);
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        nextAction: 'OFFER_PROVIDER_SEARCH',
+        suggestedServices: [{ name: 'Cắt tóc nam' }],
+      },
+    });
+    recommendations.services.mockResolvedValue([]);
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tìm thợ trang điểm cô dâu',
+    });
+    expect(recommendations.services).toHaveBeenCalledTimes(1);
+    expect(recommendations.services).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ text: 'Tìm thợ trang điểm cô dâu' }),
+      {},
+    );
+    expect(data.suggestedServices).toEqual([]);
+    expect(discovery.search).not.toHaveBeenCalled();
   });
 
   it('does not answer an out-of-scope question', async () => {
@@ -258,7 +708,13 @@ describe('AiConsultationService', () => {
       bookingType: BookingType.ASAP,
     });
     expect(result.data.suggestedServices).toHaveLength(1);
-    expect(result.data.suggestedProviders).toEqual([{ id: 'provider' }]);
+    expect(result.data.suggestedProviders).toEqual([
+      expect.objectContaining({
+        id: 'provider',
+        available: true,
+        fitReason: expect.any(String) as unknown,
+      }),
+    ]);
     expect(discovery.search).toHaveBeenCalledWith(
       'customer',
       expect.objectContaining({ serviceId: 'service' }),
@@ -480,5 +936,410 @@ describe('AiConsultationService', () => {
     expect(data.degradedMode).toBe(true);
     expect(data.suggestedProviders).toEqual([]);
     expect(data.reply).toContain('tạm thời gián đoạn');
+  });
+
+  it.each(['RAPPORT', 'DISCOVERY'] as const)(
+    'does not attach service cards or booking prompts during %s stage even if searchTerms are returned',
+    async (stage) => {
+      const { service, recommendations } = fixture({
+        intent: 'CONSULTATION',
+        stage,
+        searchTerms: ['Cắt tóc nam'],
+        reply:
+          'Chào bạn, dạo này tóc bạn đang gặp tình trạng gì để mình tư vấn kỹ hơn nhé.',
+        followUpQuestion: 'Tóc bạn hiện đang khô xơ hay khó vào nếp?',
+        softNudge: 'Mình tìm chuyên viên giúp bạn nhé.',
+      });
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text: 'Tóc mình dạo này nhìn chán quá',
+      });
+
+      expect(recommendations.services).not.toHaveBeenCalled();
+      expect(data.suggestedServices).toEqual([]);
+      expect(data.conversionPrompt).toBeNull();
+      expect(data.nextAction).toBe('CONTINUE_CONSULTATION');
+      expect(data.followUpQuestion).toBe(
+        'Tóc bạn hiện đang khô xơ hay khó vào nếp?',
+      );
+    },
+  );
+
+  it('shows advised services without pushing a booking offer during ADVISE stage', async () => {
+    const { service } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Cắt tóc nam'],
+      reply:
+        'Mặt tròn và tóc dày hợp cắt tỉa layer gọn hai bên để nhìn thanh thoát hơn.',
+      followUpQuestion: null,
+      softNudge: null,
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi muốn cắt tóc nam, mặt tròn và tóc dày',
+    });
+
+    expect(data.suggestedServices).toHaveLength(1);
+    expect(data.conversionPrompt).toBeNull();
+    expect(data.nextAction).toBe('CONTINUE_CONSULTATION');
+  });
+
+  it('uses a safe contextual softNudge to guide booking during NUDGE_BOOKING stage', async () => {
+    const { service } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Kiểu Side Part 6/4 rất hợp buổi hẹn cuối tuần của bạn.',
+      followUpQuestion: null,
+      softNudge:
+        'Nếu bạn muốn kịp làm đẹp trước buổi hẹn, mình có thể gợi ý vài chuyên viên gần nhà để bạn xem trước nhé.',
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Cuối tuần mình đi hẹn hò, muốn cắt Side Part',
+    });
+
+    expect(data.nextAction).toBe('OFFER_PROVIDER_SEARCH');
+    expect(data.conversionPrompt).toBe(
+      'Nếu bạn muốn kịp làm đẹp trước buổi hẹn, mình có thể gợi ý vài chuyên viên gần nhà để bạn xem trước nhé.',
+    );
+  });
+
+  it('advises on a sensitive follow-up even when Gemini repeats an earlier service and CTA', async () => {
+    const { service, prisma, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Trang Điểm Đi Tiệc'],
+      reply:
+        'Một lớp nền mỏng hoặc để mặt mộc đều phù hợp. Bạn hãy bấm nút Tìm chuyên viên để đặt nhé.',
+      softNudge: 'Bạn có thể tìm chuyên viên ở dưới.',
+    });
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        suggestedServices: [{ id: 'makeup', name: 'Trang Điểm Đi Tiệc' }],
+      },
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Nếu đẹp quá thì có sợ bị mất lịch sự với gia chủ không?',
+    });
+
+    expect(data.reply).toBe('Một lớp nền mỏng hoặc để mặt mộc đều phù hợp.');
+    expect(data.suggestedServices).toEqual([]);
+    expect(data.nextActions).toEqual([]);
+    expect(data.consultationContext?.serviceNames).toEqual([
+      'Trang Điểm Đi Tiệc',
+    ]);
+    expect(recommendations.services).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'Ý là đặt lịch trên này sai không',
+      'Bạn có thể đặt lịch ngay trong Lambe',
+    ],
+    ['Nhưng tôi làm vậy có sai không', 'Bạn đang hỏi về việc đặt lịch'],
+    ['Tư vấn kiểu gì thế', 'Mình hiểu chưa đúng ý bạn'],
+    ['Ê không nghe tôi nói à', 'Mình nghe đây'],
+  ])(
+    'answers %s directly without generating a service offer',
+    async (text, expected) => {
+      const { service, gemini, recommendations, discovery, prisma } = fixture({
+        intent: 'CONSULTATION',
+        stage: 'NUDGE_BOOKING',
+        searchTerms: ['Cắt tóc nam'],
+        reply: 'Bạn hãy bấm vào nút tìm chuyên viên nhé.',
+      });
+      prisma.aiMessage.findFirst.mockResolvedValue({
+        result: {
+          suggestedServices: [{ id: 'service', name: 'Cắt tóc nam' }],
+        },
+      });
+
+      const { data } = await service.send('customer', 'conversation', {
+        clientMessageId: messageId,
+        text,
+      });
+
+      expect(data.reply).toContain(expected);
+      expect(data.nextActions).toEqual([]);
+      expect(data.suggestedServices).toEqual([]);
+      expect(data.consultationContext?.serviceNames).toEqual(['Cắt tóc nam']);
+      expect(gemini.analyze).not.toHaveBeenCalled();
+      expect(recommendations.services).not.toHaveBeenCalled();
+      expect(discovery.search).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers the booking question when the customer complains after it was misunderstood', async () => {
+    const { service, prisma, gemini } = fixture(null);
+    prisma.aiMessage.findMany.mockResolvedValue([
+      { role: 'user', text: 'Tư vấn kiểu gì thế' },
+      { role: 'assistant', text: 'Mình chưa tìm được dịch vụ phù hợp.' },
+      { role: 'user', text: 'Ý là đặt lịch trên này sai không' },
+    ]);
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tư vấn kiểu gì thế',
+    });
+
+    expect(data.reply).toContain('Bạn có thể đặt lịch ngay trong Lambe');
+    expect(data.nextActions).toEqual([]);
+    expect(gemini.analyze).not.toHaveBeenCalled();
+  });
+
+  it('keeps styling advice while dropping unverified promises about the service', async () => {
+    const { service } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Trang điểm đi tiệc'],
+      reply:
+        'Bạn có thể chọn son đỏ trầm và mắt khói nhẹ. Chuyên viên dùng mỹ phẩm cao cấp. Lambe đảm bảo lớp nền bền màu suốt buổi.',
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Thế có sexy ko',
+    });
+
+    expect(data.reply).toBe('Bạn có thể chọn son đỏ trầm và mắt khói nhẹ.');
+    expect(data.suggestedServices).toEqual([]);
+  });
+
+  it('keeps the previous offer in context without attaching it to a new advice turn', async () => {
+    const { service, prisma } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Side Part gọn hơn khi tỉa nhẹ hai bên.',
+    });
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        suggestedServices: [{ id: 'service', name: 'Cắt tóc nam' }],
+      },
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Mình muốn cắt tóc nam Side Part',
+    });
+
+    expect(data.suggestedServices).toEqual([]);
+    expect(data.nextActions).toEqual([]);
+    expect(data.consultationContext?.offeredServiceIds).toEqual(['service']);
+  });
+
+  it('answers from the last provider card when asked how long the service takes', async () => {
+    const { service, prisma, gemini } = fixture(null);
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        suggestedProviders: [
+          { available: true, service: { durationMinutes: 60 } },
+        ],
+      },
+    });
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Thời gian có lâu không?',
+    });
+
+    expect(data.reply).toContain('60 phút');
+    expect(data.suggestedServices).toEqual([]);
+    expect(gemini.analyze).not.toHaveBeenCalled();
+  });
+
+  it('can suggest a service after the customer answers one discovery question', async () => {
+    const { service, prisma } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Với tóc dày, tỉa nhẹ hai bên sẽ giúp bạn dễ chăm sóc hơn.',
+    });
+    prisma.aiMessage.findFirst.mockResolvedValue({
+      result: {
+        followUpQuestion: 'Tóc bạn dày hay mỏng?',
+      },
+    });
+    prisma.aiMessage.findMany.mockResolvedValue([
+      { role: 'user', text: 'Tóc mình dày' },
+      { role: 'assistant', text: 'Tóc bạn dày hay mỏng?' },
+      { role: 'user', text: 'Tôi muốn cắt tóc nam' },
+    ]);
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tóc mình dày',
+    });
+
+    expect(data.suggestedServices.map((item) => item.id)).toEqual(['service']);
+    expect(data.followUpQuestion).toBeNull();
+    expect(data.conversionPrompt).toBeNull();
+  });
+
+  it('passes previous assistant followUpQuestion and conversionPrompt back in history for multi-turn context', async () => {
+    const { service, prisma, gemini } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Với tóc nam dài 7cm, Side Part 6/4 sẽ rất dễ tạo phom.',
+    });
+    prisma.aiMessage.findMany.mockResolvedValue([
+      { role: 'user', text: 'Mình là nam, tóc dài tầm 7cm', result: null },
+      {
+        role: 'assistant',
+        text: 'Mặt tròn hợp kiểu có độ phồng đỉnh đầu.',
+        result: {
+          followUpQuestion: 'Bạn là nam hay nữ và tóc hiện tại dài bao nhiêu?',
+          conversionPrompt: null,
+        },
+      },
+      { role: 'user', text: 'Mặt tròn nên để tóc gì?', result: null },
+    ]);
+
+    await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Mình là nam, tóc dài tầm 7cm',
+    });
+
+    expect(gemini.analyze).toHaveBeenCalledWith(
+      [
+        { role: 'user', text: 'Mặt tròn nên để tóc gì?' },
+        {
+          role: 'assistant',
+          text: 'Mặt tròn hợp kiểu có độ phồng đỉnh đầu.\nBạn là nam hay nữ và tóc hiện tại dài bao nhiêu?',
+        },
+        { role: 'user', text: 'Mình là nam, tóc dài tầm 7cm' },
+      ],
+      ['Cắt tóc nam'],
+    );
+  });
+
+  it('routes consultative requests with budget preferences to Gemini instead of a blunt price lookup', async () => {
+    const { service, gemini } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Cắt tóc nam'],
+      reply: 'Mặt tròn hợp kiểu Layer nhẹ gọn gàng và dễ chăm sóc tại nhà.',
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tư vấn kiểu tóc mặt tròn giá hợp lý giúp mình',
+    });
+
+    expect(gemini.analyze).toHaveBeenCalledTimes(1);
+    expect(data.intent).toBe('CONSULTATION');
+    expect(data.reply).toContain('Layer nhẹ');
+  });
+
+  it('does not attach service cards while still asking a guiding followUpQuestion during ADVISE stage', async () => {
+    const { service, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'ADVISE',
+      searchTerms: ['Trang Điểm Đi Tiệc'],
+      reply:
+        'Đi đám cưới người yêu cũ bạn nên chọn phong cách thanh lịch, sắc sảo nhưng không quá cầu kỳ.',
+      followUpQuestion:
+        'Bạn dự định mặc trang phục màu gì để mình tư vấn tone phù hợp nhất?',
+      softNudge: null,
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi sắp đi đám cưới người yêu cũ',
+    });
+
+    expect(recommendations.services).not.toHaveBeenCalled();
+    expect(data.suggestedServices).toEqual([]);
+    expect(data.conversionPrompt).toBeNull();
+    expect(data.followUpQuestion).toContain('trang phục màu gì');
+  });
+
+  it('passes active catalog service names to Gemini so recommendations stay grounded in real offerings', async () => {
+    const { service, prisma, gemini } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'DISCOVERY',
+      searchTerms: [],
+      reply:
+        'Đi dự tiệc cưới bạn có thể ưu tiên phong cách thanh lịch, nổi bật vừa đủ.',
+      followUpQuestion: 'Bạn dự định mặc trang phục màu gì?',
+    });
+    prisma.service.findMany.mockResolvedValue([
+      { name: 'Trang Điểm Đi Tiệc' },
+      { name: 'Vẽ Nail Nghệ Thuật' },
+    ]);
+
+    await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Tôi sắp đi đám cưới người yêu cũ',
+    });
+
+    expect(gemini.analyze).toHaveBeenCalledWith(expect.any(Array), [
+      'Trang Điểm Đi Tiệc',
+      'Vẽ Nail Nghệ Thuật',
+    ]);
+  });
+
+  it('resolves contextual service cards and shows booking nudge on short multi-turn closing requests like Goi y dich vu cho toi', async () => {
+    const { service, prisma, recommendations } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Trang Điểm Đi Tiệc'],
+      reply:
+        'Với phong cách trang điểm tự nhiên, Trang Điểm Đi Tiệc sẽ giúp bạn lên lớp nền mỏng nhẹ và bền suốt buổi.',
+      followUpQuestion: null,
+      softNudge:
+        'Bạn có thể bấm nút Tìm chuyên viên phù hợp ngay bên dưới để xem hồ sơ và đặt lịch tận nhà nhé.',
+    });
+    prisma.aiMessage.findMany.mockResolvedValue([
+      { role: 'user', text: 'Gợi ý dịch vụ cho tôi', result: null },
+      {
+        role: 'assistant',
+        text: 'Bạn nên chọn phong cách trang điểm tự nhiên.',
+        result: { followUpQuestion: 'Bạn hay trang điểm nhẹ không?' },
+      },
+      { role: 'user', text: 'Có nên trang điểm không', result: null },
+    ]);
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'Gợi ý dịch vụ cho tôi',
+    });
+
+    expect(recommendations.services).toHaveBeenCalledWith(
+      ['Trang Điểm Đi Tiệc'],
+      expect.objectContaining({ text: 'Gợi ý dịch vụ cho tôi' }),
+      expect.objectContaining({ allowContextualModelTerms: true }),
+    );
+    expect(data.suggestedServices).toHaveLength(1);
+    expect(data.nextAction).toBe('OFFER_PROVIDER_SEARCH');
+    expect(data.conversionPrompt).toContain('Tìm chuyên viên phù hợp');
+  });
+
+  it('routes exploratory which-service questions like A toi co the dat dich vu nao to Gemini instead of failing provider search', async () => {
+    const { service, gemini } = fixture({
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Trang Điểm Đi Tiệc'],
+      reply:
+        'Hiện tại phù hợp nhất với nhu cầu của bạn là dịch vụ Trang Điểm Đi Tiệc để chuyên viên hỗ trợ nền mỏng nhẹ tại nhà.',
+      followUpQuestion: null,
+      softNudge:
+        'Bạn bấm Tìm chuyên viên phù hợp bên dưới để chọn người ưng ý nhé.',
+    });
+
+    const { data } = await service.send('customer', 'conversation', {
+      clientMessageId: messageId,
+      text: 'À tôi có thể đặt dịch vụ nào',
+    });
+
+    expect(gemini.analyze).toHaveBeenCalledTimes(1);
+    expect(data.intent).toBe('CONSULTATION');
+    expect(data.nextAction).toBe('OFFER_PROVIDER_SEARCH');
   });
 });

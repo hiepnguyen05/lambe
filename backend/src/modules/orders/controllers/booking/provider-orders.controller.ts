@@ -23,6 +23,7 @@ import type { RequestMetadata } from '../../../../common/http/types/request-meta
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../../auth/types/authenticated-user.type';
+import { OrderQueryService } from '../../application/order-query.service';
 import { OrdersService } from '../../application/orders.service';
 import { OrderCancellationService } from '../../application/cancellation/order-cancellation.service';
 import {
@@ -44,6 +45,7 @@ import { OrderRescheduleService } from '../../application/scheduling/order-resch
 export class ProviderOrdersController {
   constructor(
     private readonly orders: OrdersService,
+    private readonly queries: OrderQueryService,
     private readonly cancellations: OrderCancellationService,
     private readonly reschedule: OrderRescheduleService,
   ) {}
@@ -157,7 +159,7 @@ export class ProviderOrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: OrderQueryDto,
   ) {
-    return this.orders.findProviderOrders(user.userId, query);
+    return this.queries.findProviderOrders(user.userId, query);
   }
 
   @Get('incoming')
@@ -166,7 +168,7 @@ export class ProviderOrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: IncomingOrdersQueryDto,
   ) {
-    return this.orders.findIncomingOrders(user.userId, query);
+    return this.queries.findIncomingOrders(user.userId, query);
   }
 
   @Get('upcoming')
@@ -180,7 +182,7 @@ export class ProviderOrdersController {
   })
   @ApiAuthenticationErrors()
   upcoming(@CurrentUser() user: AuthenticatedUser) {
-    return this.orders.findUpcomingProviderOrders(user.userId);
+    return this.queries.findUpcomingProviderOrders(user.userId);
   }
 
   @Get(':id')
@@ -200,7 +202,7 @@ export class ProviderOrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Param() params: OrderParamDto,
   ) {
-    return this.orders.findProviderOrder(user.userId, params.id);
+    return this.queries.findProviderOrder(user.userId, params.id);
   }
 
   @Post(':id/accept')

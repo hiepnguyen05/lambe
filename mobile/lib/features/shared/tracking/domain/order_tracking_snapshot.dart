@@ -17,10 +17,23 @@ class OrderTrackingSnapshot {
     required this.durationSeconds,
   });
 
-  bool get hasFreshPosition =>
-      position != null &&
-      capturedAt != null &&
-      DateTime.now().difference(capturedAt!).inSeconds < 20;
+  static const positionFreshness = Duration(seconds: 20);
+
+  bool get hasFreshPosition {
+    final point = position;
+    final timestamp = capturedAt;
+    if (status == 'INACTIVE' ||
+        point == null ||
+        timestamp == null ||
+        !point.latitude.isFinite ||
+        !point.longitude.isFinite ||
+        point.latitude.abs() > 90 ||
+        point.longitude.abs() > 180) {
+      return false;
+    }
+    final age = DateTime.now().difference(timestamp);
+    return age < positionFreshness && age >= const Duration(seconds: -10);
+  }
 
   factory OrderTrackingSnapshot.fromJson(Map<String, dynamic> json) {
     final rawPosition = json['position'];

@@ -33,10 +33,7 @@ const blockSelect = {
 export class BookingCalendarService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async lockProvider(
-    tx: Prisma.TransactionClient,
-    providerId: string,
-  ) {
+  async lockProvider(tx: Prisma.TransactionClient, providerId: string) {
     await lockBookingResource(tx, providerId);
   }
 

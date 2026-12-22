@@ -1,3 +1,4 @@
+import { openEventStream } from '../../../../common/http/stream-notifications';
 import {
   Body,
   Controller,
@@ -240,10 +241,7 @@ export class CustomerOrderTrackingController {
       if (timers.timeout) clearTimeout(timers.timeout);
       void unsubscribe().catch(() => undefined);
     });
-    response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    response.setHeader('Cache-Control', 'no-cache, no-transform');
-    response.setHeader('X-Accel-Buffering', 'no');
-    response.flushHeaders();
+    openEventStream(response);
     response.write(`data: ${lastPayload}\n\n`);
     void refresh();
 

@@ -42,7 +42,9 @@ export class ChatQueryService {
   async inbox(userId: string, query: InboxQueryDto) {
     const limit = query.limit ?? 20;
     const side: Prisma.ChatConversationWhereInput =
-      query.view === 'customer' ? { customerId: userId } : { provider: { userId } };
+      query.view === 'customer'
+        ? { customerId: userId }
+        : { provider: { userId } };
     let boundary: { lastMessageAt: Date; id: string } | undefined;
     if (query.cursor) {
       try {

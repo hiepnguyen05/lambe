@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import { PushOutboxService } from './push-outbox.service';
+import {
+  PushOutboxService,
+  type PushEnqueueInput,
+} from './push-outbox.service';
 import {
   canReceiveOrderPush,
   orderPushAudienceSelect,
@@ -50,15 +53,14 @@ export class OrderPushRelayService {
           .filter((row) =>
             canReceiveOrderPush(row.order, row.userId, row.event),
           )
-          .map((row) => ({
+          .map((row): PushEnqueueInput => ({
             userId: row.userId,
             sourceId: row.id,
             event: row.event,
-            entityType: 'ORDER' as const,
+            entityType: 'ORDER',
             entityId: row.orderId,
-            recipientRole: (row.order.customerId === row.userId
-              ? 'CUSTOMER'
-              : 'PROVIDER') as 'CUSTOMER' | 'PROVIDER',
+            recipientRole:
+              row.order.customerId === row.userId ? 'CUSTOMER' : 'PROVIDER',
           }));
         const ids = rows.map((row) => row.id);
         await this.prisma.$transaction(async (tx) => {

@@ -41,7 +41,7 @@ mixin TopUpPollingMixin<T extends ConsumerStatefulWidget>
     if (_isForeground == foreground) return;
     _isForeground = foreground;
     _pollingTimer?.cancel();
-    if (foreground && currentTopUp.isPending) {
+    if (foreground && !currentTopUp.isSucceeded) {
       _pollIntervalIndex = 0;
       unawaited(_refreshAfterResume());
     }
@@ -54,9 +54,9 @@ mixin TopUpPollingMixin<T extends ConsumerStatefulWidget>
 
   void _schedulePoll() {
     _pollingTimer?.cancel();
-    if (!mounted || !_isForeground || !currentTopUp.isPending) return;
+    if (!mounted || !_isForeground || !currentTopUp.shouldPoll) return;
     _pollingTimer = Timer(_pollIntervals[_pollIntervalIndex], () async {
-      if (!mounted || !_isForeground || !currentTopUp.isPending) return;
+      if (!mounted || !_isForeground || !currentTopUp.shouldPoll) return;
       if (_isPolling || isCheckingTopUp) {
         _schedulePoll();
         return;
@@ -75,6 +75,10 @@ mixin TopUpPollingMixin<T extends ConsumerStatefulWidget>
   }
 
   Future<void> checkTopUpStatus({bool isAuto = false}) async {
+    if (isCheckingTopUp) return;
+    if (isAuto) {
+      isCheckingTopUp = true;
+    }
     if (!isAuto && mounted) {
       setState(() {
         isCheckingTopUp = true;
@@ -104,16 +108,20 @@ mixin TopUpPollingMixin<T extends ConsumerStatefulWidget>
       if (updated.isSucceeded) {
         _pollingTimer?.cancel();
         ref.read(providerWalletNotifierProvider.notifier).loadWalletData();
-      } else if (updated.isFailed || updated.isExpired) {
+      } else if (!updated.shouldPoll) {
         _pollingTimer?.cancel();
       }
     } finally {
-      if (mounted && !isAuto) {
+      if (mounted) {
         setState(() {
           isCheckingTopUp = false;
         });
       }
     }
   }
-}
 
+  void resumeTopUpPolling() {
+    _pollIntervalIndex = 0;
+    _schedulePoll();
+  }
+}

@@ -18,6 +18,7 @@ import './order_notifications_provider.dart';
 import '../domain/order_notification.dart';
 
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
+import 'package:mobile/features/shared/notifications/presentation/providers/notifications_providers.dart';
 
 class OrderNotificationCoordinator extends ConsumerStatefulWidget {
   final Widget child;
@@ -212,6 +213,9 @@ class _OrderNotificationCoordinatorState
       final notice = next.valueOrNull;
       if (_foreground && _canPoll && userId != null && notice != null) {
         _refreshNotifications(userId);
+        if (ref.exists(notificationsNotifierProvider(userId))) {
+          ref.invalidate(notificationsNotifierProvider(userId));
+        }
       }
     });
 

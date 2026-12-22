@@ -33,7 +33,13 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
       }
       return;
     }
-    if (next == null || ModalRoute.of(context)?.isCurrent != true) return;
+    // Cho phép hiện popup đè lên cả màn hình đang thực hiện dịch vụ (/provider/orders/:id),
+    // chat, thông báo... miễn là nhánh ProviderMainScreen vẫn đang hoạt động.
+    if (next == null || ModalRoute.of(context)?.isActive != true) return;
+    final currentPath = GoRouter.of(
+      context,
+    ).routerDelegate.currentConfiguration.uri.path;
+    if (currentPath == '/provider/orders/${next.id}') return;
     final notifier = ref.read(providerIncomingOrdersProvider.notifier);
     if (next.isExpired) {
       notifier.dismissOrder(next.id);
@@ -44,6 +50,7 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
 
   Future<void> _showOrder(IncomingOrderEntity order) async {
     final notifier = ref.read(providerIncomingOrdersProvider.notifier);
+    final wasOnProviderMain = ModalRoute.of(context)?.isCurrent == true;
     final route = DialogRoute<bool>(
       context: context,
       barrierDismissible: false,
@@ -77,7 +84,27 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
     _dialog = null;
     _visibleId = null;
     if (result == true) {
-      context.push('/provider/orders/${order.id}');
+      if (wasOnProviderMain) {
+        context.push('/provider/orders/${order.id}');
+      } else {
+        // Đang ở màn hình làm việc của đơn khác -> giữ nguyên màn hình hiện tại và báo đã nhận thành công.
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Đã nhận đơn đặt lịch mới! Bạn có thể xem trong mục Đơn đặt lịch.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: 'Xem đơn',
+              onPressed: () {
+                if (mounted) context.push('/provider/orders/${order.id}');
+              },
+            ),
+          ),
+        );
+      }
     } else if (ref.read(providerIncomingOrdersProvider)?.id == order.id) {
       notifier.dismissOrder(order.id);
     }
@@ -120,7 +147,7 @@ class _ProviderMainScreenState extends ConsumerState<ProviderMainScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen(providerIncomingOrdersProvider, (_, _) => _scheduleDialog());
-    if (ModalRoute.isCurrentOf(context) == true &&
+    if (ModalRoute.of(context)?.isActive == true &&
         ref.read(providerIncomingOrdersProvider) != null) {
       _scheduleDialog();
     }

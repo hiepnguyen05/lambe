@@ -7,6 +7,10 @@ import {
   IsLongitude,
   IsOptional,
   IsUUID,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
   Max,
   Min,
   IsEnum,
@@ -40,9 +44,22 @@ export class ProviderSearchDto {
   @IsDateString({ strict: true })
   @Matches(/(Z|[+-]\d{2}:\d{2})$/)
   scheduledAt?: string;
-  @ApiProperty({ format: 'uuid' })
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(
+    (dto: ProviderSearchDto) =>
+      dto.serviceIds === undefined || dto.serviceId !== undefined,
+  )
   @IsUUID('4')
   serviceId: string;
+
+  @ApiPropertyOptional({ type: [String], minItems: 1, maxItems: 10 })
+  @ValidateIf((dto: ProviderSearchDto) => dto.serviceIds !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  serviceIds?: string[];
 
   @ApiPropertyOptional({
     format: 'uuid',

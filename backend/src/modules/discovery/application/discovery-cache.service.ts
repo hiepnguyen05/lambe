@@ -141,15 +141,6 @@ export class DiscoveryCacheService {
     }
   }
 
-  async invalidateOnboarding(userId: string): Promise<void> {
-    if (!this.cache) return;
-    try {
-      await this.cache.delete(discoveryOnboardingCacheKey(userId));
-    } catch {
-      // Fail-open.
-    }
-  }
-
   async getAreaCandidates(
     latitude: number,
     longitude: number,
@@ -208,15 +199,7 @@ export class DiscoveryCacheService {
         value: entry,
         ttlSeconds: jitterTtlSeconds(PROVIDER_SUMMARY_TTL_SECONDS),
       }));
-      if (this.cache.setMany) {
-        await this.cache.setMany(items);
-      } else {
-        await Promise.all(
-          items.map((item) =>
-            this.cache!.set(item.key, item.value, item.ttlSeconds),
-          ),
-        );
-      }
+      await this.cache.setMany(items);
     } catch {
       // Fail-open.
     }

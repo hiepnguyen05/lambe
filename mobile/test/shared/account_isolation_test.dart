@@ -1,3 +1,4 @@
+import 'package:mobile/features/provider/income/domain/entities/wallet_incident_entity.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -63,6 +64,18 @@ class _SwitchingAuthRepo implements AuthRepository {
 }
 
 class _WalletRepo implements ProviderWalletRepository {
+  @override
+  Future<List<TopUpResponseEntity>> getTopUps({int limit = 50}) async =>
+      const [];
+  @override
+  Future<TopUpResponseEntity> requestReconcile(String id) => getTopUpDetail(id);
+  @override
+  Future<WalletIncidentEntity> reportIncident(String id, {String? note}) =>
+      throw UnimplementedError();
+  @override
+  Future<List<WalletIncidentEntity>> getIncidents({int page = 1}) async =>
+      const [];
+
   final _SwitchingAuthRepo auth;
   _WalletRepo(this.auth);
   @override

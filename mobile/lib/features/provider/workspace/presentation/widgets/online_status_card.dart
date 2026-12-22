@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.dart';
+import 'package:mobile/features/provider/location/data/provider_location_device.dart';
 
 import '../../di/provider_workspace_providers.dart';
 
@@ -90,8 +91,8 @@ class OnlineStatusCard extends ConsumerWidget {
                         !verified
                             ? 'Tải lại để kiểm tra trạng thái server'
                             : isOnline
-                            ? 'Sẵn sàng nhận khách mới'
-                            : 'Tạm dừng phân bổ đơn mới',
+                            ? 'Đang nhận khách, kể cả khi chạy nền'
+                            : 'Bật để nhận đơn và cập nhật GPS nền',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -144,9 +145,9 @@ class OnlineStatusCard extends ConsumerWidget {
                                     title: const Text('Bật nhận đơn gần bạn?'),
                                     content: const Text(
                                       'Lambe dùng vị trí để tìm khách gần bạn khi bạn bật nhận đơn. '
-                                      'Trên Android, vị trí tiếp tục được cập nhật khi bạn chuyển sang ứng dụng khác '
-                                      'và có thông báo thường trực. Bạn có thể tắt nhận đơn bất kỳ lúc nào. '
-                                      'Nếu đóng hẳn ứng dụng, trạng thái online sẽ hết hạn khi không còn cập nhật vị trí.',
+                                      'Vị trí tiếp tục được cập nhật khi bạn chuyển sang ứng dụng khác '
+                                      'và hệ thống hiển thị thông báo hoặc chỉ báo vị trí. Bạn có thể tắt nhận đơn bất kỳ lúc nào. '
+                                      'Nếu hệ điều hành buộc dừng Lambe hoặc GPS bị tắt, trạng thái online sẽ hết hạn khi không còn cập nhật vị trí.',
                                     ),
                                     actions: [
                                       TextButton(
@@ -169,6 +170,44 @@ class OnlineStatusCard extends ConsumerWidget {
                           );
                       if (error != null && context.mounted) {
                         AppDialog.error(context, message: error);
+                      } else if (error == null &&
+                          value &&
+                          context.mounted &&
+                          ref
+                                  .read(providerDashboardProvider)
+                                  .valueOrNull
+                                  ?.isOnline ==
+                              true) {
+                        final issue = await providerOrderAlertIssue();
+                        if (issue == null || !context.mounted) return;
+                        final message = switch (issue) {
+                          'notifications_disabled' => 'Thông báo Lambe đang bị tắt. Bạn có thể bỏ lỡ đơn mới khi không mở ứng dụng.',
+                          'channel_silent' => 'Kênh thông báo đơn mới chưa bật đầy đủ âm thanh, rung hoặc mức ưu tiên cao.',
+                          'ringer_silent' => 'Điện thoại đang để im lặng, chỉ rung hoặc âm lượng thông báo bằng 0. Đơn mới có thể không phát tiếng hoặc rung.',
+                          _ => 'Chế độ Không làm phiền có thể chặn âm thanh và rung của đơn mới.',
+                        };
+                        final open = await showDialog<bool>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: const Text('Kiểm tra thông báo đơn hàng'),
+                            content: Text(message),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.pop(dialogContext, false),
+                                child: const Text('Để sau'),
+                              ),
+                              FilledButton(
+                                onPressed: () =>
+                                    Navigator.pop(dialogContext, true),
+                                child: const Text('Mở cài đặt'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (open == true) {
+                          await openProviderOrderAlertSettings(issue);
+                        }
                       }
                     },
               activeThumbColor: colorScheme.onPrimary,

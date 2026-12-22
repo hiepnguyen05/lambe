@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 
-export function servingOrderWhere(userId: string): Prisma.ServiceOrderWhereInput {
+export function servingOrderWhere(
+  userId: string,
+): Prisma.ServiceOrderWhereInput {
   return { provider: { userId } };
 }
 

@@ -134,7 +134,9 @@ export class UserSessionService {
           transaction,
         );
       });
-      await this.cache?.delete(userSessionCacheKey(session.id)).catch(() => undefined);
+      await this.cache
+        ?.delete(userSessionCacheKey(session.id))
+        .catch(() => undefined);
     }
     return { success: true, message: 'Đăng xuất thành công.' };
   }
@@ -177,7 +179,9 @@ export class UserSessionService {
         transaction,
       );
     });
-    await this.cache?.delete(userSessionCacheKey(sessionId)).catch(() => undefined);
+    await this.cache
+      ?.delete(userSessionCacheKey(sessionId))
+      .catch(() => undefined);
   }
 
   private async findSignedSession(refreshToken: string) {

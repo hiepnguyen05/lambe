@@ -9,9 +9,7 @@ import { ObservabilityMetrics } from '../../../../infrastructure/observability/o
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import type { OrderLocationDto } from '../../dto/order-location.dto';
 import { OsrmRoutingService, type TrackingRoute } from './osrm-routing.service';
-import {
-  servingOrderWhere,
-} from '../persistence/order-actor.policy';
+import { servingOrderWhere } from '../persistence/order-actor.policy';
 
 interface TrackingSnapshot {
   capturedAtMs: number;

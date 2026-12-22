@@ -1,4 +1,5 @@
 import { InternalRole } from '@prisma/client';
+import { AdminOrderAnalyticsService } from './admin-order-analytics.service';
 import { AdminOrderQueryService } from './admin-order-query.service';
 
 const admin = {
@@ -137,9 +138,12 @@ describe('AdminOrderQueryService', () => {
     );
     expect(result.data.url).toBe('https://example.test/signed');
   });
+});
 
+describe('AdminOrderAnalyticsService', () => {
   it('aggregates analytics KPIs, trends, and alerts without a 100-row cap', async () => {
-    const { service, prisma } = fixture();
+    const { prisma } = fixture();
+    const service = new AdminOrderAnalyticsService(prisma as never);
     (prisma.serviceOrder as Record<string, unknown>).groupBy = jest
       .fn()
       .mockResolvedValueOnce([

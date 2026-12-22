@@ -7,7 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mobile/features/shared/tracking/domain/order_tracking_snapshot.dart';
 
 /// One sensor and one upload in flight for receiving and EN_ROUTE.
-/// On Android, an already started foreground service may continue in background.
+/// An already started mobile location session may continue in background.
 class ProviderLocationCoordinator extends ChangeNotifier {
   final Future<Position> Function(bool) locate;
   final Stream<Position> Function(bool) positions;
@@ -18,8 +18,11 @@ class ProviderLocationCoordinator extends ChangeNotifier {
   final Future<Map<String, dynamic>> Function(String, CancelToken) getOrder;
   final DateTime Function() now;
   final bool backgroundExecution;
+  final Duration trackingUploadMinInterval;
+  final Future<void> Function(bool)? retainEngine;
+  final Future<bool> Function()? prepareEngine;
   StreamSubscription<Position>? _subscription;
-  Timer? _tick, _statusTimer;
+  Timer? _tick, _statusTimer, _startupTimer;
   CancelToken _cancel = CancelToken();
   Future<void> _sensorChange = Future.value();
   Future<Position>? _capture;
@@ -38,6 +41,7 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       _reconcilingResume = false,
       _orderVerified = true;
   bool _serviceStarted = false;
+  bool _servicePrepared = false;
   int _generation = 0;
 
   ProviderLocationCoordinator({
@@ -49,6 +53,9 @@ class ProviderLocationCoordinator extends ChangeNotifier {
     required this.getOrder,
     DateTime Function()? clock,
     this.backgroundExecution = false,
+    this.trackingUploadMinInterval = const Duration(seconds: 5),
+    this.retainEngine,
+    this.prepareEngine,
   }) : now = clock ?? DateTime.now;
   bool get online => _online;
   bool get availabilityKnown => _known;
@@ -58,9 +65,11 @@ class ProviderLocationCoordinator extends ChangeNotifier {
   OrderTrackingSnapshot? get tracking => _tracking;
   LatLng? get currentPosition =>
       _latest == null ? null : LatLng(_latest!.latitude, _latest!.longitude);
+  DateTime? get currentPositionCapturedAt => _latest?.timestamp;
   bool get _active =>
       !_disposed &&
-      (_foreground || (backgroundExecution && _serviceStarted)) &&
+      (_foreground ||
+          (backgroundExecution && (_serviceStarted || _servicePrepared))) &&
       (_online || _orderId != null);
 
   bool _valid(Position p, {int seconds = 30}) =>
@@ -74,8 +83,14 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       now().difference(p.timestamp).inSeconds <= seconds &&
       p.timestamp.difference(now()).inSeconds <= 10;
 
+  bool get _canCaptureSilently =>
+      (_foreground && _known) ||
+      (backgroundExecution && _serviceStarted && _active);
+
   Future<Position> capture({bool requestPermission = false}) async {
-    if (_disposed || !_foreground) {
+    final canCapture =
+        _foreground || (!requestPermission && _canCaptureSilently);
+    if (_disposed || !canCapture) {
       throw StateError('Hãy mở ứng dụng để lấy vị trí.');
     }
     if (_latest != null && _valid(_latest!, seconds: 10)) return _latest!;
@@ -83,7 +98,9 @@ class ProviderLocationCoordinator extends ChangeNotifier {
     final pending = _capture ??= locate(requestPermission);
     try {
       final value = await pending;
-      if (_disposed || !_foreground || generation != _generation) {
+      if (_disposed ||
+          generation != _generation ||
+          (!_foreground && (requestPermission || !_canCaptureSilently))) {
         throw StateError('Phiên vị trí đã thay đổi.');
       }
       if (!_valid(value, seconds: 55)) {
@@ -98,7 +115,7 @@ class ProviderLocationCoordinator extends ChangeNotifier {
 
   Future<void> confirmedOnline(bool value, {Position? seed}) async {
     if (_disposed) return;
-    final changed = _online != value || !_known || _subscription == null;
+    final changed = _online != value || _subscription == null;
     final validSeed = seed != null && _valid(seed);
     _online = value;
     _known = true;
@@ -108,18 +125,29 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       _heartbeatAttempt = now();
     }
     _notify();
+    // Never restart a running foreground service from a hidden Activity.
+    if (changed &&
+        !_foreground &&
+        (_serviceStarted || _servicePrepared) &&
+        _orderId != null) {
+      return;
+    }
     if (changed) await _restart(keepLatest: validSeed);
   }
 
   Future<void> reconcileAvailability() async {
-    if (_disposed || !_foreground || _checking) return;
+    if (_disposed || (!_foreground && !_active) || _checking) return;
     _checking = true;
     final generation = _generation, token = _cancel;
     _known = false;
     _notify();
     try {
       final value = await availability(token);
-      if (_disposed || !_foreground || generation != _generation) return;
+      if (_disposed ||
+          (!_foreground && !_active) ||
+          generation != _generation) {
+        return;
+      }
       await confirmedOnline(value);
     } catch (_) {
       if (!_disposed && generation == _generation) {
@@ -148,6 +176,14 @@ class ProviderLocationCoordinator extends ChangeNotifier {
     _tracking = null;
     _trackingAttempt = null;
     _lastTrackingPosition = null;
+    if (!_foreground && (_serviceStarted || _servicePrepared) && _online) {
+      // Continue the same GPS stream to receive orders; Android prohibits
+      // starting another location FGS while hidden.
+      _statusTimer?.cancel();
+      _statusTimer = null;
+      _notify();
+      return;
+    }
     await _restart();
   }
 
@@ -167,10 +203,18 @@ class ProviderLocationCoordinator extends ChangeNotifier {
   Future<void> setForeground(bool value) async {
     if (_disposed || value == _foreground) return;
     _foreground = value;
-    if (!value && backgroundExecution && _serviceStarted) {
-      // The native service was started while visible. Keep that same sensor
+    if (!value &&
+        backgroundExecution &&
+        (_serviceStarted || _servicePrepared)) {
+      // The native service was prepared or started while visible. Keep that same sensor
       // and its notification alive; never start a new location FGS here.
       _notify();
+      return;
+    }
+    if (value && backgroundExecution && (_serviceStarted || _servicePrepared)) {
+      // Do not tear down a healthy service during a Home/recents round-trip.
+      await reconcileAvailability();
+      await _checkOrder();
       return;
     }
     if (!value) _orderVerified = false;
@@ -194,6 +238,8 @@ class ProviderLocationCoordinator extends ChangeNotifier {
     _tick = null;
     _statusTimer?.cancel();
     _statusTimer = null;
+    _startupTimer?.cancel();
+    _startupTimer = null;
     if (!keepLatest) _latest = null;
     if (!_foreground) _tracking = null;
     _notify();
@@ -202,37 +248,56 @@ class ProviderLocationCoordinator extends ChangeNotifier {
           await _subscription?.cancel();
           _subscription = null;
           _serviceStarted = false;
+          _servicePrepared = false;
           if (!_active || generation != _generation || _reconcilingResume) {
+            if (generation == _generation) await retainEngine?.call(false);
             return;
           }
           // Resume waits for explicit server reconciliation below, not cached online UI.
-          if (!_known && _orderId == null) return;
+          if (!_known && _orderId == null) {
+            await retainEngine?.call(false);
+            return;
+          }
+          if (backgroundExecution && _foreground && prepareEngine != null) {
+            final prepared = await prepareEngine!.call();
+            if (_disposed || generation != _generation) {
+              // _sensorChange serializes a newer start after this cleanup.
+              if (prepared) await retainEngine?.call(false);
+              return;
+            }
+            _servicePrepared = prepared;
+          }
+          if (!_active || generation != _generation) return;
           _subscription = positions(_orderId != null && _orderVerified).listen(
             (p) {
               if (generation == _generation) {
-                // A subscription is not proof the native FGS has started.
-                // Do not retain it in background until the first native fix.
-                _serviceStarted = true;
+                if (!_serviceStarted) {
+                  _serviceStarted = true;
+                  _startupTimer?.cancel();
+                  unawaited(retainEngine?.call(true));
+                }
                 _receive(p);
               }
             },
             onError: (Object _) {
               if (!_disposed && generation == _generation) {
-                final subscription = _subscription;
-                _subscription = null;
-                if (subscription != null) unawaited(subscription.cancel());
-                _serviceStarted = false;
-                _tick?.cancel();
-                _statusTimer?.cancel();
-                _cancel.cancel();
-                _cancel = CancelToken();
-                _latest = null;
-                _issue = 'Không cập nhật được GPS. Kiểm tra quyền và định vị.';
-                _known = false;
-                _notify();
+                _sensorFailed(
+                  'Không cập nhật được GPS. Kiểm tra quyền và định vị.',
+                );
               }
             },
           );
+          if (_servicePrepared && !_serviceStarted) {
+            // Do not keep a started service indefinitely with no GPS fix.
+            _startupTimer = Timer(const Duration(seconds: 55), () {
+              if (_disposed || generation != _generation || _serviceStarted) {
+                return;
+              }
+              _sensorFailed(
+                'Không nhận được GPS. Hãy mở Lambe để kiểm tra vị trí.',
+              );
+            });
+          }
           _tick = Timer.periodic(
             const Duration(seconds: 10),
             (_) => unawaited(_flush()),
@@ -246,12 +311,40 @@ class ProviderLocationCoordinator extends ChangeNotifier {
         })
         .catchError((Object _) {
           if (!_disposed && generation == _generation) {
+            _servicePrepared = false;
+            unawaited(retainEngine?.call(false));
             _known = false;
             _issue = 'Không mở được GPS. Kiểm tra quyền và thử lại.';
             _notify();
           }
         });
     return _sensorChange;
+  }
+
+  void _sensorFailed(String issue) {
+    _generation++;
+    final subscription = _subscription;
+    _subscription = null;
+    _serviceStarted = false;
+    _servicePrepared = false;
+    _startupTimer?.cancel();
+    _tick?.cancel();
+    _statusTimer?.cancel();
+    _cancel.cancel();
+    _cancel = CancelToken();
+    _latest = null;
+    _known = false;
+    _issue = issue;
+    // Ensure cancellation finishes before releasing the explicitly started
+    // service, and serialize cleanup with any visible retry.
+    _sensorChange = _sensorChange.then((_) async {
+      try {
+        await subscription?.cancel();
+      } finally {
+        await retainEngine?.call(false);
+      }
+    });
+    _notify();
   }
 
   void _receive(Position p) {
@@ -291,14 +384,14 @@ class ProviderLocationCoordinator extends ChangeNotifier {
         validPoint != null &&
         (_trackingAcknowledgedAt == null ||
             validPoint.timestamp.isAfter(_trackingAcknowledgedAt!)) &&
-        elapsed >= 5 &&
+        elapsed >= trackingUploadMinInterval.inSeconds &&
         (elapsed >= 10 || moved >= 25);
     final heartDue =
         _online &&
         (_heartbeatAttempt == null ||
             at.difference(_heartbeatAttempt!).inSeconds >= 60);
     final canCaptureForHeartbeat =
-        heartDue && validPoint == null && _foreground && _known;
+        heartDue && validPoint == null && _canCaptureSilently;
     if (!trackDue &&
         !(heartDue && (validPoint != null || canCaptureForHeartbeat))) {
       return;
@@ -337,7 +430,7 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       if (_disposed || generation != _generation) return;
       if (heartDue) {
         var heartPoint = _latest != null && _valid(_latest!) ? _latest : null;
-        if (heartPoint == null && _foreground && _known) {
+        if (heartPoint == null && _canCaptureSilently) {
           try {
             final captured = await capture(requestPermission: false);
             if (_disposed || generation != _generation) return;
@@ -359,6 +452,9 @@ class ProviderLocationCoordinator extends ChangeNotifier {
           }
         } catch (_) {
           if (!_disposed && generation == _generation) {
+            // Retry transient failures on the next few ticks, rather than waiting
+            // another full minute (the server presence TTL is only two minutes).
+            _heartbeatAttempt = now().subtract(const Duration(seconds: 50));
             await reconcileAvailability();
           }
         }
@@ -368,7 +464,8 @@ class ProviderLocationCoordinator extends ChangeNotifier {
       final baseline = point ?? capturedPoint;
       if (_active &&
           _latest != null &&
-          (baseline == null || _latest!.timestamp.isAfter(baseline.timestamp))) {
+          (baseline == null ||
+              _latest!.timestamp.isAfter(baseline.timestamp))) {
         unawaited(_flush());
       }
     }
@@ -412,10 +509,20 @@ class ProviderLocationCoordinator extends ChangeNotifier {
     _cancel.cancel();
     _tick?.cancel();
     _statusTimer?.cancel();
+    _startupTimer?.cancel();
     _latest = null;
     _tracking = null;
     _serviceStarted = false;
-    unawaited(_subscription?.cancel());
+    _servicePrepared = false;
+    final subscription = _subscription;
+    _subscription = null;
+    unawaited(() async {
+      try {
+        await subscription?.cancel();
+      } finally {
+        await retainEngine?.call(false);
+      }
+    }());
     super.dispose();
   }
 }

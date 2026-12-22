@@ -51,10 +51,21 @@ class ProviderOrderTravelView extends ConsumerWidget {
               final tracking = ref.watch(
                 providerLocationCoordinatorProvider.select((c) {
                   final live = c.tracking;
-                  final fresh = live?.hasFreshPosition == true;
+                  final fresh =
+                      c.orderId == orderId && live?.hasFreshPosition == true;
+                  final localAt = c.currentPositionCapturedAt;
+                  final localFresh =
+                      localAt != null &&
+                      DateTime.now().difference(localAt) <
+                          const Duration(seconds: 20);
+                  final useLocal = localFresh && c.currentPosition != null;
                   return (
-                    providerPos:
-                        c.currentPosition ?? (fresh ? live!.position : null),
+                    providerPos: useLocal
+                        ? c.currentPosition
+                        : (fresh ? live!.position : null),
+                    capturedAt: useLocal
+                        ? localAt
+                        : (fresh ? live!.capturedAt : null),
                     routePoints: fresh ? live!.routePoints : const <LatLng>[],
                     durationSeconds: fresh ? live!.durationSeconds : null,
                     distanceMeters: fresh ? live!.distanceMeters : null,
@@ -65,11 +76,13 @@ class ProviderOrderTravelView extends ConsumerWidget {
                 width: double.infinity,
                 height: 300,
                 child: AppMiniMap(
+                  key: ValueKey('provider-tracking-$orderId'),
                   mapController: mapController,
                   mode: AppMiniMapMode.providerNavigation,
                   initialCenter: customerLatLng,
                   destination: customerLatLng,
                   currentPosition: tracking.providerPos,
+                  positionCapturedAt: tracking.capturedAt,
                   routePoints: tracking.routePoints,
                   durationSeconds: tracking.durationSeconds,
                   distanceMeters: tracking.distanceMeters,

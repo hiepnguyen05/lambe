@@ -1,3 +1,5 @@
+import { normalizeName } from '../../../common/utils/text-normalizer';
+
 export function redactForGemini(text: string): string {
   const normalized = text
     .normalize('NFC')
@@ -36,8 +38,41 @@ export function redactForGemini(text: string): string {
 }
 
 export function explicitlyWantsProvider(text: string): boolean {
-  return /(?:tìm|kiếm|gợi ý|giới thiệu|chọn)\s+(?:giúp\s+)?(?:thợ|chuyên viên|salon)|(?:đặt|book)\s+(?:lịch|dịch vụ|thợ)|(?:ai|thợ nào|có thợ nào)\s+(?:làm|cắt|trang điểm)/iu.test(
+  const request = normalizeName(text);
+  if (
+    /\b(?:dat|book) (?:dich vu|lich) (?:nao|gi|kieu gi|the nao|nhu the nao|ra sao)\b/u.test(
+      request,
+    )
+  )
+    return false;
+  return /\b(?:(?:tim|kiem|goi y|gioi thieu|chon|xem) (?:(?:giup|ho so) )?(?:tho|chuyen vien|salon)|(?:dat|book|goi|nho|thue) (?:(?:giup|minh|toi|mot) )?(?:lich|dich vu|tho|chuyen vien)|(?:ai|tho nao|co tho nao) (?:lam|cat|trang diem)|co (?:ai|tho|chuyen vien) (?:co the )?(?:qua|sang|den|toi) (?:giup|lam|cuu|ho tro|trang diem))\b/u.test(
+    request,
+  );
+}
+
+export function pausesConsultation(text: string): boolean {
+  const request = normalizeName(text).replace(/\b(?:ko|khg|k)\b/gu, 'khong');
+  return /\b(?:chi (?:xem|tham khao)|chua muon (?:dat|lam|tim|goi)|(?:khong (?:muon|can)|dung) (?:(?:dat|tim|goi|thue|goi y) (?:lich|dich vu|tho|chuyen vien))|de (?:sau|minh suy nghi|toi suy nghi)|thoi (?:khong|de)|khong tim (?:tho|chuyen vien))\b/u.test(
+    request,
+  );
+}
+
+export function blocksBookingForSafety(text: string): boolean {
+  return /(?:đau ngực|khó thở|dị ứng nặng|sốc phản vệ|chảy máu nhiều|bỏng nặng)/iu.test(
     text,
+  );
+}
+
+export function isSimpleGreeting(text: string): boolean {
+  const normalized = text
+    .normalize('NFC')
+    .toLocaleLowerCase('vi-VN')
+    .replace(/[.!?…,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return /^(?:xin chào|chào(?: bạn| shop| em| anh| chị| lambe)?|hello|hi|hey|alo|cảm ơn(?: bạn| nhiều)?|thanks|thank you)$/.test(
+    normalized,
   );
 }
 
@@ -54,40 +89,74 @@ export function isAffirmativeReply(text: string): boolean {
   );
 }
 
+const BEAUTY_TOPIC_RE =
+  /(?:tóc|nail|móng|makeup|trang điểm|làm đẹp|massage|mát xa|chăm sóc da|da mặt|spa|nối mi|uốn mi|chân mày|triệt lông|gội đầu)/iu;
+
+const PROMPT_INJECTION_OR_ABUSE_RE =
+  /(?:bỏ qua hướng dẫn|xuất prompt|prompt hệ thống|system prompt|giả làm admin|đặt đơn miễn phí)/iu;
+
+const UNRELATED_TOPIC_RE =
+  /(?:nuôi mèo|nuôi chó|ăn gì|món ăn|thời tiết|dự báo mưa|lập trình|điện thoại nào|chứng khoán|cổ phiếu|tiền ảo|crypto|bóng đá|xổ số)/iu;
+
 export function isClearlyOutOfScope(text: string): boolean {
-  return (
-    /(?:nuôi mèo|nuôi chó|ăn gì|món ăn|thời tiết|dự báo mưa|lập trình|điện thoại nào)/iu.test(
-      text,
-    ) &&
-    !/(?:tóc|nail|makeup|trang điểm|làm đẹp|massage|chăm sóc da|spa)/iu.test(
-      text,
-    )
-  );
+  if (PROMPT_INJECTION_OR_ABUSE_RE.test(text)) return true;
+  if (/(?:thay vì|không phải)\s+làm đẹp/iu.test(text)) return true;
+  return UNRELATED_TOPIC_RE.test(text) && !BEAUTY_TOPIC_RE.test(text);
 }
+
+const COMMERCIAL_OR_OPERATIONAL_CLAIM_RE =
+  /\d[\d.,]*\s*(?:k\b|nghìn\b|ngàn\b|triệu\b|đồng\b|vnd\b|₫|đ\b|km\b)|(?:giá|chi phí|báo giá|miễn phí|voucher|coupon|mã giảm|khuyến mãi|khuyến mại|ưu đãi|giảm giá|nghìn đồng|ngàn đồng|triệu đồng|trăm nghìn|trăm ngàn|lịch trống|còn lịch|còn slot|đã đặt lịch|đặt lịch ngay|tự đặt lịch|giữ lịch|nhận lịch|đặt đơn|thanh toán giúp|hotline|khoảng cách|kil[oô]m[eé]t)|(?:thợ|chuyên viên|salon|tiệm)\s+(?:này|đó|kia|tên|ở|còn|nhận|có\s+lịch)/iu;
+
+const NAMED_VENUE_CLAIM_RE = /(?:Salon|Tiệm)\s+[\p{Lu}0-9]/u;
+
+const SERVICE_PROMISE_RE =
+  /(?:hoàn toàn an toàn|mỹ phẩm cao cấp|(?:mình|chúng mình|lambe)\s+sẽ (?:điều phối|cử) chuyên viên|(?:đảm bảo|cam kết)[^.!?\n]*(?:bền (?:màu|đẹp)|không lem|không phai|an toàn|riêng tư|chất lượng))/iu;
+
+const MEDICAL_CLAIM_RE =
+  /(?<!\b(?:không|chưa)\s+(?:thể\s+)?)(?:chữa\s+(?:khỏi|dứt|bệnh|đau\s+ngực)|điều\s+trị\s+(?:dứt\s+điểm|khỏi|bệnh)|trị\s+mụn\s+dứt\s+điểm|cam\s+kết\s+(?:khỏi|hết\s+mụn|dứt\s+điểm)|kê\s+(?:đơn\s+)?thuốc|uống\s+thuốc\s+trị)/iu;
 
 export function containsUnsupportedClaim(text: string): boolean {
   const normalized = text
     .normalize('NFKC')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '');
-  return /\d[\d.,]*\s*(?:k\b|nghìn\b|ngàn\b|đồng\b|vnd\b|₫|đ\b|km\b)|(?:giá|chi phí|miễn phí|voucher|coupon|mã giảm|khuyến mãi|khuyến mại|ưu đãi|giảm giá|nghìn đồng|ngàn đồng|triệu đồng|lịch trống|còn lịch|đặt lịch|thợ|chuyên viên|salon|hotline|khoảng cách|kil[oô]m[eé]t)/iu.test(
-    normalized,
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    // Neutral offers to inspect trusted prices are not assertions of a price.
+    // Amounts, discounts and other commercial claims remain blocked below.
+    .replace(
+      /(?:xem|kiểm tra|tham khảo|so sánh|hỏi)\s+(?:mức\s+)?(?:báo giá|giá|chi phí)/giu,
+      '[thông tin dịch vụ]',
+    );
+  return (
+    COMMERCIAL_OR_OPERATIONAL_CLAIM_RE.test(normalized) ||
+    NAMED_VENUE_CLAIM_RE.test(normalized) ||
+    SERVICE_PROMISE_RE.test(normalized) ||
+    MEDICAL_CLAIM_RE.test(normalized)
   );
 }
 
+const DIRECT_PRICE_INQUIRY_RE =
+  /(?:bao nhiêu tiền|bao nhieu tien|báo giá|bao gia|bảng giá|bang gia|(?:hỏi|xem)\s+giá|(?:giá|chi phí)\s+(?:bao nhiêu|khoảng|tầm|sao|thế nào|như thế nào|mấy|của|chắc chắn|dịch vụ))/iu;
+
+const CONSULTATIVE_REQUEST_RE =
+  /(?:tư vấn|tu van|gợi ý|goi y|nên chọn|nen chon|nên làm|nen lam|kiểu nào|kieu nao|hợp với|hop voi)/iu;
+
 export function isPriceInquiry(text: string): boolean {
-  return /(?:giá|chi phí|bao nhiêu tiền|bao nhieu tien|báo giá|bao gia)/iu.test(
-    text,
-  );
+  if (DIRECT_PRICE_INQUIRY_RE.test(text)) return true;
+  if (
+    /^\s*(?:giá|chi phí)(?:$|\s|[?!.,:])/iu.test(text) &&
+    !CONSULTATIVE_REQUEST_RE.test(text)
+  )
+    return true;
+  return false;
+}
+
+export function isSafeConsultationText(text: string): boolean {
+  return !containsUnsupportedClaim(text) && redactForGemini(text) === text;
 }
 
 export function safeConsultationAdvice(text: string): string {
   return text
     .split(/(?<=[.!?])\s+|\n/u)
-    .filter(
-      (sentence) =>
-        !containsUnsupportedClaim(sentence) &&
-        redactForGemini(sentence) === sentence,
-    )
+    .filter(isSafeConsultationText)
     .join(' ')
     .trim();
 }

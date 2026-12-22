@@ -1,20 +1,20 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:mobile/core/utils/currency_utils.dart';
-
 import 'package:mobile/core/theme/app_colors.dart';
-import 'package:mobile/core/widgets/feedback/app_press_scale.dart';
+import 'package:mobile/core/utils/currency_utils.dart';
 
 import '../../domain/entities/ai_consultation_entities.dart';
 
 class AiProviderSuggestions extends StatelessWidget {
   final List<AiSuggestedProviderEntity> providers;
   final ValueChanged<AiSuggestedProviderEntity> onProviderSelected;
+  final ValueChanged<AiSuggestedProviderEntity>? onBookProvider;
 
   const AiProviderSuggestions({
     super.key,
     required this.providers,
     required this.onProviderSelected,
+    this.onBookProvider,
   });
 
   @override
@@ -24,264 +24,154 @@ class AiProviderSuggestions extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Chuyên viên gợi ý',
-            style: TextStyle(
-              color: AppColors.onSurface,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
+          Text(
+            'Chuyên viên phù hợp',
+            style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
-          ...providers
-              .take(3)
-              .map(
-                (provider) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppPressScale(
-                    child: Material(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        onTap: () => onProviderSelected(provider),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppColors.outlineVariant.withValues(
-                                alpha: 0.28,
-                              ),
-                            ),
-                          ),
-                        child: Row(
-                          children: [
-                            _ProviderAvatar(provider: provider),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    provider.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.onSurface,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    provider.serviceName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.primary,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    children: [
-                                      _ProviderFact(
-                                        icon: Icons.near_me_outlined,
-                                        label:
-                                            '${provider.distanceKm.toStringAsFixed(1)} km',
-                                      ),
-                                      if (provider.experienceYears > 0)
-                                        _ProviderFact(
-                                          icon:
-                                              Icons.workspace_premium_outlined,
-                                          label:
-                                              '${provider.experienceYears} năm kinh nghiệm',
-                                        ),
-                                      _ProviderFact(
-                                        icon: Icons.schedule_outlined,
-                                        label:
-                                            '${provider.durationMinutes} phút',
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _priceSummary(provider),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.onSurface,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryFixed.withValues(
-                                  alpha: 0.35,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    provider.available
-                                        ? Icons.chat_bubble_outline_rounded
-                                        : Icons.schedule_rounded,
-                                    color: AppColors.primary,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    provider.available ? 'Tư vấn' : 'Xem lịch',
-                                    style: const TextStyle(
-                                      color: AppColors.primary,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+          for (final provider in providers.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _ProviderCard(
+                provider: provider,
+                onProfile: () => onProviderSelected(provider),
+                onBook:
+                    provider.available &&
+                        provider.serviceId?.isNotEmpty == true &&
+                        onBookProvider != null
+                    ? () => onBookProvider!(provider)
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProviderCard extends StatelessWidget {
+  final AiSuggestedProviderEntity provider;
+  final VoidCallback onProfile;
+  final VoidCallback? onBook;
+
+  const _ProviderCard({
+    required this.provider,
+    required this.onProfile,
+    required this.onBook,
+  });
+
+  String _price(int amount) => '${CurrencyUtils.vndDecimal.format(amount)} đ';
+
+  @override
+  Widget build(BuildContext context) {
+    final infoStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: AppColors.onSurfaceVariant);
+    final rating = provider.rating;
+    final distance = provider.distanceKm;
+    final facts = [
+      if (rating != null && provider.reviewCount > 0)
+        '${rating.toStringAsFixed(1)}/5 (${provider.reviewCount})',
+      if (provider.experienceYears > 0)
+        '${provider.experienceYears} năm kinh nghiệm',
+      if (distance != null) '${distance.toStringAsFixed(1)} km',
+      if (provider.durationMinutes > 0) '${provider.durationMinutes} phút',
+    ];
+    final travelFee = provider.estimatedTravelFeeAmount;
+    final avatar = provider.avatarUrl;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: BorderSide(color: AppColors.outlineVariant.withValues(alpha: 0.5)),
+    );
+
+    return Material(
+      color: AppColors.surface,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor: AppColors.categoryIconBg,
+                  foregroundImage: avatar == null || avatar.isEmpty
+                      ? null
+                      : CachedNetworkImageProvider(avatar, maxWidth: 128),
+                  onForegroundImageError: avatar == null || avatar.isEmpty
+                      ? null
+                      : (_, _) {},
+                  child: const Icon(
+                    Icons.person_outline_rounded,
+                    size: 19,
+                    color: AppColors.primary,
                   ),
                 ),
-              ),
-        ],
-      ),
-    );
-  }
-
-  String _price(int amount) {
-    if (amount <= 0) return 'Liên hệ';
-    return '${CurrencyUtils.vndDecimal.format(amount)} đ';
-  }
-
-  String _priceSummary(AiSuggestedProviderEntity provider) {
-    final servicePrice = _price(provider.priceAmount);
-    final travelFee = provider.estimatedTravelFeeAmount;
-    if (travelFee == null) {
-      return '$servicePrice · Phí di chuyển tính khi đặt';
-    }
-    if (travelFee <= 0) {
-      return '$servicePrice · Miễn phí di chuyển dự kiến';
-    }
-    return '$servicePrice · Phí di chuyển dự kiến ${_price(travelFee)}';
-  }
-}
-
-class _ProviderFact extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _ProviderFact({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainerHigh.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: AppColors.onSurfaceVariant),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppColors.onSurfaceVariant,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w500,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        provider.displayName,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      if (provider.serviceName.isNotEmpty)
+                        Text(provider.serviceName, style: infoStyle),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProviderAvatar extends StatelessWidget {
-  final AiSuggestedProviderEntity provider;
-
-  const _ProviderAvatar({required this.provider});
-
-  @override
-  Widget build(BuildContext context) {
-    final avatarUrl = provider.avatarUrl;
-    if (avatarUrl == null || avatarUrl.isEmpty) {
-      return Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: AppColors.secondaryContainer.withValues(alpha: 0.5),
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: AppColors.primary.withValues(alpha: 0.15),
-            width: 1,
-          ),
-        ),
-        child: const Icon(
-          Icons.person_outline_rounded,
-          color: AppColors.primary,
-          size: 22,
-        ),
-      );
-    }
-
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.15),
-          width: 1,
-        ),
-      ),
-      child: CachedNetworkImage(
-        imageUrl: avatarUrl,
-        memCacheWidth: 150,
-        maxWidthDiskCache: 300,
-        imageBuilder: (context, imageProvider) =>
-            CircleAvatar(radius: 21, backgroundImage: imageProvider),
-        placeholder: (context, url) => Container(
-          decoration: BoxDecoration(
-            color: AppColors.secondaryContainer.withValues(alpha: 0.5),
-            shape: BoxShape.circle,
-          ),
-        ),
-        errorWidget: (context, url, error) => Container(
-          decoration: BoxDecoration(
-            color: AppColors.secondaryContainer.withValues(alpha: 0.5),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(
-            Icons.person_outline_rounded,
-            color: AppColors.primary,
-            size: 22,
-          ),
+            if (facts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(facts.join(' · '), style: infoStyle),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  provider.priceAmount > 0
+                      ? _price(provider.priceAmount)
+                      : 'Xem giá trong hồ sơ',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: AppColors.primary),
+                ),
+                Text(
+                  travelFee == null
+                      ? 'Phí đi lại tính khi đặt'
+                      : 'Đi lại dự kiến ${_price(travelFee)}',
+                  style: infoStyle,
+                ),
+              ],
+            ),
+            if (!provider.available) ...[
+              const SizedBox(height: 4),
+              Text('Không có lịch ở giờ đã chọn', style: infoStyle),
+            ],
+            Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: onProfile,
+                  child: const Text('Xem hồ sơ'),
+                ),
+                if (onBook != null)
+                  FilledButton.tonal(
+                    onPressed: onBook,
+                    child: const Text('Chọn chuyên viên'),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

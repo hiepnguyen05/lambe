@@ -34,6 +34,117 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
     with WidgetsBindingObserver, TopUpPollingMixin<SepayPaymentScreen> {
   bool _isDownloadingQr = false;
   bool _isCancelling = false;
+  bool _isRequesting = false;
+  bool _isReporting = false;
+
+  Future<void> _requestReconcile() async {
+    if (_isRequesting || isCheckingTopUp || !currentTopUp.canReconcile) return;
+    setState(() {
+      _isRequesting = true;
+      isCheckingTopUp = true;
+    });
+    try {
+      final updated = await ref
+          .read(providerWalletRepositoryProvider)
+          .requestReconcile(currentTopUp.id);
+      if (!mounted) return;
+      setState(() => currentTopUp = updated);
+      if (updated.isSucceeded) {
+        ref.read(providerWalletNotifierProvider.notifier).loadWalletData();
+      } else {
+        _showToast('Đã tiếp nhận kiểm tra. Không chuyển lại tiền.');
+        resumeTopUpPolling();
+      }
+      ref.invalidate(providerTopUpHistoryProvider);
+    } catch (_) {
+      if (mounted) {
+        _showToast(
+          'Chưa thể yêu cầu kiểm tra. Vui lòng thử lại.',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRequesting = false;
+          isCheckingTopUp = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _reportIncident() async {
+    if (_isReporting) return;
+    String note = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Đã chuyển tiền nhưng chưa nhận được?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Chỉ gửi yêu cầu nếu bạn đã chuyển khoản. Hệ thống sẽ kiểm tra giao dịch; không chuyển tiền lần nữa.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              maxLength: 500,
+              maxLines: 3,
+              onChanged: (value) => note = value,
+              decoration: const InputDecoration(
+                labelText: 'Ghi chú (không bắt buộc)',
+                hintText: 'Mã giao dịch hoặc thời gian chuyển khoản. Không nhập PIN, OTP hay mật khẩu.',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Quay lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Gửi yêu cầu'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _isReporting = true);
+    try {
+      final incident = await ref
+          .read(providerWalletRepositoryProvider)
+          .reportIncident(
+            currentTopUp.id,
+            note: note.trim().isEmpty ? null : note.trim(),
+          );
+      if (!mounted) return;
+      ref.invalidate(providerWalletIncidentsProvider);
+      ref.invalidate(providerTopUpHistoryProvider);
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Yêu cầu hỗ trợ'),
+          content: SelectableText(
+            '${incident.label}\nMã hồ sơ: ${incident.id}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        _showToast('Không thể gửi yêu cầu. Vui lòng thử lại.', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _isReporting = false);
+    }
+  }
 
   Future<void> _openHostedCheckout() async {
     final uri = Uri.tryParse(currentTopUp.payUrl ?? '');
@@ -199,7 +310,10 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isPending = currentTopUp.isPending;
+    final isPending =
+        currentTopUp.isPending &&
+        !currentTopUp.isVerifying &&
+        !currentTopUp.needsReview;
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -248,6 +362,51 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
                 onCreateNewTopUp: () => Navigator.of(context).pop(true),
               ),
       ),
+      bottomNavigationBar:
+          currentTopUp.isSucceeded || currentTopUp.provider != 'SEPAY'
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (currentTopUp.isVerifying)
+                      const Text(
+                        'Đang đối soát với SePay. Không chuyển lại tiền.',
+                      ),
+                    if (!isPending && currentTopUp.canReconcile)
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed:
+                              _isRequesting ||
+                                  isCheckingTopUp ||
+                                  currentTopUp.retryAfterSeconds > 0 &&
+                                      currentTopUp.isVerifying
+                              ? null
+                              : _requestReconcile,
+                          icon: const Icon(Icons.sync),
+                          label: Text(
+                            _isRequesting ? 'Đang gửi...' : 'Yêu cầu đối soát',
+                          ),
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: _isReporting ? null : _reportIncident,
+                      child: Text(
+                        _isReporting
+                            ? 'Đang gửi...'
+                            : 'Đã chuyển tiền nhưng chưa nhận được',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 
@@ -360,6 +519,8 @@ class _SepayPaymentScreenState extends ConsumerState<SepayPaymentScreen>
             child: ElevatedButton.icon(
               onPressed: (isCheckingTopUp || _isCancelling)
                   ? null
+                  : currentTopUp.canReconcile
+                  ? _requestReconcile
                   : () => checkTopUpStatus(),
               icon: isCheckingTopUp
                   ? const SizedBox(

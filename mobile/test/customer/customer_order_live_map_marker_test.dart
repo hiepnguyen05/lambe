@@ -10,6 +10,128 @@ const _next = LatLng(21.030, 105.838);
 const _route = [_start, LatLng(21.029, 105.835), _destination];
 
 void main() {
+  testWidgets(
+    'ten-second GPS samples keep moving and use the displayed position on retarget',
+    (tester) async {
+      final controller = MapController();
+      final now = DateTime.now();
+      const third = LatLng(21.0305, 105.8385);
+      Widget mapAt(LatLng point, DateTime at) => _map(
+        AppMiniMap(
+          mapController: controller,
+          mode: AppMiniMapMode.customerTracking,
+          initialCenter: _destination,
+          destination: _destination,
+          currentPosition: point,
+          positionCapturedAt: at,
+        ),
+      );
+      await tester.pumpWidget(
+        mapAt(_start, now.subtract(const Duration(seconds: 10))),
+      );
+      await tester.pumpWidget(mapAt(_next, now));
+      await tester.pump(const Duration(seconds: 6));
+      final midway = _currentMarker(tester);
+      expect(midway.longitude, greaterThan(_start.longitude));
+      expect(midway.longitude, lessThan(_next.longitude));
+      await tester.pumpWidget(
+        mapAt(third, now.add(const Duration(seconds: 5))),
+      );
+      expect(
+        _currentMarker(tester).longitude,
+        closeTo(midway.longitude, 0.000001),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(_currentMarker(tester).longitude, greaterThan(midway.longitude));
+      expect(_currentMarker(tester).longitude, lessThan(third.longitude));
+      // Replayed older GPS must not replace the newest movement target.
+      await tester.pumpWidget(mapAt(_start, now));
+      await tester.pump(const Duration(seconds: 12));
+      expect(_currentMarker(tester), third);
+    },
+  );
+
+  testWidgets(
+    'expires position without API events and clears it when tracking ends',
+    (tester) async {
+      final controller = MapController();
+      final at = DateTime.now().subtract(const Duration(seconds: 18));
+      Widget mapAt({bool ended = false}) => _map(
+        AppMiniMap(
+          mapController: controller,
+          mode: AppMiniMapMode.customerTracking,
+          initialCenter: _destination,
+          destination: _destination,
+          currentPosition: _start,
+          positionCapturedAt: at,
+          trackingEnded: ended,
+          distanceMeters: 500,
+          durationSeconds: 120,
+        ),
+      );
+      await tester.pumpWidget(mapAt());
+      expect(find.text('2 phút'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Vị trí chưa cập nhật'), findsOneWidget);
+      expect(find.text('2 phút'), findsNothing);
+      expect(_currentMarker(tester), _start);
+      await tester.pumpWidget(mapAt(ended: true));
+      expect(find.byIcon(Icons.delivery_dining_rounded), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'location interpolation remains visible with reduced animations',
+    (tester) async {
+      tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final controller = MapController();
+      Widget mapAt(LatLng point) => _map(
+        AppMiniMap(
+          mapController: controller,
+          mode: AppMiniMapMode.customerTracking,
+          initialCenter: _destination,
+          destination: _destination,
+          currentPosition: point,
+        ),
+      );
+
+      await tester.pumpWidget(mapAt(_start));
+      await tester.pumpWidget(mapAt(_next));
+      await tester.pump(const Duration(seconds: 1));
+      expect(_currentMarker(tester).longitude, greaterThan(_start.longitude));
+      expect(_currentMarker(tester).longitude, lessThan(_next.longitude));
+    },
+  );
+
+  testWidgets('temporary loss of tracking retains a clearly stale marker', (
+    tester,
+  ) async {
+    final controller = MapController();
+    Widget mapAt(LatLng? point) => _map(
+      AppMiniMap(
+        mapController: controller,
+        mode: AppMiniMapMode.customerTracking,
+        initialCenter: _destination,
+        destination: _destination,
+        currentPosition: point,
+      ),
+    );
+
+    await tester.pumpWidget(mapAt(_start));
+    await tester.pumpWidget(mapAt(null));
+    expect(find.byIcon(Icons.delivery_dining_rounded), findsOneWidget);
+    expect(_currentMarker(tester), _start);
+    expect(find.text('Vị trí chưa cập nhật'), findsOneWidget);
+    await tester.pumpWidget(mapAt(_next));
+    await tester.pump(const Duration(seconds: 1));
+    expect(_currentMarker(tester).longitude, greaterThan(_start.longitude));
+    expect(_currentMarker(tester).longitude, lessThan(_next.longitude));
+  });
+
   testWidgets('customer map shows the real route and moves smoothly', (
     tester,
   ) async {

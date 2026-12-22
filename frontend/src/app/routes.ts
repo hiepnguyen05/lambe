@@ -18,6 +18,7 @@ export const ROUTES = {
     ORDERS: '/admin/orders',
     SERVICE_CHANGES: '/admin/provider-service-change-requests',
     VOUCHERS: '/admin/vouchers',
+    PAYMENTS: '/admin/payments',
     INTERNAL_ACCOUNTS: '/admin/internal-accounts',
     AUDIT_LOGS: '/admin/audit-logs',
   },

@@ -17,6 +17,7 @@ import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { WalletService } from '../application/wallet.service';
+import { renderSePayReturnPage } from '../application/sepay-pages';
 import { SePayIpnDto } from '../dto/sepay-ipn.dto';
 
 @ApiTags('Payment Webhooks')
@@ -69,7 +70,7 @@ export class SePayWebhookController {
     const wantsHtml =
       typeof accept === 'string' && accept.toLowerCase().includes('text/html');
     if (wantsHtml) {
-      const page = this.wallet.getSePayReturnPage(
+      const page = renderSePayReturnPage(
         result as 'success' | 'error' | 'cancel',
         topUpId,
       );

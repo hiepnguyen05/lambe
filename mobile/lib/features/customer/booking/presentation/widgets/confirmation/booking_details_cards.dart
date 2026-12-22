@@ -4,11 +4,13 @@ import 'package:intl/intl.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 
 import '../../../domain/entities/booking_draft_entity.dart';
+import '../../../domain/entities/order_quote_entity.dart';
 
 class BookingDetailsCards extends StatelessWidget {
   static final _currency = CurrencyUtils.vndCurrency;
 
   final BookingDraftEntity draft;
+  final OrderQuoteEntity? quote;
   final TextEditingController contactNameController;
   final TextEditingController contactPhoneController;
   final TextEditingController noteController;
@@ -20,6 +22,7 @@ class BookingDetailsCards extends StatelessWidget {
   const BookingDetailsCards({
     super.key,
     required this.draft,
+    this.quote,
     required this.contactNameController,
     required this.contactPhoneController,
     required this.noteController,
@@ -132,7 +135,9 @@ class BookingDetailsCards extends StatelessWidget {
   Widget _serviceCard() {
     final asap = draft.bookingType == BookingType.asap;
     final servicePrice =
-        draft.providerPriceAmount ?? draft.service.minPriceAmount;
+        quote?.servicePriceAmount ??
+        draft.providerPriceAmount ??
+        draft.estimatedPrice;
     final scheduleText = draft.scheduledAt == null
         ? 'Hẹn trước'
         : DateFormat(
@@ -140,47 +145,176 @@ class BookingDetailsCards extends StatelessWidget {
             'vi_VN',
           ).format(draft.scheduledAt!);
 
+    final quoteItems = quote?.items ?? const [];
+    final hasMultipleServices =
+        quoteItems.length > 1 || draft.selectedServices.length > 1;
+
     return _SectionCard(
       title: 'Dịch vụ & Lịch hẹn',
       icon: Icons.spa_outlined,
+      trailing: hasMultipleServices
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6F5),
+                borderRadius: BorderRadius.circular(100),
+              ),
+              child: Text(
+                '${quoteItems.isNotEmpty ? quoteItems.length : draft.selectedServices.length} dịch vụ',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF0F766E),
+                ),
+              ),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
+          if (hasMultipleServices) ...[
+            if (quoteItems.isNotEmpty)
+              for (var i = 0; i < quoteItems.length; i++) ...[
+                if (i > 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 7),
+                    child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  ),
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      draft.service.name,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0B1C30),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            quoteItems[i].serviceName,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0B1C30),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${quoteItems[i].durationMinutes} phút',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(width: 8),
                     Text(
-                      'Thời lượng: ${draft.service.defaultDurationMinutes} phút',
+                      _currency.format(quoteItems[i].priceAmount),
                       style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F766E),
                       ),
                     ),
                   ],
                 ),
-              ),
-              Text(
-                _currency.format(servicePrice),
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F766E),
+              ]
+            else
+              for (var i = 0; i < draft.selectedServices.length; i++) ...[
+                if (i > 0)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 7),
+                    child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            draft.selectedServices[i].name,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0B1C30),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '~${draft.selectedServices[i].defaultDurationMinutes} phút',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
+              ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 9),
+              child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Tổng thời lượng: ${quote?.durationMinutes ?? draft.estimatedDuration} phút',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                Text(
+                  _currency.format(servicePrice),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F766E),
+                  ),
+                ),
+              ],
+            ),
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        draft.serviceNames,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0B1C30),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Thời lượng: ${quote?.durationMinutes ?? draft.estimatedDuration} phút',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  _currency.format(servicePrice),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F766E),
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

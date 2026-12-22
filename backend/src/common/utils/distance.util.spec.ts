@@ -1,4 +1,4 @@
-import { calculateDistanceKm } from './distance';
+import { calculateDistanceKm } from './distance.util';
 
 describe('calculateDistanceKm', () => {
   it('returns zero for the same point', () => {

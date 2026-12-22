@@ -94,33 +94,3 @@ export function vietnameseDayAndMinute(date: Date): {
     minuteOfDay: Number(value.hour) * 60 + Number(value.minute),
   };
 }
-
-export function assertWithinWorkingHours(
-  date: Date,
-  durationMinutes: number,
-  hours: { dayOfWeek: number; startMinute: number; endMinute: number }[],
-): void {
-  const { dayOfWeek, minuteOfDay } = vietnameseDayAndMinute(date);
-  const fits = hours.some(
-    (slot) =>
-      slot.dayOfWeek === dayOfWeek &&
-      slot.startMinute <= minuteOfDay &&
-      minuteOfDay + durationMinutes <= slot.endMinute,
-  );
-  if (!fits) {
-    throw new BadRequestException(
-      'Thời gian yêu cầu nằm ngoài lịch làm việc của nhà cung cấp.',
-    );
-  }
-}
-
-export function timeRangesOverlap(
-  start: Date,
-  durationMinutes: number,
-  otherStart: Date,
-  otherDurationMinutes: number,
-): boolean {
-  const end = start.getTime() + durationMinutes * 60_000;
-  const otherEnd = otherStart.getTime() + otherDurationMinutes * 60_000;
-  return start.getTime() < otherEnd && otherStart.getTime() < end;
-}

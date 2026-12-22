@@ -23,7 +23,9 @@ export function assertProviderSubmissionComplete(
   application: SubmittableApplication,
 ): void {
   if (application.providerType !== ProviderType.INDIVIDUAL) {
-    throw new BadRequestException('Hệ thống chỉ tiếp nhận hồ sơ đối tác cá nhân.');
+    throw new BadRequestException(
+      'Hệ thống chỉ tiếp nhận hồ sơ đối tác cá nhân.',
+    );
   }
 
   const missing: string[] = [];

@@ -54,7 +54,11 @@ export class CustomerVouchersController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: EligibleVouchersQueryDto,
   ) {
-    return this.vouchers.eligible(user.userId, query.providerServiceId);
+    return this.vouchers.eligible(
+      user.userId,
+      query.providerServiceId,
+      query.providerServiceIds,
+    );
   }
 }
 

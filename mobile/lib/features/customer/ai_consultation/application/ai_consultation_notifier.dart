@@ -48,6 +48,9 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
       double? longitude,
       String? bookingType,
       DateTime? scheduledAt,
+      String? customerAddressId,
+      String? sourceClientMessageId,
+      String? selectedServiceId,
     })
   >
   _messageLocations = {};
@@ -60,13 +63,25 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
     _ready = _initialize();
   }
 
-  Future<void> _initialize() async {
+  Future<void> _initialize({bool forceNew = false}) async {
     try {
-      final id = await _repository.createConversation();
+      final repo = _repository;
+      final prior = !forceNew && repo is AiConsultationHistoryRepository
+          ? await (repo as AiConsultationHistoryRepository)
+                .latestConversationId()
+          : null;
+      final id = prior ?? await _repository.createConversation();
       if (id.isEmpty) throw const FormatException('Thiếu mã hội thoại.');
+      final messages = prior == null
+          ? <AiConsultationMessageEntity>[]
+          : await _repository.getMessages(id);
       if (!mounted) return;
       state = state.copyWith(
         conversationId: id,
+        messages: [
+          ...messages,
+          ...state.messages.where((message) => message.isPending),
+        ],
         isInitializing: false,
         errorMessage: null,
       );
@@ -76,6 +91,36 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
         isInitializing: false,
         errorMessage: _message(error),
       );
+    }
+  }
+
+  Future<void> startNewConversation() async {
+    if (state.isSending || state.isInitializing) return;
+    _messageLocations.clear();
+    _refreshVersions.clear();
+    state = const AiConsultationState();
+    _ready = _initialize(forceNew: true);
+    await _ready;
+  }
+
+  Future<bool> recordFeedback(
+    AiConsultationReplyEntity reply,
+    bool helpful,
+  ) async {
+    final repo = _repository;
+    final conversationId = state.conversationId;
+    if (repo is! AiConsultationHistoryRepository || conversationId == null) {
+      return false;
+    }
+    try {
+      await (repo as AiConsultationHistoryRepository).recordFeedback(
+        conversationId,
+        reply.clientMessageId,
+        helpful,
+      );
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -92,6 +137,9 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || state.isSending) return false;
@@ -101,6 +149,9 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
       longitude: longitude,
       bookingType: bookingType,
       scheduledAt: scheduledAt,
+      customerAddressId: customerAddressId,
+      sourceClientMessageId: sourceClientMessageId,
+      selectedServiceId: selectedServiceId,
     );
     final optimistic = AiConsultationMessageEntity(
       id: clientMessageId,
@@ -167,6 +218,9 @@ class AiConsultationNotifier extends StateNotifier<AiConsultationState> {
         longitude: location?.longitude,
         bookingType: location?.bookingType,
         scheduledAt: location?.scheduledAt,
+        customerAddressId: location?.customerAddressId,
+        sourceClientMessageId: location?.sourceClientMessageId,
+        selectedServiceId: location?.selectedServiceId,
       );
       if (!mounted) return false;
       _messageLocations.remove(clientMessageId);

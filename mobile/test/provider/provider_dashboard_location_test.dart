@@ -63,29 +63,33 @@ class _Repository implements ProviderDashboardRepository {
   }) async {}
 }
 
-ProviderLocationCoordinator _locations(_Repository repo) =>
-    ProviderLocationCoordinator(
-      locate: (_) async {
-        repo.gpsCalls++;
-        return Position(
-          latitude: 21,
-          longitude: 105,
-          timestamp: DateTime.now(),
-          accuracy: 5,
-          altitude: 0,
-          altitudeAccuracy: 0,
-          heading: 0,
-          headingAccuracy: 0,
-          speed: 0,
-          speedAccuracy: 0,
-        );
-      },
-      positions: (_) => const Stream.empty(),
-      availability: (token) => repo.getAvailability(cancelToken: token),
-      heartbeat: (_, _) async {},
-      send: (_, _, _) async => null,
-      getOrder: (_, _) async => {'status': 'EN_ROUTE'},
+ProviderLocationCoordinator _locations(
+  _Repository repo, {
+  Future<bool> Function()? prepareEngine,
+}) => ProviderLocationCoordinator(
+  backgroundExecution: prepareEngine != null,
+  prepareEngine: prepareEngine,
+  locate: (_) async {
+    repo.gpsCalls++;
+    return Position(
+      latitude: 21,
+      longitude: 105,
+      timestamp: DateTime.now(),
+      accuracy: 5,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
     );
+  },
+  positions: (_) => const Stream.empty(),
+  availability: (token) => repo.getAvailability(cancelToken: token),
+  heartbeat: (_, _) async {},
+  send: (_, _, _) async => null,
+  getOrder: (_, _) async => {'status': 'EN_ROUTE'},
+);
 
 class _StaticDashboard extends ProviderDashboardNotifier {
   final ProviderDashboardEntity value;
@@ -95,6 +99,42 @@ class _StaticDashboard extends ProviderDashboardNotifier {
 }
 
 void main() {
+  test(
+    'online toggle stays busy until Android background service is prepared',
+    () async {
+      final repo = _Repository();
+      final prepared = Completer<bool>();
+      final locations = _locations(repo, prepareEngine: () => prepared.future);
+      final container = ProviderContainer(
+        overrides: [
+          providerDashboardRepositoryProvider.overrideWithValue(repo),
+          providerLocationCoordinatorProvider.overrideWith((ref) => locations),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(providerDashboardProvider.future);
+      final pending = container
+          .read(providerDashboardProvider.notifier)
+          .toggleOnlineStatus(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.online, isTrue);
+      expect(
+        container.read(providerDashboardProvider).value!.isUpdating,
+        isTrue,
+      );
+      expect(
+        container.read(providerDashboardProvider).value!.isOnline,
+        isFalse,
+      );
+      prepared.complete(true);
+      expect(await pending, isNull);
+      expect(container.read(providerDashboardProvider).value!.isOnline, isTrue);
+      expect(
+        container.read(providerDashboardProvider).value!.isUpdating,
+        isFalse,
+      );
+    },
+  );
   test('dashboard restores only server-confirmed online state', () async {
     final repo = _Repository()..online = true,
         locations = _locations(_Repository());

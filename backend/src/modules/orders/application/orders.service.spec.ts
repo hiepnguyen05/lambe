@@ -1,22 +1,16 @@
 import { OrdersService } from './orders.service';
+import { OrderQueryService } from './order-query.service';
 import { ServiceOrderStatus } from '@prisma/client';
 import { orderInclude } from './persistence/order.presenter';
 
-describe('OrdersService read queries', () => {
+describe('OrderQueryService', () => {
   it('does not load wallet relations when listing customer orders', async () => {
     const prisma = {
       serviceOrder: {
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
-    const service = new OrdersService(
-      prisma as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-    );
+    const service = new OrderQueryService(prisma as never);
 
     await service.findMine('customer-id', {});
 
@@ -112,7 +106,6 @@ describe('OrdersService status updates', () => {
       {} as never,
       { record: jest.fn() } as never,
       calendar as never,
-      {} as never,
       {} as never,
     );
 

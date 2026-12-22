@@ -46,14 +46,26 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
     _pendingPayload = null;
   }
 
+  void _assertFullBasket(BookingDraftEntity draft) {
+    if (draft.selectedServices.length > 1 &&
+        draft.providerServiceIds.toSet().length !=
+            draft.selectedServices.length) {
+      throw StateError(
+        'Chuyên viên chưa đáp ứng đầy đủ các dịch vụ. Vui lòng chọn lại.',
+      );
+    }
+  }
+
   Map<String, dynamic> _buildBaseOrderPayload(BookingDraftEntity draft) {
+    _assertFullBasket(draft);
     final Map<String, dynamic> body = {
       'providerServiceId': draft.providerServiceId,
+      if (draft.providerServiceIds.length > 1)
+        'providerServiceIds': draft.providerServiceIds,
       'bookingType': draft.bookingType.toApiValue(),
     };
 
-    if (draft.assignedMemberId != null &&
-        draft.assignedMemberId!.isNotEmpty) {
+    if (draft.assignedMemberId != null && draft.assignedMemberId!.isNotEmpty) {
       body['memberId'] = draft.assignedMemberId;
     }
 
@@ -87,8 +99,12 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
     String providerServiceId,
   ) async {
     try {
+      final ids = providerServiceId.split(',');
       final response = await _dio.get(
-        ApiEndpoints.eligibleVouchers(providerServiceId),
+        ApiEndpoints.eligibleVouchers(ids.first),
+        queryParameters: ids.length > 1
+            ? {'providerServiceIds': ids.join(',')}
+            : null,
       );
       final list = ApiResponseParser.dataList(response);
       return list
@@ -163,11 +179,23 @@ class BookingOrderSubmissionService implements BookingOrderRepository {
     required String quoteToken,
     String? voucherCode,
   }) async {
+    _assertFullBasket(draft);
     final sourceId = draft.rematchSourceOrderId;
     final body = sourceId == null
         ? _buildBaseOrderPayload(draft)
-        : <String, dynamic>{'providerServiceId': draft.providerServiceId};
+        : <String, dynamic>{
+            'providerServiceId': draft.providerServiceId,
+            if (draft.providerServiceIds.length > 1)
+              'providerServiceIds': draft.providerServiceIds,
+          };
     body['quoteToken'] = quoteToken;
+    final aiBookingSource = draft.aiBookingSource;
+    if (sourceId == null && aiBookingSource != null) {
+      body['aiBookingSource'] = {
+        'conversationId': aiBookingSource.conversationId,
+        'clientMessageId': aiBookingSource.clientMessageId,
+      };
+    }
 
     final trimmedContactName = sourceId == null ? contactName.trim() : '';
     if (trimmedContactName.isNotEmpty) {

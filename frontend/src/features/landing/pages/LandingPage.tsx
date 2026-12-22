@@ -26,7 +26,7 @@ export function LandingPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-800">
       <LandingHeader onOpenDownload={handleOpenDownload} />
 
       <main className="flex-1">

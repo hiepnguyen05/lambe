@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 import 'package:mobile/features/shared/tracking/domain/order_tracking_snapshot.dart';
 
 import '../../../domain/entities/customer_order_entity.dart';
@@ -480,6 +482,12 @@ class CustomerOrderServiceSummaryCard extends StatelessWidget {
         ? _whenFormat.format(when.toLocal())
         : 'Đặt ngay';
 
+    final resolvedItems = resolveOrderServiceItems(
+      items: order.serviceItems,
+      fallbackServiceName: order.serviceName,
+    );
+    final isMultiService = resolvedItems.length > 1;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -490,21 +498,64 @@ class CustomerOrderServiceSummaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Thông tin dịch vụ & thanh toán',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.onBackground,
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Thông tin dịch vụ & thanh toán',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.onBackground,
+                  ),
+                ),
+              ),
+              if (isMultiService)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.categoryIconBg,
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: Text(
+                    '${resolvedItems.length} dịch vụ • $totalDuration phút',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 12),
-          _InfoLine(
-            icon: Icons.spa_outlined,
-            label: order.serviceName,
-            trailing: '$totalDuration phút',
-          ),
-          const SizedBox(height: 8),
+          if (isMultiService) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: OrderServicesList(
+                items: resolvedItems,
+                fallbackServiceName: order.serviceName,
+                showDuration: true,
+                showPrice: true,
+              ),
+            ),
+          ] else
+            _InfoLine(
+              icon: Icons.spa_outlined,
+              label: resolvedItems.isNotEmpty
+                  ? resolvedItems.first.serviceName
+                  : order.serviceName,
+              trailing: '$totalDuration phút',
+            ),
+          const SizedBox(height: 10),
           _InfoLine(icon: Icons.schedule_rounded, label: whenText),
           const SizedBox(height: 8),
           _InfoLine(

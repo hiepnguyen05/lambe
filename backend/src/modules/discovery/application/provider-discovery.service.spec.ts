@@ -7,6 +7,8 @@ import {
 import { DiscoveryCacheService } from './discovery-cache.service';
 import { discoveryPublicProviderStatsCacheKey } from '../../../common/cache/discovery-cache.keys';
 import { ProviderDiscoveryService } from './provider-discovery.service';
+import { PublicProviderProfileService } from './public-provider-profile.service';
+import { OrderReviewService } from '../../orders/application/reviews/order-review.service';
 import * as bookingCalendarPolicy from '../../orders/domain/booking-calendar.policy';
 
 function context(cache?: DiscoveryCacheService) {
@@ -45,12 +47,19 @@ function context(cache?: DiscoveryCacheService) {
     ],
   };
   const prisma = {
+    service: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ categoryId: 'hair' }, { categoryId: 'hair' }]),
+    },
     orderReview: {
+      groupBy: jest.fn().mockResolvedValue([]),
       aggregate: jest
         .fn()
         .mockResolvedValue({ _count: { id: 0 }, _avg: { rating: null } }),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    customerProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     customerAddress: {
       findFirst: jest.fn().mockResolvedValue({
         latitude: 10.7731,
@@ -73,7 +82,10 @@ function context(cache?: DiscoveryCacheService) {
       prisma as never,
       locations as never,
       { read: jest.fn().mockResolvedValue(new Map()) } as never,
-      { find: jest.fn().mockResolvedValue([]) } as never,
+      {
+        find: jest.fn().mockResolvedValue([]),
+        findAllInArea: jest.fn().mockResolvedValue([]),
+      } as never,
       {
         canReceiveNewOrder: jest.fn(
           (
@@ -85,6 +97,12 @@ function context(cache?: DiscoveryCacheService) {
               Math.max(50_000, commission),
         ),
       } as never,
+      new OrderReviewService(prisma as never, {} as never),
+      cache,
+    ),
+    publicProfiles: new PublicProviderProfileService(
+      prisma as never,
+      locations as never,
       cache,
     ),
     prisma,
@@ -114,6 +132,85 @@ describe('ProviderDiscoveryService', () => {
     expect(response.data[0]).not.toHaveProperty('serviceAreaLongitude');
   });
 
+  it('matches every requested service, adds their prices and reserves their combined duration', async () => {
+    const { service, provider, prisma, locations } = context();
+    const secondId = '00000000-0000-4000-8000-000000000003';
+    const complete = {
+      ...provider,
+      services: [
+        provider.services[0],
+        {
+          ...provider.services[0],
+          id: 'second-offering',
+          priceAmount: 50_000,
+          durationMinutes: 30,
+          service: {
+            ...provider.services[0].service,
+            id: secondId,
+            name: 'Gội đầu',
+          },
+        },
+      ],
+    };
+    const partial = { ...provider, id: 'partial' };
+    prisma.providerProfile.findMany.mockResolvedValue([complete, partial]);
+    locations.findNearby.mockResolvedValue([
+      { providerId: complete.id, distanceKm: 1 },
+      { providerId: partial.id, distanceKm: 0.5 },
+    ]);
+    const result = await service.search('user-id', {
+      ...query,
+      serviceIds: [query.serviceId, secondId],
+    });
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
+      id: complete.id,
+      servicePriceAmount: 200_000,
+      durationMinutes: 90,
+    });
+    expect(result.data[0].services).toHaveLength(2);
+    expect(
+      result.data[0].expectedEndAt.getTime() -
+        result.data[0].expectedStartAt.getTime(),
+    ).toBe(90 * 60_000);
+  });
+
+  it('rejects mixed-category requests before discovery', async () => {
+    const { service, prisma, locations } = context();
+    prisma.service.findMany.mockResolvedValue([
+      { categoryId: 'hair' },
+      { categoryId: 'nail' },
+    ]);
+    await expect(
+      service.search('user-id', {
+        ...query,
+        serviceIds: [query.serviceId, 'other'],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(locations.findNearby).not.toHaveBeenCalled();
+  });
+
+  it('allows mixed categories only for the internal rematch of an existing order', async () => {
+    const { service, prisma, locations } = context();
+    prisma.service.findMany.mockResolvedValue([
+      { categoryId: 'hair' },
+      { categoryId: 'nail' },
+    ]);
+    locations.findNearby.mockResolvedValue([]);
+    await expect(
+      service.search(
+        'user-id',
+        {
+          ...query,
+          serviceIds: [query.serviceId, 'other'],
+        },
+        new Set(),
+        true,
+      ),
+    ).resolves.toMatchObject({ success: true, data: [] });
+    expect(locations.findNearby).toHaveBeenCalled();
+  });
+
   it('excludes providers whose order is on safety hold', async () => {
     const { service, prisma } = context();
     await service.search('user-id', query);
@@ -126,9 +223,9 @@ describe('ProviderDiscoveryService', () => {
   });
 
   it('does not advertise a safety-held provider as online on the public profile', async () => {
-    const { service, provider, locations } = context();
+    const { publicProfiles, provider, locations } = context();
     provider._count.orders = 1;
-    const response = await service.findPublicProfile(provider.id);
+    const response = await publicProfiles.findPublicProfile(provider.id);
     expect(response.data.online).toBe(false);
     expect(response.data).not.toHaveProperty('_count');
     expect(locations.isOnline).not.toHaveBeenCalled();
@@ -143,7 +240,7 @@ describe('ProviderDiscoveryService', () => {
         return Promise.resolve();
       }),
     };
-    const { service, provider, prisma, locations } = context(
+    const { publicProfiles, provider, prisma, locations } = context(
       new DiscoveryCacheService(cache as never),
     );
     const serviceOrder = {
@@ -152,7 +249,7 @@ describe('ProviderDiscoveryService', () => {
     };
     Object.assign(prisma, { serviceOrder });
 
-    const first = await service.findPublicProfile(provider.id);
+    const first = await publicProfiles.findPublicProfile(provider.id);
     expect(first.data.online).toBe(true);
     expect(cache.set).toHaveBeenCalledWith(
       discoveryPublicProviderStatsCacheKey(provider.id),
@@ -161,7 +258,7 @@ describe('ProviderDiscoveryService', () => {
     );
     provider._count.orders = 1;
     provider.services[0].priceAmount = 195000;
-    const second = await service.findPublicProfile(provider.id);
+    const second = await publicProfiles.findPublicProfile(provider.id);
     expect(second.data).toMatchObject({
       online: false,
       stats: first.data.stats,
@@ -174,9 +271,9 @@ describe('ProviderDiscoveryService', () => {
     expect(prisma.orderReview.findMany).toHaveBeenCalledTimes(2);
 
     prisma.providerProfile.findFirst.mockResolvedValueOnce(null);
-    await expect(service.findPublicProfile(provider.id)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      publicProfiles.findPublicProfile(provider.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(cache.get).toHaveBeenCalledTimes(2);
   });
 
@@ -185,7 +282,7 @@ describe('ProviderDiscoveryService', () => {
       get: jest.fn().mockRejectedValue(new Error('Redis unavailable')),
       set: jest.fn(),
     };
-    const { service, provider, prisma } = context(
+    const { publicProfiles, provider, prisma } = context(
       new DiscoveryCacheService(cache as never),
     );
     Object.assign(prisma, {
@@ -196,7 +293,7 @@ describe('ProviderDiscoveryService', () => {
           .mockRejectedValue(new Error('PostgreSQL unavailable')),
       },
     });
-    const result = await service.findPublicProfile(provider.id);
+    const result = await publicProfiles.findPublicProfile(provider.id);
     expect(result.data.stats).toMatchObject({
       completedOrdersCount: 2,
       acceptanceRate: null,
@@ -385,6 +482,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
           Promise.resolve(keys.map(() => null)),
         ),
       set: jest.fn().mockResolvedValue(undefined),
+      setMany: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
     };
     const discoveryCache = new DiscoveryCacheService(cacheStore as never);
@@ -395,6 +493,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
       { read: jest.fn().mockResolvedValue(new Map()) } as never,
       scheduled as never,
       { canReceiveNewOrder: jest.fn().mockReturnValue(true) } as never,
+      { providerSummaries: jest.fn().mockResolvedValue(new Map()) } as never,
       discoveryCache,
     );
 
@@ -546,6 +645,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
       }),
       getMany: jest.fn().mockResolvedValue([cachedSummary]),
       set: jest.fn().mockResolvedValue(undefined),
+      setMany: jest.fn().mockResolvedValue(undefined),
       delete: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -569,6 +669,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
       get: jest.fn().mockRejectedValue(new Error('redis down')),
       getMany: jest.fn().mockRejectedValue(new Error('redis down')),
       set: jest.fn().mockRejectedValue(new Error('redis down')),
+      setMany: jest.fn().mockRejectedValue(new Error('redis down')),
       delete: jest.fn().mockRejectedValue(new Error('redis down')),
     };
     const failOpenCtx = nearbyContext({
@@ -588,6 +689,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
       longitude: 106.703,
     });
     expect(fallbackResponse.data.map((p) => p.id)).toEqual(['p-db']);
+    expect(failingStore.setMany).toHaveBeenCalledTimes(1);
   });
 
   it('attaches real reviewSummary from orderReview summaries in search and nearby', async () => {
@@ -654,6 +756,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
         findAllInArea: jest.fn().mockResolvedValue([]),
       } as never,
       { canReceiveNewOrder: jest.fn().mockReturnValue(true) } as never,
+      new OrderReviewService(prisma as never, {} as never),
     );
 
     const searchResult = await service.search('user-id', {
@@ -688,7 +791,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
   it('computes acceptanceRate and onTimeRate from real orders or returns null instead of hardcoded constants', async () => {
     const ctxNoOrders = context();
     const emptyProfile =
-      await ctxNoOrders.service.findPublicProfile('provider-id');
+      await ctxNoOrders.publicProfiles.findPublicProfile('provider-id');
     expect(emptyProfile.data.stats.acceptanceRate).toBeNull();
     expect(emptyProfile.data.stats.onTimeRate).toBeNull();
 
@@ -719,7 +822,7 @@ describe('ProviderDiscoveryService.nearby (home + onboarding + redis cache)', ()
     };
 
     const profile =
-      await ctxWithOrders.service.findPublicProfile('provider-id');
+      await ctxWithOrders.publicProfiles.findPublicProfile('provider-id');
     expect(profile.data.stats).toMatchObject({
       completedOrdersCount: 2,
       acceptanceRate: 66.7,

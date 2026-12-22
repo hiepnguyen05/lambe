@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
+  type Prisma,
   ProviderApplicationSection,
   ProviderApplicationStatus,
   ProviderDocumentType,
@@ -8,6 +9,7 @@ import {
   ReviewStatus,
   UserRole,
 } from '@prisma/client';
+import { ApproveProviderApplicationService } from './approve-provider-application.service';
 import { ProviderApplicationReviewService } from './provider-application-review.service';
 import { CURRENT_PROVIDER_TERMS_VERSION } from '../../constants/provider-terms.constants';
 
@@ -93,11 +95,13 @@ function createContext() {
     update: jest.fn().mockResolvedValue({}),
   };
   const providerProfile = {
-    create: jest.fn().mockResolvedValue({
-      id: 'provider-id',
-      wallet: { balanceAmount: 0 },
-      services: [{ serviceId: 'service-id' }],
-    }),
+    create: jest
+      .fn<Promise<unknown>, [Prisma.ProviderProfileCreateArgs]>()
+      .mockResolvedValue({
+        id: 'provider-id',
+        wallet: { balanceAmount: 0 },
+        services: [{ serviceId: 'service-id' }],
+      }),
   };
   const providerApplicationCheck = {
     findUnique: jest.fn(),
@@ -116,7 +120,6 @@ function createContext() {
     user,
     userRoleAssignment,
     providerProfile,
-    providerMember: { findFirst: jest.fn().mockResolvedValue(null) },
     providerApplicationCheck,
     providerApplicationDocument,
     providerApplicationService,
@@ -159,11 +162,16 @@ function createContext() {
       prisma as never,
       audit as never,
       notifications as never,
+    ),
+    approval: new ApproveProviderApplicationService(
+      prisma as never,
+      audit as never,
+      notifications as never,
       mediaStorage,
     ),
     application,
     providerProfile,
-    providerMember: transaction.providerMember,
+    providerApplication,
     userRoleAssignment,
     notifications,
     mediaStorage,
@@ -178,28 +186,28 @@ describe('ProviderApplicationReviewService', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('requires every review section to be verified before approval', async () => {
-    const { review, application } = createContext();
+    const { approval, application } = createContext();
     application.checks[0].status = ReviewStatus.PENDING;
     await expect(
-      review.approve(applicationId, actorId, {}),
+      approval.approve(applicationId, actorId, {}),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('does not approve while a new service suggestion is pending', async () => {
-    const { review, application, providerProfile } = createContext();
+    const { approval, application, providerProfile } = createContext();
     application.serviceSuggestions.push({
       status: ProviderServiceSuggestionStatus.PENDING,
     });
 
     await expect(
-      review.approve(applicationId, actorId, {}),
+      approval.approve(applicationId, actorId, {}),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(providerProfile.create).not.toHaveBeenCalled();
   });
 
   it('grants provider role, wallet and approved services atomically', async () => {
     const {
-      review,
+      approval,
       providerProfile,
       userRoleAssignment,
       notifications,
@@ -207,13 +215,12 @@ describe('ProviderApplicationReviewService', () => {
       user,
     } = createContext();
 
-    const result = await review.approve(applicationId, actorId, {});
+    const result = await approval.approve(applicationId, actorId, {});
 
     expect(userRoleAssignment.upsert).toHaveBeenCalled();
     expect(JSON.stringify(userRoleAssignment.upsert.mock.calls)).toContain(
       UserRole.PROVIDER,
     );
-    expect(providerProfile.create).toHaveBeenCalled();
     expect(mediaStorage.publishPrivateImage).toHaveBeenCalledWith(
       'lambe/provider-applications/portrait',
       'webp',
@@ -226,19 +233,6 @@ describe('ProviderApplicationReviewService', () => {
         avatarPublicId: `lambe/users/${userId}/avatar/public`,
       },
     });
-    expect(providerProfile.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          avatarUrl: 'https://example.test/public-avatar.webp',
-        }) as object,
-      }),
-    );
-    expect(JSON.stringify(providerProfile.create.mock.calls)).toContain(
-      '"priceAmount":150000',
-    );
-    expect(JSON.stringify(providerProfile.create.mock.calls)).toContain(
-      '"wallet":{"create":{}}',
-    );
     expect(notifications.notifyApproved).toHaveBeenCalledWith(
       {
         applicationId,
@@ -253,28 +247,32 @@ describe('ProviderApplicationReviewService', () => {
       'provider-application-approval',
     );
     expect(result.data.id).toBe('provider-id');
-    expect(providerProfile.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          members: {
-            create: expect.objectContaining({
-              userId,
-              role: 'OWNER',
-              status: 'ACTIVE',
-              canProvideServices: true,
-            }) as object,
-          },
-        }) as object,
-      }),
-    );
+    expect(providerProfile.create).toHaveBeenCalledTimes(1);
+    expect(providerProfile.create.mock.calls[0]?.[0]).toMatchObject({
+      data: {
+        userId,
+        providerType: ProviderType.INDIVIDUAL,
+        avatarUrl: 'https://example.test/public-avatar.webp',
+        wallet: { create: {} },
+        services: {
+          create: [{ serviceId: 'service-id', priceAmount: 150_000 }],
+        },
+      },
+    });
   });
 
-  it('rejects approval when the applicant has joined a serving membership', async () => {
-    const { review, providerMember, providerProfile } = createContext();
-    providerMember.findFirst.mockResolvedValue({ id: 'reserved-member' });
+  it('rejects approval if the pending record was already decided', async () => {
+    const {
+      approval,
+      providerApplication,
+      userRoleAssignment,
+      providerProfile,
+    } = createContext();
+    providerApplication.updateMany.mockResolvedValue({ count: 0 });
     await expect(
-      review.approve(applicationId, actorId, {}),
+      approval.approve(applicationId, actorId, {}),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(userRoleAssignment.upsert).not.toHaveBeenCalled();
     expect(providerProfile.create).not.toHaveBeenCalled();
   });
 

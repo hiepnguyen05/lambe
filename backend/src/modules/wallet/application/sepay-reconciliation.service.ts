@@ -1,12 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, type WalletTopUpRequest } from '@prisma/client';
-import { SePayPaymentGateway } from '../../../infrastructure/payment/sepay-payment.gateway';
+import {
+  isSePayBankTransferMethod,
+  SePayPaymentGateway,
+} from '../../../infrastructure/payment/sepay-payment.gateway';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import { recordPaymentEvent } from './top-up-review';
 import {
   SEPAY_REVIEW_RESULT_CODE,
   WalletTopUpSettlementService,
+  type SettlementOutcome,
 } from './wallet-top-up-settlement.service';
 
 type Candidate = Pick<
@@ -15,8 +24,11 @@ type Candidate = Pick<
 >;
 type ClaimedCandidate = Candidate & {
   nextReconcileAt: Date;
+  reconcileLeaseUntil: Date;
   reconcileFailures: number;
 };
+export type ReconcileOutcome = 'environment' | 'not_paid' | SettlementOutcome;
+export const RECONCILE_COOLDOWN_MS = 30_000;
 const BATCH_SIZE = 20;
 const PARALLEL_REQUESTS = 4;
 const LEASE_SECONDS = 120;
@@ -84,17 +96,18 @@ export class SePayReconciliationService {
         FROM "wallet_top_up_requests"
         WHERE "provider" = 'SEPAY'
           AND "status" IN ('CREATED', 'PENDING_PAYMENT', 'EXPIRED', 'FAILED')
-          AND "resultCode" IS DISTINCT FROM ${SEPAY_REVIEW_RESULT_CODE}
+          AND ("resultCode" IS DISTINCT FROM ${SEPAY_REVIEW_RESULT_CODE} OR "lastReconcileOutcome" IN ('queued','unavailable'))
           AND "nextReconcileAt" <= CURRENT_TIMESTAMP
+          AND ("reconcileLeaseUntil" IS NULL OR "reconcileLeaseUntil" <= CURRENT_TIMESTAMP)
         ORDER BY "nextReconcileAt", "id"
         LIMIT ${BATCH_SIZE}
         FOR UPDATE SKIP LOCKED
       )
       UPDATE "wallet_top_up_requests" AS t
-      SET "nextReconcileAt" = CURRENT_TIMESTAMP + ${LEASE_SECONDS} * INTERVAL '1 second'
+      SET "reconcileLeaseUntil" = CURRENT_TIMESTAMP + ${LEASE_SECONDS} * INTERVAL '1 second'
       FROM due WHERE t."id" = due."id"
       RETURNING t."id", t."orderId", t."amount", t."checkoutData", t."expiresAt",
-                t."nextReconcileAt", t."reconcileFailures"
+                t."nextReconcileAt", t."reconcileLeaseUntil", t."reconcileFailures"
     `);
     // No locks are held during remote I/O. The settlement transaction is the
     // shared exactly-once boundary, including when a late IPN races this scan.
@@ -116,8 +129,9 @@ export class SePayReconciliationService {
     let failures = 0;
     let delay: number;
     let error: unknown;
+    let outcome: ReconcileOutcome | 'unavailable' = 'unavailable';
     try {
-      const outcome = await this.reconcile(row);
+      outcome = await this.reconcile(row);
       delay =
         outcome === 'environment' ? DAY : reconciliationDelay(row.expiresAt, 0);
     } catch (err) {
@@ -130,15 +144,16 @@ export class SePayReconciliationService {
     await this.prisma.walletTopUpRequest.updateMany({
       where: {
         id: row.id,
-        nextReconcileAt: row.nextReconcileAt,
+        reconcileLeaseUntil: row.reconcileLeaseUntil,
         status: { in: ['CREATED', 'PENDING_PAYMENT', 'EXPIRED', 'FAILED'] },
-        OR: [
-          { resultCode: null },
-          { resultCode: { not: SEPAY_REVIEW_RESULT_CODE } },
-        ],
       },
       data: {
-        nextReconcileAt: new Date(Date.now() + delay),
+        // A review result stops automatic retries until another explicit request.
+        nextReconcileAt:
+          outcome === 'review_required' ? null : new Date(Date.now() + delay),
+        reconcileLeaseUntil: null,
+        lastReconciledAt: new Date(),
+        lastReconcileOutcome: outcome,
         reconcileFailures: failures,
       },
     });
@@ -147,20 +162,92 @@ export class SePayReconciliationService {
       this.logger.warn(
         'SePay order reconciliation will retry after an upstream or database failure.',
       );
-      throw error;
+      throw error instanceof Error
+        ? error
+        : new Error('SePay reconciliation failed', { cause: error });
     }
   }
 
-  async reconcile(row: Candidate): Promise<'environment' | 'checked'> {
+  async requestCheck(id: string, allowReview = false) {
+    if (!this.sepay.isEnabled())
+      throw new BadRequestException('SePay hiện chưa khả dụng.');
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - RECONCILE_COOLDOWN_MS);
+    const changed = await this.prisma.walletTopUpRequest.updateMany({
+      where: {
+        id,
+        provider: 'SEPAY',
+        status: { not: 'SUCCEEDED' },
+        AND: [
+          {
+            OR: [
+              { reconcileLeaseUntil: null },
+              { reconcileLeaseUntil: { lte: now } },
+            ],
+          },
+          {
+            OR: [
+              { lastReconcileRequestedAt: null },
+              { lastReconcileRequestedAt: { lte: cutoff } },
+            ],
+          },
+          ...(allowReview
+            ? []
+            : [
+                {
+                  OR: [
+                    { resultCode: null },
+                    { resultCode: { not: SEPAY_REVIEW_RESULT_CODE } },
+                  ],
+                },
+              ]),
+        ],
+      },
+      data: {
+        nextReconcileAt: now,
+        lastReconcileRequestedAt: now,
+        lastReconcileOutcome: 'queued',
+      },
+    });
+    const row = await this.prisma.walletTopUpRequest.findUnique({
+      where: { id },
+    });
+    if (!row) throw new NotFoundException('Không tìm thấy yêu cầu nạp tiền.');
+    const retryAfterSeconds = Math.max(
+      0,
+      Math.ceil(
+        ((row.lastReconcileRequestedAt?.getTime() ?? 0) +
+          RECONCILE_COOLDOWN_MS -
+          Date.now()) /
+          1000,
+      ),
+    );
+    const reconcileStatus =
+      row.status === 'SUCCEEDED'
+        ? 'CREDITED'
+        : changed.count
+          ? 'QUEUED'
+          : row.resultCode === SEPAY_REVIEW_RESULT_CODE && !allowReview
+            ? 'REVIEW_REQUIRED'
+            : row.reconcileLeaseUntil && row.reconcileLeaseUntil > now
+              ? 'IN_PROGRESS'
+              : 'COOLDOWN';
+    return { row, reconcileStatus, retryAfterSeconds };
+  }
+
+  async reconcile(
+    row: Candidate,
+    reviewIncidentId?: string,
+  ): Promise<ReconcileOutcome> {
     if (!this.sepay.isCheckoutForCurrentEnvironment(row.checkoutData))
       return 'environment';
     const response = await this.sepay.getOrderDetail(row.orderId);
-    if (response === null) return 'checked';
+    if (response === null) return 'not_paid';
     const order = object(object(response)?.data);
     if (!order || typeof order.order_status !== 'string') {
       throw new Error('Invalid SePay order detail response');
     }
-    if (order.order_status !== 'CAPTURED') return 'checked';
+    if (order.order_status !== 'CAPTURED') return 'not_paid';
     const transactions = Array.isArray(order.transactions)
       ? order.transactions
           .map(object)
@@ -183,9 +270,7 @@ export class SePayReconciliationService {
       !id ||
       !exactAmount(payment.transaction_amount, row.amount) ||
       payment.transaction_currency !== 'VND' ||
-      !['BANK_TRANSFER', 'NAPAS_BANK_TRANSFER'].includes(
-        String(payment.payment_method),
-      ) ||
+      !isSePayBankTransferMethod(payment.payment_method) ||
       transactions.some(
         (tx) =>
           ['VOID', 'REFUND'].includes(String(tx.transaction_type)) &&
@@ -200,17 +285,53 @@ export class SePayReconciliationService {
         true,
         row.amount,
       );
-      return 'checked';
+      return 'review_required';
     }
     const alternate = transactionId(payment.transaction_id);
-    await this.settlement.succeed({
+    return this.settlement.succeed({
       topUpId: row.id,
       externalTransactionId: id,
       ...(alternate && alternate !== id
         ? { alternateTransactionId: alternate }
         : {}),
       resultMessage: 'SePay payment verified by reconciliation.',
+      ...(reviewIncidentId ? { reviewIncidentId } : {}),
     });
-    return 'checked';
+  }
+
+  async reconcileBalanceLimit(row: Candidate, incidentId: string) {
+    if (!this.sepay.isEnabled())
+      throw new BadRequestException('SePay is unavailable.');
+    const now = new Date();
+    const lease = new Date(now.getTime() + LEASE_SECONDS * 1000);
+    const claimed = await this.prisma.walletTopUpRequest.updateMany({
+      where: {
+        id: row.id,
+        provider: 'SEPAY',
+        status: 'FAILED',
+        resultCode: SEPAY_REVIEW_RESULT_CODE,
+        OR: [
+          { reconcileLeaseUntil: null },
+          { reconcileLeaseUntil: { lte: now } },
+        ],
+      },
+      data: { reconcileLeaseUntil: lease, lastReconcileRequestedAt: now },
+    });
+    if (!claimed.count) return 'IN_PROGRESS_OR_ALREADY_SETTLED';
+    let outcome: ReconcileOutcome | 'unavailable' = 'unavailable';
+    try {
+      outcome = await this.reconcile(row, incidentId);
+      return outcome;
+    } finally {
+      await this.prisma.walletTopUpRequest.updateMany({
+        where: { id: row.id, reconcileLeaseUntil: lease },
+        data: {
+          reconcileLeaseUntil: null,
+          nextReconcileAt: null,
+          lastReconciledAt: new Date(),
+          lastReconcileOutcome: outcome,
+        },
+      });
+    }
   }
 }

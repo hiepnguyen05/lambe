@@ -15,7 +15,7 @@ class ProviderHomeAppBar extends ConsumerWidget {
 
   String _getDisplayLocation(UserLocationModel location) {
     if (!location.isLoaded) {
-      return 'Chạm để cập nhật vị trí';
+      return 'Đang lấy vị trí...';
     }
     if (!location.serviceEnabled) {
       return 'Chưa bật GPS (chạm để bật)';
@@ -64,9 +64,7 @@ class ProviderHomeAppBar extends ConsumerWidget {
           color: colorScheme.surface.withValues(alpha: 0.97),
           border: Border(
             bottom: BorderSide(
-              color: colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.4,
-              ),
+              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
             ),
           ),
         ),

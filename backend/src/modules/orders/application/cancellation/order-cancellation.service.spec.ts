@@ -181,7 +181,12 @@ describe('OrderCancellationService support stale cancellation', () => {
     const { service, tx, wallet, calendar } = fixture();
     tx.serviceOrder.findFirst.mockResolvedValue({
       ...order,
-      walletHold: { id: 'hold-1', walletId: 'wallet-1', amount: 20_000, status: 'ACTIVE' },
+      walletHold: {
+        id: 'hold-1',
+        walletId: 'wallet-1',
+        amount: 20_000,
+        status: 'ACTIVE',
+      },
       cancellationRequest: {
         status: 'PENDING_CUSTOMER',
         reason: 'CUSTOMER_NO_SHOW',

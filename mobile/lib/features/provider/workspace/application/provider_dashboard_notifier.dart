@@ -92,14 +92,17 @@ class ProviderDashboardNotifier extends AsyncNotifier<ProviderDashboardEntity> {
           sequence: position.timestamp.millisecondsSinceEpoch,
         ), cancelToken: token);
         if (!_current(generation)) return null;
+        // Finish preparing the background location session before presenting
+        // the toggle as ready. Otherwise a user may close the task immediately.
+        await locations.confirmedOnline(true, seed: position);
+        if (!_current(generation)) return null;
         state = AsyncData(
           (state.valueOrNull ?? previous).copyWith(
             isOnline: true,
-            availabilityVerified: true,
+            availabilityVerified: locations.availabilityKnown,
             isUpdating: false,
           ),
         );
-        await locations.confirmedOnline(true, seed: position);
       } else {
         writeStarted = true;
         await repository.goOffline(cancelToken: token);

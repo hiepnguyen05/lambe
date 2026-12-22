@@ -431,9 +431,18 @@ describe('provider notifications — PostgreSQL, Redis, canonical recipients and
 });
 
 async function testUser(c: Context) {
-  const phone = '039' + randomUUID().replace(/[^0-9]/g, '').slice(0, 7).padEnd(7, '0');
+  const phone =
+    '039' +
+    randomUUID()
+      .replace(/[^0-9]/g, '')
+      .slice(0, 7)
+      .padEnd(7, '0');
   const user = await c.prisma.user.create({
-    data: { phone, fullName: 'Test account', roles: { create: { role: 'CUSTOMER' } } },
+    data: {
+      phone,
+      fullName: 'Test account',
+      roles: { create: { role: 'CUSTOMER' } },
+    },
   });
   const session = await c.prisma.userSession.create({
     data: {

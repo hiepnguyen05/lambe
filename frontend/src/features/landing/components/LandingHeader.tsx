@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Menu, Smartphone, X } from 'lucide-react';
 import { ROUTES } from '../../../app/routes';
@@ -9,78 +9,64 @@ interface LandingHeaderProps {
 
 const NAV_LINKS = [
   { href: '#dich-vu', label: 'Dịch vụ' },
-  { href: '#quy-trinh', label: 'Cách hoạt động' },
-  { href: '#cong-nghe', label: 'AI & An toàn' },
-  { href: '#tro-thanh-chuyen-gia', label: 'Trở thành Chuyên gia' },
+  { href: '#quy-trinh', label: 'Quy trình' },
+  { href: '#tinh-nang', label: 'Tính năng' },
+  { href: '#tro-thanh-chuyen-gia', label: 'Đối tác' },
   { href: '#hoi-dap', label: 'Hỏi đáp' },
 ] as const;
 
 export function LandingHeader({ onOpenDownload }: LandingHeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
 
   return (
-    <header
-      className={`sticky top-0 z-40 w-full transition-all duration-300 ${
-        scrolled
-          ? 'border-b border-surface-variant/60 bg-white/85 shadow-sm backdrop-blur-xl'
-          : 'border-b border-transparent bg-surface/80 backdrop-blur-md'
-      }`}
-    >
-      <div className="landing-container flex h-16 items-center justify-between sm:h-20">
+    <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      <div className="landing-container flex h-16 items-center justify-between">
         <Link
           to={ROUTES.PUBLIC.HOME}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="flex items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl"
+          className="flex items-center gap-2.5 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f766e]/40"
         >
           <img
             src="/lambe-logo.svg"
             alt="Lambe"
-            width={38}
-            height={38}
-            className="h-9 w-9 rounded-xl"
+            width={36}
+            height={36}
+            className="h-9 w-9 rounded-xl object-contain"
           />
-          <div className="flex flex-col leading-none">
-            <span className="text-lg font-extrabold tracking-tight text-on-surface">
+          <div className="leading-tight">
+            <span className="block text-lg font-extrabold tracking-tight text-[#0f766e]">
               Lambe
             </span>
-            <span className="text-[11px] font-medium text-primary-container">
-              Làm đẹp tận nơi
+            <span className="block text-[11px] font-medium text-slate-400">
+              Home Beauty Booking
             </span>
           </div>
         </Link>
 
-        <nav className="hidden items-center gap-7 lg:flex" aria-label="Điều hướng chính">
+        <nav className="hidden items-center gap-7 md:flex" aria-label="Điều hướng chính">
           {NAV_LINKS.map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className="text-sm font-semibold text-slate-600 transition-colors hover:text-primary"
+              className="text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className="hidden items-center gap-2.5 md:flex">
           <button
             type="button"
             onClick={() => onOpenDownload('provider')}
-            className="rounded-full px-4 py-2 text-sm font-semibold text-primary transition-colors hover:bg-brand-50"
+            className="rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
             Đăng ký Chuyên gia
           </button>
           <button
             type="button"
             onClick={() => onOpenDownload('customer')}
-            className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-elevated transition-all hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0f766e] px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#0d635c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0f766e]/40 focus-visible:ring-offset-2"
           >
             <Smartphone className="h-4 w-4" />
             <span>Tải ứng dụng</span>
@@ -92,33 +78,33 @@ export function LandingHeader({ onOpenDownload }: LandingHeaderProps) {
           onClick={() => setMobileOpen((prev) => !prev)}
           aria-expanded={mobileOpen}
           aria-label={mobileOpen ? 'Đóng menu điều hướng' : 'Mở menu điều hướng'}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 lg:hidden"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 md:hidden"
         >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
         </button>
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-surface-variant/60 bg-white/95 backdrop-blur-xl lg:hidden">
-          <div className="landing-container flex flex-col gap-1 py-4">
+        <div className="border-t border-slate-200/80 bg-white md:hidden">
+          <div className="landing-container flex flex-col gap-1 py-3">
             {NAV_LINKS.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-brand-50 hover:text-primary"
+                className="rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900"
               >
                 {item.label}
               </a>
             ))}
-            <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3">
+            <div className="mt-2 flex flex-col gap-2 border-t border-slate-100 pt-3">
               <button
                 type="button"
                 onClick={() => {
                   setMobileOpen(false);
                   onOpenDownload('customer');
                 }}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-white shadow-elevated"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0f766e] px-4 py-2.5 text-sm font-medium text-white shadow-sm"
               >
                 <Smartphone className="h-4 w-4" />
                 <span>Tải ứng dụng Lambe</span>
@@ -129,7 +115,7 @@ export function LandingHeader({ onOpenDownload }: LandingHeaderProps) {
                   setMobileOpen(false);
                   onOpenDownload('provider');
                 }}
-                className="w-full rounded-full border border-primary/20 bg-brand-50 px-5 py-2.5 text-sm font-semibold text-primary"
+                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700"
               >
                 Đăng ký làm Chuyên gia cá nhân
               </button>

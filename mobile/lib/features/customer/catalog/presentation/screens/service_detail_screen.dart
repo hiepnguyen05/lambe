@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/error/app_failure.dart';
 import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
 import 'package:mobile/features/customer/discovery/presentation/nearby_providers_section.dart';
 import 'package:mobile/features/shared/address/di/address_providers.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
@@ -13,7 +14,9 @@ import '../../domain/entities/service_item_entity.dart';
 import '../providers/catalog_providers.dart';
 import '../providers/selected_services_provider.dart';
 import '../providers/service_detail_provider.dart';
+import '../widgets/booking_selection_bottom_bar.dart';
 import '../widgets/detail/service_detail_app_bar.dart';
+import '../widgets/detail/service_detail_basket_sheet.dart';
 import '../widgets/detail/service_detail_bottom_bar.dart';
 import '../widgets/detail/service_detail_hero.dart';
 import '../widgets/detail/service_detail_overview_card.dart';
@@ -129,6 +132,22 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
         location.error == null;
     final selectedAddressId = hasValidGps ? null : defaultAddress?.id;
 
+    final selectedServices = ref.watch(selectedServicesProvider);
+    final selectedDuration = ref.watch(totalSelectedDurationProvider);
+    final isAlreadySelected = selectedServices.any((s) => s.id == service.id);
+    final sameCategorySelected = selectedServices
+        .where(
+          (s) =>
+              (s.category.id.isNotEmpty &&
+                  s.category.id == service.category.id) ||
+              (s.category.slug.isNotEmpty &&
+                  s.category.slug == service.category.slug),
+        )
+        .toList();
+    final effectiveBookingCount = isAlreadySelected
+        ? sameCategorySelected.length
+        : sameCategorySelected.length + 1;
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: ServiceDetailAppBar(shareTitle: service.name, serviceSlug: slug),
@@ -185,15 +204,75 @@ class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
         ),
       ),
       bottomNavigationBar: ServiceDetailBottomBar(
+        selectedCount: selectedServices.length,
+        selectedDurationMinutes: selectedDuration,
+        isAdded: isAlreadySelected,
+        onOpenSelected: () => _openBasketSheet(service),
+        onToggleAdd: () => _handleToggleAdd(service),
         onSelectService: () => _handleSelectService(service),
-        buttonText: 'Đặt lịch ngay',
+        buttonText: effectiveBookingCount > 1
+            ? 'Đặt lịch ($effectiveBookingCount)'
+            : 'Đặt lịch ngay',
       ),
     );
   }
 
+  void _openBasketSheet(ServiceItemEntity service) {
+    showServiceDetailBasketSheet(
+      context,
+      currentService: service,
+      onAddCurrentService: () async {
+        final notifier = ref.read(selectedServicesProvider.notifier);
+        if (notifier.isSelected(service)) return;
+        await _handleToggleAdd(service);
+      },
+      onProceedBooking: (services) {
+        if (services.isEmpty) return;
+        context.push(
+          '/booking/config',
+          extra: BookingConfigEntry(services: services),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleToggleAdd(ServiceItemEntity service) async {
+    final notifier = ref.read(selectedServicesProvider.notifier);
+    final outcome = notifier.toggle(service);
+    if (outcome == ServiceSelectionOutcome.categoryConflict) {
+      final currentCategory = notifier.activeCategoryName ?? 'danh mục hiện tại';
+      final shouldReplace = await showCategoryConflictDialog(
+        context,
+        currentCategoryName: currentCategory,
+        nextCategoryName: service.category.name,
+      );
+      if (shouldReplace && mounted) {
+        notifier.replaceWith(service);
+      }
+    } else if (outcome == ServiceSelectionOutcome.maxLimitReached && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tối đa $kMaxSelectedServices dịch vụ cho mỗi lần đặt lịch.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
   void _handleSelectService(ServiceItemEntity service) {
-    ref.read(selectedServicesProvider.notifier).select(service);
-    context.push('/booking/config', extra: service);
+    final notifier = ref.read(selectedServicesProvider.notifier);
+    notifier.select(service);
+    final selected = ref.read(selectedServicesProvider);
+    final servicesToBook = selected.isNotEmpty ? selected : [service];
+    context.push(
+      '/booking/config',
+      extra: BookingConfigEntry(services: servicesToBook),
+    );
   }
 }
 

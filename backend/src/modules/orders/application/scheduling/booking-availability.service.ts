@@ -52,14 +52,9 @@ export class BookingAvailabilityService {
       loaded.commissionAmount,
     );
     const blocks =
-      (
-        await this.calendar.read(
-          [providerId],
-          dayStart,
-          until,
-          now,
-        )
-      ).get(providerId) ?? [];
+      (await this.calendar.read([providerId], dayStart, until, now)).get(
+        providerId,
+      ) ?? [];
     const slots = canRequest
       ? suggestSlots({
           startAt: new Date(

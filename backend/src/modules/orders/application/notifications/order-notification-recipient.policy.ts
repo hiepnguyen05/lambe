@@ -6,10 +6,7 @@ export function orderNotificationScope(
   return {
     userId,
     order: {
-      OR: [
-        { customerId: userId },
-        { provider: { userId } },
-      ],
+      OR: [{ customerId: userId }, { provider: { userId } }],
     },
   };
 }

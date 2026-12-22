@@ -9,6 +9,7 @@ import 'package:mobile/core/widgets/common/app_search_bar.dart';
 import 'package:mobile/features/customer/orders/presentation/controllers/customer_order_action_coordinator.dart';
 import 'package:mobile/features/customer/orders/presentation/providers/customer_orders_providers.dart';
 import 'package:mobile/features/provider/workspace/di/provider_workspace_providers.dart';
+import 'package:mobile/features/provider/workspace/domain/entities/incoming_order_entity.dart';
 
 import '../mappers/shared_order_history_mapper.dart';
 import '../widgets/shared_order_card.dart';
@@ -249,6 +250,26 @@ class _SharedOrdersHistoryScreenState
                 (orders) => SharedOrderHistoryMapper.fromProviderOrders(
                   orders,
                   onNavigate: (path) => context.push(path),
+                  onOpenPendingOrder: (order) {
+                    final incoming = IncomingOrderEntity.fromJson(order);
+                    if (incoming.isExpired) {
+                      ref.invalidate(providerOrdersListProvider);
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Yêu cầu đặt lịch này đã hết hạn phản hồi.',
+                            ),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      return;
+                    }
+                    ref
+                        .read(providerIncomingOrdersProvider.notifier)
+                        .presentOrder(incoming);
+                  },
                 ),
               );
 

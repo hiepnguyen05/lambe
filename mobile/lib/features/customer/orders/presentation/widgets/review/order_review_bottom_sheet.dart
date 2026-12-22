@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 class OrderReviewBottomSheet extends StatefulWidget {
   final String providerName;
@@ -120,9 +122,54 @@ class _OrderReviewBottomSheetState extends State<OrderReviewBottomSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Chuyên viên ${widget.providerName} • ${widget.serviceName}',
-            style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+            'Chuyên viên ${widget.providerName}',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Builder(
+            builder: (_) {
+              final items = resolveOrderServiceItems(
+                fallbackServiceName: widget.serviceName,
+              );
+              if (items.length <= 1) {
+                return Text(
+                  widget.serviceName,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: Color(0xFF64748B),
+                  ),
+                  textAlign: TextAlign.center,
+                );
+              }
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: OrderServicesList(
+                  items: items,
+                  fallbackServiceName: widget.serviceName,
+                  compact: true,
+                  itemTextStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
+                    height: 1.3,
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 16),
           // 5 sao rating

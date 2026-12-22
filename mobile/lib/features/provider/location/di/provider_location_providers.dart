@@ -36,7 +36,18 @@ final providerLocationCoordinatorProvider =
         send: (id, point, token) =>
             tracking.sendProviderPosition(id, point, cancelToken: token),
         getOrder: tracking.getProviderOrder,
-        backgroundExecution: defaultTargetPlatform == TargetPlatform.android,
+        // Android now samples the sensor every 3s during travel, but keep
+        // network uploads at the former ~10s cadence to avoid extra load.
+        trackingUploadMinInterval:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? const Duration(seconds: 10)
+            : const Duration(seconds: 5),
+        backgroundExecution:
+            !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS),
+        retainEngine: retainProviderLocationEngine,
+        prepareEngine: prepareProviderLocationEngine,
       );
       final lifecycle = _ProviderLocationLifecycle(coordinator);
       WidgetsBinding.instance.addObserver(lifecycle);

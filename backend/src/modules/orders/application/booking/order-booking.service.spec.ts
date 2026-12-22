@@ -1,7 +1,29 @@
 import { createHash } from 'node:crypto';
-import { OrderBookingService } from './order-booking.service';
+import {
+  OrderBookingService,
+  bookingRequestHash,
+} from './order-booking.service';
 
 describe('OrderBookingService performance & 30s SLA', () => {
+  it('binds every basket item to the idempotency hash without depending on selection order', () => {
+    const dto = {
+      providerServiceId: 'ps-1',
+      providerServiceIds: ['ps-1', 'ps-2'],
+      customerAddressId: 'address',
+      bookingType: 'ASAP' as const,
+      quoteToken: 'quote',
+    };
+    expect(bookingRequestHash(dto)).toEqual(
+      bookingRequestHash({
+        ...dto,
+        providerServiceId: 'ps-2',
+        providerServiceIds: ['ps-2', 'ps-1'],
+      }),
+    );
+    expect(bookingRequestHash(dto)).not.toEqual(
+      bookingRequestHash({ ...dto, providerServiceIds: ['ps-1', 'ps-3'] }),
+    );
+  });
   it('sets a 30s provider response deadline and notifies recipient immediately on commit', async () => {
     const nowBefore = Date.now();
     const createdOrder = {

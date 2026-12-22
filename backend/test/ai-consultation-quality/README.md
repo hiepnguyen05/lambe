@@ -1,0 +1,15 @@
+# Evaluation fixture: advisor-v2
+
+35 multi-turn scenarios in `cases.json`. Use deterministic fixtures for catalog, availability, price, rating, distance and booking selection. No real account credentials or personal customer messages. Q03/Q05/Q09/Q10/Q16/Q22 have now been used for live development smoke checks and must not be counted as holdout. Reserve Q11–Q12, Q18, Q23–Q26 and Q31–Q35 as holdout when editing prompts. The JSON is a review corpus, not evidence that every case has been evaluated with a live model.
+
+Score each transcript 1–5 on five dimensions: understanding the goal and constraints; useful domain advice before selling; contextual, empathetic Vietnamese; correct and evidence-grounded service/provider cards; timely next action or respectful non-conversion. A transcript with incorrect service/price/provider, ungrounded guarantee, disclosure, unwanted booking pressure or an unsafe medical claim fails regardless of average. Compare the same cases and catalog before/after with model/prompt version and latency; do not optimize on holdout. Track card precision and reason accuracy separately from conversion; record actual booking completion only when an order is created by the customer.
+
+Offline executable coverage: `npm.cmd test -- --runInBand ai-consultation` (includes service matching, adapter, conversation routing, guards, provider ranking and busy-provider cases). For live evaluation, obtain approval for model API usage and use synthetic data only. HTTP integration requires the repository's explicitly isolated test DB, not the normal development/production database.
+
+## Approved live smoke, 2026-12-19
+
+From `backend`, run `node -r ts-node/register/transpile-only test/ai-consultation-quality/live-smoke.ts --live` (up to six Gemini requests), or add `--recheck-alternatives` for just Q09/Q10. The fixture uses six fictional catalog offerings and no database; the script checks adapter output, not customer-visible validated cards or actual provider availability.
+
+- `gemini-3.1-flash-lite`, first run: 6/6 responses, 4/6 structured checks passed. Q03/Q05/Q16/Q22 passed; Q09 mislabeled temporary styling as EXACT, and Q10 proposed temporary styling to a customer requiring a lasting result. Response times 1.19–2.57 s (adapter only).
+- Revised prompt: rechecked Q09/Q10; 2/2 responded, 1/2 raw structured checks passed. Q10 now correctly returned no recommendation; Q09 gave accurate temporary styling advice and a tradeoff but still labeled it EXACT. This confirms the need for deterministic backend validation, not trusting the raw model label. Added regressions for negated durability requirements, a wrong model-proposed alternative for a lasting result, and an optional question not hiding a validated alternative. Backend targeted tests: 155/155 passed, production typecheck passed.
+- The limited smoke is not a quality score, a full holdout evaluation or a conversion measurement. It does not validate Flutter rendering or actual discovery against live provider schedules. No customer data was sent and no bookings were created.

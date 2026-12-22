@@ -7,6 +7,11 @@ class AiSuggestedServiceEntity extends Equatable {
   final int minPriceAmount;
   final int maxPriceAmount;
   final String currencyCode;
+  final String? fitReason;
+  final String? tradeoff;
+  final String? relationship;
+  final String? coverImageUrl;
+  final int? durationMinutes;
 
   const AiSuggestedServiceEntity({
     required this.id,
@@ -15,6 +20,11 @@ class AiSuggestedServiceEntity extends Equatable {
     required this.minPriceAmount,
     required this.maxPriceAmount,
     this.currencyCode = 'VND',
+    this.fitReason,
+    this.tradeoff,
+    this.relationship,
+    this.coverImageUrl,
+    this.durationMinutes,
   });
 
   factory AiSuggestedServiceEntity.fromJson(Map<String, dynamic> json) {
@@ -25,6 +35,11 @@ class AiSuggestedServiceEntity extends Equatable {
       minPriceAmount: (json['minPriceAmount'] as num?)?.toInt() ?? 0,
       maxPriceAmount: (json['maxPriceAmount'] as num?)?.toInt() ?? 0,
       currencyCode: json['currencyCode']?.toString() ?? 'VND',
+      fitReason: json['fitReason']?.toString(),
+      tradeoff: json['tradeoff']?.toString(),
+      relationship: json['relationship']?.toString(),
+      coverImageUrl: json['coverImageUrl']?.toString(),
+      durationMinutes: (json['durationMinutes'] as num?)?.toInt(),
     );
   }
 
@@ -36,6 +51,11 @@ class AiSuggestedServiceEntity extends Equatable {
     minPriceAmount,
     maxPriceAmount,
     currencyCode,
+    fitReason,
+    tradeoff,
+    relationship,
+    coverImageUrl,
+    durationMinutes,
   ];
 }
 
@@ -46,13 +66,17 @@ class AiSuggestedProviderEntity extends Equatable {
   final String? biography;
   final int experienceYears;
   final String? serviceAreaName;
-  final double distanceKm;
+  final double? distanceKm;
   final int? estimatedTravelFeeAmount;
   final bool available;
   final String providerServiceId;
   final String serviceName;
   final int priceAmount;
   final int durationMinutes;
+  final String? serviceId;
+  final String? fitReason;
+  final double? rating;
+  final int reviewCount;
 
   const AiSuggestedProviderEntity({
     required this.id,
@@ -68,6 +92,10 @@ class AiSuggestedProviderEntity extends Equatable {
     this.serviceName = 'Dịch vụ làm đẹp',
     required this.priceAmount,
     required this.durationMinutes,
+    this.serviceId,
+    this.fitReason,
+    this.rating,
+    this.reviewCount = 0,
   });
 
   factory AiSuggestedProviderEntity.fromJson(Map<String, dynamic> json) {
@@ -77,6 +105,9 @@ class AiSuggestedProviderEntity extends Equatable {
     final catalogService = service['service'] is Map
         ? Map<String, dynamic>.from(service['service'] as Map)
         : <String, dynamic>{};
+    final review = json['reviewSummary'] is Map
+        ? Map<String, dynamic>.from(json['reviewSummary'] as Map)
+        : <String, dynamic>{};
     return AiSuggestedProviderEntity(
       id: json['id']?.toString() ?? '',
       displayName: json['displayName']?.toString() ?? 'Chuyên viên Lambe',
@@ -84,14 +115,18 @@ class AiSuggestedProviderEntity extends Equatable {
       biography: json['biography']?.toString(),
       experienceYears: (json['experienceYears'] as num?)?.toInt() ?? 0,
       serviceAreaName: json['serviceAreaName']?.toString(),
-      distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
+      distanceKm: (json['distanceKm'] as num?)?.toDouble(),
       estimatedTravelFeeAmount: (json['estimatedTravelFeeAmount'] as num?)
           ?.toInt(),
-      available: json['available'] != false,
+      available: json['available'] == true,
       providerServiceId: service['id']?.toString() ?? '',
       serviceName: catalogService['name']?.toString() ?? 'Dịch vụ làm đẹp',
       priceAmount: (service['priceAmount'] as num?)?.toInt() ?? 0,
       durationMinutes: (service['durationMinutes'] as num?)?.toInt() ?? 60,
+      serviceId: catalogService['id']?.toString(),
+      fitReason: json['fitReason']?.toString(),
+      rating: (review['averageRating'] as num?)?.toDouble(),
+      reviewCount: (review['count'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -110,6 +145,10 @@ class AiSuggestedProviderEntity extends Equatable {
     serviceName,
     priceAmount,
     durationMinutes,
+    serviceId,
+    fitReason,
+    rating,
+    reviewCount,
   ];
 }
 
@@ -165,6 +204,11 @@ class AiConsultationReplyEntity extends Equatable {
   final List<AiSuggestedProviderEntity> suggestedProviders;
   final List<AiNextActionEntity> nextActions;
   final List<AiCitationEntity> citations;
+  final String? bookingType;
+  final String? customerAddressId;
+  final DateTime? scheduledAt;
+  final String? selectedServiceId;
+  final List<DateTime> suggestedBookingSlots;
 
   const AiConsultationReplyEntity({
     this.clientMessageId = '',
@@ -179,9 +223,17 @@ class AiConsultationReplyEntity extends Equatable {
     this.suggestedProviders = const [],
     this.nextActions = const [],
     this.citations = const [],
+    this.bookingType,
+    this.customerAddressId,
+    this.scheduledAt,
+    this.selectedServiceId,
+    this.suggestedBookingSlots = const [],
   });
 
   factory AiConsultationReplyEntity.fromJson(Map<String, dynamic> json) {
+    final booking = json['bookingContext'] is Map
+        ? Map<String, dynamic>.from(json['bookingContext'] as Map)
+        : <String, dynamic>{};
     return AiConsultationReplyEntity(
       clientMessageId: json['clientMessageId']?.toString() ?? '',
       reply: json['reply']?.toString() ?? '',
@@ -189,6 +241,17 @@ class AiConsultationReplyEntity extends Equatable {
       nextAction: json['nextAction']?.toString() ?? 'CONTINUE_CONSULTATION',
       followUpQuestion: json['followUpQuestion']?.toString(),
       conversionPrompt: json['conversionPrompt']?.toString(),
+      bookingType: booking['bookingType']?.toString(),
+      customerAddressId: booking['customerAddressId']?.toString(),
+      scheduledAt: DateTime.tryParse(booking['scheduledAt']?.toString() ?? '')
+          ?.toLocal(),
+      selectedServiceId: json['selectedServiceId']?.toString(),
+      suggestedBookingSlots: json['suggestedBookingSlots'] is List
+          ? (json['suggestedBookingSlots'] as List)
+                .map((value) => DateTime.tryParse(value.toString())?.toLocal())
+                .whereType<DateTime>()
+                .toList(growable: false)
+          : const [],
       degradedMode: json['degradedMode'] == true,
       suggestionsExpired: json['suggestionsExpired'] == true,
       suggestedServices: _maps(json['suggestedServices'])
@@ -227,6 +290,11 @@ class AiConsultationReplyEntity extends Equatable {
     suggestedProviders,
     nextActions,
     citations,
+    bookingType,
+    customerAddressId,
+    scheduledAt,
+    selectedServiceId,
+    suggestedBookingSlots,
   ];
 }
 

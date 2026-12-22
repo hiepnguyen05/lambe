@@ -59,6 +59,67 @@ describe('VoucherService pricing', () => {
     });
   });
 
+  it('limits a service-scoped voucher to that item of a basket', async () => {
+    tx.voucher.findUnique.mockResolvedValueOnce({
+      ...voucher,
+      serviceId: 'second',
+      maxDiscountAmount: null,
+    });
+    const price = await service.price('customer', 'LAMBE20', {
+      ...context,
+      servicePriceAmount: 350_000,
+      serviceFloorAmount: 180_000,
+      items: [
+        { serviceId: 'service', priceAmount: 200_000, floorAmount: 100_000 },
+        { serviceId: 'second', priceAmount: 150_000, floorAmount: 80_000 },
+      ],
+    });
+    expect(price).toMatchObject({
+      subtotalAmount: 362_000,
+      discountAmount: 30_000,
+      totalAmount: 332_000,
+      commissionAmount: 35_000,
+    });
+  });
+
+  it('lists vouchers for a mixed-category basket from one provider only', async () => {
+    const one = {
+      providerId: 'provider',
+      serviceId: 'hair',
+      priceAmount: 100_000,
+      service: {
+        categoryId: 'hair',
+        currencyCode: 'VND',
+        minPriceAmount: 80_000,
+      },
+    };
+    const two = {
+      ...one,
+      serviceId: 'nail',
+      priceAmount: 150_000,
+      service: { ...one.service, categoryId: 'nail' },
+    };
+    const prisma = {
+      providerService: { findMany: jest.fn().mockResolvedValue([one, two]) },
+      voucher: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const vouchers = new VoucherService(
+      prisma as never,
+      { record: jest.fn() } as never,
+    );
+    await expect(
+      vouchers.eligible('customer', 'offering1', ['offering1', 'offering2']),
+    ).resolves.toEqual({ success: true, data: [] });
+    expect(prisma.voucher.findMany).toHaveBeenCalled();
+    prisma.providerService.findMany.mockResolvedValue([
+      one,
+      { ...two, providerId: 'other' },
+    ]);
+    await expect(
+      vouchers.eligible('customer', 'offering1', ['offering1', 'offering2']),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('serializes reservation and rejects exhausted vouchers', async () => {
     tx.voucherRedemption.count
       .mockResolvedValueOnce(2)

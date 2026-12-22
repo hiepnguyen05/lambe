@@ -40,76 +40,128 @@ class AiConsultationWelcome extends StatelessWidget {
     );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(padding, 24, padding, 16),
+      padding: EdgeInsets.fromLTRB(padding, 20, padding, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: const LambeMascot(
-              size: 112,
-              showShadow: true,
-              showSparkles: true,
-              isPlaying: false,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: AppColors.primaryFixed.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(999),
+          Container(
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: AppColors.outlineVariant.withValues(alpha: 0.25),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 14,
-                    color: AppColors.primary,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withValues(alpha: 0.05),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.categoryIconBg,
+                    border: Border.all(color: AppColors.categoryIconBorder),
                   ),
-                  SizedBox(width: 5),
-                  Text(
-                    'Trợ lý AI Lambe',
-                    style: TextStyle(
-                      color: AppColors.primary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+                  child: const LambeMascot(
+                    size: 92,
+                    showShadow: false,
+                    showSparkles: true,
+                    isPlaying: false,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 4.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.categoryIconBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.categoryIconBorder),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 13.5,
+                        color: AppColors.primary,
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'Trợ lý AI Lambe',
+                        style: TextStyle(
+                          color: AppColors.primary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Bạn đang muốn thay đổi điều gì?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.onSurface,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.35,
+                    height: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Chia sẻ dịp sắp tới, chất tóc hoặc tình trạng da của bạn. Lambe tư vấn chi tiết trước, rồi mới gợi ý dịch vụ thật sự phù hợp.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _TrustTag(
+                      icon: Icons.tips_and_updates_outlined,
+                      label: 'Tư vấn 1-1',
                     ),
-                  ),
-                ],
+                    _TrustTag(
+                      icon: Icons.sell_outlined,
+                      label: 'Giá minh bạch',
+                    ),
+                    _TrustTag(
+                      icon: Icons.home_outlined,
+                      label: 'Phục vụ tại nhà',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              'Gợi ý nhanh cho bạn',
+              style: TextStyle(
+                color: AppColors.onSurface,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Bạn đang muốn thay đổi điều gì?',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.onSurface,
-              fontSize: 21,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Hãy kể về dịp sắp tới, phong cách hoặc điều bạn đang băn khoăn. Lambe sẽ tư vấn trước, rồi mới gợi ý dịch vụ khi thật sự phù hợp.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 13.5,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            'Gợi ý nhanh cho bạn',
-            style: TextStyle(
-              color: AppColors.onSurface,
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 10),
@@ -126,39 +178,33 @@ class AiConsultationWelcome extends StatelessWidget {
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
+                        horizontal: 13,
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
                         border: Border.all(
                           color: AppColors.outlineVariant.withValues(
-                            alpha: 0.25,
+                            alpha: 0.28,
                           ),
                         ),
                         borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.025),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
                       ),
                       child: Row(
                         children: [
                           Container(
-                            width: 42,
-                            height: 42,
+                            width: 40,
+                            height: 40,
                             decoration: BoxDecoration(
-                              color: AppColors.primaryFixed.withValues(
-                                alpha: 0.32,
+                              color: AppColors.categoryIconBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppColors.categoryIconBorder,
                               ),
-                              borderRadius: BorderRadius.circular(13),
                             ),
                             child: Icon(
                               prompt.icon,
                               color: AppColors.primary,
-                              size: 20,
+                              size: 19,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -188,18 +234,10 @@ class AiConsultationWelcome extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Icon(
-                              Icons.arrow_forward_rounded,
-                              color: AppColors.primary,
-                              size: 16,
-                            ),
+                          const Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            color: AppColors.primary,
+                            size: 14,
                           ),
                         ],
                       ),
@@ -207,6 +245,42 @@ class AiConsultationWelcome extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrustTag extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _TrustTag({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: AppColors.outlineVariant.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12.5, color: AppColors.primary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.onSurfaceVariant,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

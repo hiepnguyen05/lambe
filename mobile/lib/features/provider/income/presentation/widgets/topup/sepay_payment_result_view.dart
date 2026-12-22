@@ -49,6 +49,14 @@ class SepayPaymentResultView extends StatelessWidget {
       title = 'Nạp tiền thành công';
       subtitle = 'Số dư đã được cộng vào Ví nhận đơn của bạn.';
       statusLabel = 'Thành công';
+    } else if (topUp.isVerifying) {
+      accentColor = const Color(0xFFD97706);
+      softBg = AppColors.hotBadgeBg;
+      icon = Icons.schedule_rounded;
+      title = 'Đang đối soát giao dịch';
+      subtitle =
+          'Hệ thống đang kiểm tra với SePay. Vui lòng không chuyển lại tiền.';
+      statusLabel = 'Đang kiểm tra';
     } else if (needsReview) {
       accentColor = const Color(0xFFD97706);
       softBg = AppColors.hotBadgeBg;
@@ -278,7 +286,7 @@ class SepayPaymentResultView extends StatelessWidget {
 
           const SizedBox(height: 28),
 
-          if (isSuccess || needsReview)
+          if (isSuccess || needsReview || topUp.isVerifying)
             SizedBox(
               height: 50,
               child: ElevatedButton(

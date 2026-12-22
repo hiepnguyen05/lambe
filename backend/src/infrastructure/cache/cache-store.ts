@@ -13,7 +13,7 @@ export interface CacheStore {
   getMany<T>(keys: string[]): Promise<(T | null)[]>;
   deleteMany(keys: string[]): Promise<boolean>;
   set<T>(key: string, value: T, ttlSeconds?: number): Promise<void>;
-  setMany?(entries: ReadonlyArray<CacheSetEntry>): Promise<void>;
+  setMany(entries: ReadonlyArray<CacheSetEntry>): Promise<void>;
   delete(key: string): Promise<void>;
   getStatus(): CacheStatus;
 }

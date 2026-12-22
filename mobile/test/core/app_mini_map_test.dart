@@ -52,23 +52,26 @@ void main() {
   });
 
   group('MapMotionPath', () {
-    test('follows route polyline around a corner instead of cutting across', () {
-      const start = LatLng(10.7700, 106.7000);
-      const corner = LatLng(10.7700, 106.7010);
-      const end = LatLng(10.7710, 106.7010);
+    test(
+      'follows route polyline around a corner instead of cutting across',
+      () {
+        const start = LatLng(10.7700, 106.7000);
+        const corner = LatLng(10.7700, 106.7010);
+        const end = LatLng(10.7710, 106.7010);
 
-      final path = MapMotionPath.between(
-        start: start,
-        end: end,
-        routePoints: const [start, corner, end],
-      );
+        final path = MapMotionPath.between(
+          start: start,
+          end: end,
+          routePoints: const [start, corner, end],
+        );
 
-      expect(path.points.length, 3);
-      final mid = path.sample(0.5);
-      // Halfway along an equal-leg L-shaped path is right at the corner
-      expect(mid.latitude, closeTo(corner.latitude, 0.0001));
-      expect(mid.longitude, closeTo(corner.longitude, 0.0001));
-    });
+        expect(path.points.length, 3);
+        final mid = path.sample(0.5);
+        // Halfway along an equal-leg L-shaped path is right at the corner
+        expect(mid.latitude, closeTo(corner.latitude, 0.0001));
+        expect(mid.longitude, closeTo(corner.longitude, 0.0001));
+      },
+    );
 
     test('falls back to straight line when routePoints is empty', () {
       const start = LatLng(10.7700, 106.7000);
@@ -82,6 +85,19 @@ void main() {
   });
 
   group('AdaptiveMotionDuration', () {
+    test(
+      'uses the first measured GPS interval rather than a short default',
+      () {
+        final estimator = AdaptiveMotionDuration();
+        final first = DateTime(2026, 12, 14, 20);
+        estimator.nextDuration(first);
+        final duration = estimator.nextDuration(
+          first.add(const Duration(seconds: 10)),
+        );
+        expect(duration.inMilliseconds, greaterThanOrEqualTo(10000));
+      },
+    );
+
     test('adapts smoothly to real GPS update cadence', () {
       final estimator = AdaptiveMotionDuration();
       final t0 = DateTime(2026, 12, 14, 20, 0, 0);
@@ -96,8 +112,10 @@ void main() {
         latest = estimator.nextDuration(current);
       }
       expect(latest.inMilliseconds, greaterThan(7500));
-      expect(latest.inMilliseconds, lessThanOrEqualTo(AdaptiveMotionDuration.maxMs));
+      expect(
+        latest.inMilliseconds,
+        lessThanOrEqualTo(AdaptiveMotionDuration.maxMs),
+      );
     });
   });
 }
-

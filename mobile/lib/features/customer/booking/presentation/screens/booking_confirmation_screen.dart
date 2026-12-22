@@ -8,6 +8,10 @@ import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/features/shared/auth/di/auth_providers.dart';
 
 import '../providers/booking_confirmation_providers.dart';
+
+import 'package:mobile/features/customer/catalog/presentation/providers/selected_services_provider.dart';
+import 'package:mobile/features/customer/orders/presentation/providers/customer_orders_providers.dart';
+
 import '../../domain/entities/booking_draft_entity.dart';
 import '../../domain/entities/order_quote_entity.dart';
 import '../providers/booking_draft_provider.dart';
@@ -147,6 +151,13 @@ class _BookingConfirmationScreenState
         );
 
     if (order != null && mounted) {
+      ref.read(selectedServicesProvider.notifier).clear();
+      if (draft.bookingType == BookingType.scheduled) {
+        ref.read(bookingDraftProvider.notifier).reset();
+        ref.invalidate(customerOrdersListProvider);
+        context.go('/appointments/${order.id}');
+        return;
+      }
       await BookingAwaitingDialog.show(
         context,
         submission: order,
@@ -200,7 +211,7 @@ class _BookingConfirmationScreenState
     final servicePrice =
         quote?.servicePriceAmount ??
         draft.providerPriceAmount ??
-        draft.service.minPriceAmount;
+        draft.estimatedPrice;
     final totalAmount = quote?.totalAmount ?? servicePrice;
     final distanceKm = quote?.distanceKm ?? draft.providerDistanceKm ?? 0.0;
     final isQuoteUnavailable = quote != null && !quote.available;
@@ -329,6 +340,7 @@ class _BookingConfirmationScreenState
               ],
 
               BookingDetailsCards(
+                quote: quote,
                 draft: draft,
                 contactNameController: _contactNameController,
                 contactPhoneController: _contactPhoneController,
@@ -347,7 +359,9 @@ class _BookingConfirmationScreenState
               if (draft.providerServiceId != null) ...[
                 const SizedBox(height: 12),
                 BookingVoucherPickerCard(
-                  providerServiceId: draft.providerServiceId!,
+                  providerServiceId: draft.providerServiceIds.length > 1
+                      ? draft.providerServiceIds.join(',')
+                      : draft.providerServiceId!,
                   selectedVoucherCode: selectedVoucherCode,
                   quote: quote,
                   onVoucherChanged: _onSelectVoucher,

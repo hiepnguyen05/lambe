@@ -1,3 +1,4 @@
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
 import 'package:latlong2/latlong.dart';
 
 class ProviderOrderEvidenceItem {
@@ -47,6 +48,8 @@ class ProviderOrderEntity {
   static const double maxArrivalGpsAccuracyMeters = 100;
 
   final Map<String, dynamic> raw;
+  List<OrderServiceItem> get serviceItems =>
+      parseOrderServiceItems(raw['items']);
   final String id;
   final String status;
   final String bookingType;

@@ -1,3 +1,4 @@
+import 'package:mobile/features/provider/income/domain/entities/wallet_incident_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,18 @@ TopUpResponseEntity _topUp(String status) => TopUpResponseEntity(
 );
 
 class _WalletRepository implements ProviderWalletRepository {
+  @override
+  Future<List<TopUpResponseEntity>> getTopUps({int limit = 50}) async =>
+      const [];
+  @override
+  Future<TopUpResponseEntity> requestReconcile(String id) => getTopUpDetail(id);
+  @override
+  Future<WalletIncidentEntity> reportIncident(String id, {String? note}) =>
+      throw UnimplementedError();
+  @override
+  Future<List<WalletIncidentEntity>> getIncidents({int page = 1}) async =>
+      const [];
+
   @override
   Future<WalletEntity> getWalletBalance() async => const WalletEntity(
     balanceAmount: 0,

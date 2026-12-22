@@ -15,6 +15,7 @@ class IncomingOrderModal extends StatefulWidget {
   final Future<void> Function()? onAccept;
   final Future<bool> Function()? onReject;
   final VoidCallback? onTimeout;
+  final bool popOnAccept;
 
   const IncomingOrderModal({
     super.key,
@@ -22,6 +23,7 @@ class IncomingOrderModal extends StatefulWidget {
     this.onAccept,
     this.onReject,
     this.onTimeout,
+    this.popOnAccept = true,
   });
 
   /// Hiển thị Modal Cảnh báo Đơn hàng mới cho Chuyên viên
@@ -55,8 +57,25 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
   late final int _totalSeconds;
   late final DateTime _deadline;
   Timer? _timer;
+  Timer? _alertTimer;
+  int _alertPulsesRemaining = 2;
   bool _isSubmitting = false;
   String? _actionError;
+
+  void _triggerIncomingAlert() {
+    HapticFeedback.vibrate();
+    SystemSound.play(SystemSoundType.alert);
+    _alertTimer?.cancel();
+    _alertPulsesRemaining = 2;
+    _alertTimer = Timer.periodic(const Duration(milliseconds: 700), (timer) {
+      if (!mounted || _isSubmitting || _alertPulsesRemaining <= 0) {
+        timer.cancel();
+        return;
+      }
+      _alertPulsesRemaining--;
+      HapticFeedback.vibrate();
+    });
+  }
 
   @override
   void initState() {
@@ -68,13 +87,14 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
     _totalSeconds = widget.order.countdownSeconds;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted)
+      if (mounted) {
         debugPrint(
           '[IncomingOrder] rendered orderId=${widget.order.id} at=${DateTime.now().toUtc().toIso8601String()}',
         );
+      }
     });
-    // Rung nhẹ khi có đơn hàng mới xuất hiện
-    HapticFeedback.heavyImpact();
+    // Rung mạnh nhiều nhịp + âm thanh thông báo khi có đơn mới xuất hiện
+    _triggerIncomingAlert();
 
     // Khởi tạo đếm ngược
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -102,6 +122,7 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
 
   @override
   void dispose() {
+    _alertTimer?.cancel();
     _timer?.cancel();
     super.dispose();
   }
@@ -111,13 +132,16 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
     widget.onTimeout?.call();
     final route = ModalRoute.of(context);
     if (route?.isCurrent == true) {
-      Navigator.of(context).pop(null);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(null);
+      }
     } else if (route != null && route.isActive) {
       route.navigator?.removeRoute(route);
     }
   }
 
   Future<void> _handleAccept() async {
+    _alertTimer?.cancel();
     setState(() {
       _isSubmitting = true;
       _actionError = null;
@@ -127,7 +151,7 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
       if (widget.onAccept != null) {
         await widget.onAccept!();
       }
-      if (mounted) {
+      if (mounted && widget.popOnAccept) {
         Navigator.of(context).pop(true);
       }
     } catch (_) {
@@ -141,6 +165,7 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
   }
 
   Future<void> _handleReject() async {
+    _alertTimer?.cancel();
     setState(() {
       _isSubmitting = true;
       _actionError = null;
@@ -149,7 +174,9 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
     final rejected = widget.onReject == null ? true : await widget.onReject!();
     if (!mounted) return;
     if (rejected) {
-      Navigator.of(context).pop(false);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(false);
+      }
     } else {
       setState(() {
         _isSubmitting = false;
@@ -194,25 +221,28 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
 
                 const SizedBox(height: 14),
 
-                // 2. Khối thu nhập thực nhận & thời gian có mặt
+                // 2. Khối thu nhập thực nhận & thời gian thực hiện
                 IncomingOrderEarningsCard(
                   earningsAmount: widget.order.earningsAmount,
                   durationMinutes: widget.order.durationMinutes,
                   arrivalMinutes: widget.order.arrivalMinutes,
                   timeWindow: widget.order.timeWindow,
+                  isAsap: widget.order.isAsap,
+                  scheduledDateLabel: widget.order.scheduledDateLabel,
                 ),
 
                 const SizedBox(height: 14),
 
-                // 3. Tên & mô tả dịch vụ
+                // 3. Tên & danh sách dịch vụ
                 IncomingOrderServiceInfo(
                   serviceName: widget.order.serviceName,
+                  serviceItems: widget.order.serviceItems,
                   serviceDescription: widget.order.serviceDescription,
                 ),
 
                 const SizedBox(height: 14),
 
-                // 4. Khách hàng & Địa chỉ di chuyển
+                // 4. Khách hàng & Địa điểm di chuyển
                 IncomingOrderCustomerCard(
                   customerName: widget.order.customerName,
                   customerAvatarUrl: widget.order.customerAvatarUrl,
@@ -220,6 +250,7 @@ class _IncomingOrderModalState extends State<IncomingOrderModal>
                   rating: widget.order.rating,
                   bookingCount: widget.order.bookingCount,
                   address: widget.order.address,
+                  isApproximateAddress: widget.order.isApproximateAddress,
                   distanceKm: widget.order.distanceKm,
                   customerNote: widget.order.customerNote,
                 ),

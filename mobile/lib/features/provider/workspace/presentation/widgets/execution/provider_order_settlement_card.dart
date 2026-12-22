@@ -4,6 +4,8 @@ import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/core/widgets/common/app_cached_image.dart';
 import 'package:mobile/core/widgets/feedback/app_dialog.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 import '../../../domain/entities/provider_order_entity.dart';
 
@@ -150,7 +152,76 @@ class ProviderOrderSettlementCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              _SummaryRow('Dịch vụ', serviceName),
+              Builder(
+                builder: (_) {
+                  final resolvedItems = resolveOrderServiceItems(
+                    items: entity.serviceItems,
+                    fallbackServiceName: serviceName,
+                  );
+                  if (resolvedItems.length <= 1) {
+                    return _SummaryRow(
+                      'Dịch vụ',
+                      resolvedItems.isNotEmpty
+                          ? resolvedItems.first.serviceName
+                          : serviceName,
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Dịch vụ thực hiện',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.onSurfaceVariant,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.categoryIconBg,
+                                borderRadius: BorderRadius.circular(100),
+                              ),
+                              child: Text(
+                                '${resolvedItems.length} dịch vụ',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: OrderServicesList(
+                            items: resolvedItems,
+                            fallbackServiceName: serviceName,
+                            showDuration: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               _SummaryRow('Khách hàng', customerName),
               _SummaryRow('Thời gian thực hiện', _workDurationText(entity)),
               if (beforeUrls.isNotEmpty) ...[
@@ -242,13 +313,26 @@ class ProviderOrderSettlementCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               _SummaryRow('Giá dịch vụ', CurrencyUtils.formatVnd(servicePrice)),
+              if (entity.serviceItems.length > 1)
+                for (final item in entity.serviceItems)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: _SummaryRow(
+                      '• ${item.serviceName} (${item.durationMinutes} phút)',
+                      CurrencyUtils.formatVnd(item.priceAmount),
+                      valueColor: const Color(0xFF475569),
+                    ),
+                  ),
               for (final item in acceptedAddOns)
                 _SummaryRow(
                   '${item.serviceName} (phát sinh)',
                   '+${CurrencyUtils.formatVnd(item.priceAmount)}',
                 ),
               if (travelFee > 0)
-                _SummaryRow('Phí di chuyển', '+${CurrencyUtils.formatVnd(travelFee)}'),
+                _SummaryRow(
+                  'Phí di chuyển',
+                  '+${CurrencyUtils.formatVnd(travelFee)}',
+                ),
               if (discountAmount > 0)
                 _SummaryRow(
                   'Khuyến mại / Voucher',
@@ -406,7 +490,9 @@ class _SummaryRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-                color: isBold ? AppColors.onSurface : AppColors.onSurfaceVariant,
+                color: isBold
+                    ? AppColors.onSurface
+                    : AppColors.onSurfaceVariant,
               ),
             ),
           ),

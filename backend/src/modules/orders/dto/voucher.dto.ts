@@ -8,6 +8,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
   Matches,
   Max,
   MaxLength,
@@ -124,4 +128,19 @@ export class EligibleVouchersQueryDto {
   })
   @IsUUID('4')
   providerServiceId: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    description: 'Danh sách ID dịch vụ thợ, phân cách bằng dấu phẩy.',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.split(',') : value,
+  )
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  providerServiceIds?: string[];
 }

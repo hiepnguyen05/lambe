@@ -11,7 +11,7 @@ import {
 import { ObservabilityMetrics } from '../../../infrastructure/observability/observability-metrics.service';
 import type { Prisma } from '@prisma/client';
 
-const send = jest.fn();
+const send = jest.fn<Promise<string>, [unknown]>();
 jest.mock('firebase-admin/messaging', () => ({
   getMessaging: () => ({ send }),
 }));
@@ -151,6 +151,19 @@ describe('PushOutboxService', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         token: 'fcm-token',
+        android: {
+          priority: 'high',
+          ttl: expect.any(Number),
+          notification: {
+            channelId: 'lambe_provider_new_orders_v1',
+            priority: 'max',
+            sound: 'default',
+            vibrateTimingsMillis: [0, 700, 250, 700, 250, 700, 250, 1000],
+          },
+        },
+        apns: expect.objectContaining({
+          payload: { aps: { sound: 'default' } },
+        }),
         data: expect.objectContaining({
           event: 'ORDER_REQUESTED',
           entityType: 'ORDER',
@@ -165,6 +178,18 @@ describe('PushOutboxService', () => {
         data: expect.objectContaining({ sentAt: expect.any(Date) }),
       }),
     );
+  });
+
+  it('does not use the urgent order channel for ordinary order updates', async () => {
+    send.mockResolvedValue('firebase-id');
+    const { service, prisma } = setup();
+    prisma.$queryRaw
+      .mockReset()
+      .mockResolvedValueOnce([{ ...row, event: 'ORDER_ACCEPTED' }])
+      .mockResolvedValue([]);
+    await service.deliverPending();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).not.toHaveProperty('android');
   });
 
   it('revokes a permanently invalid device token', async () => {

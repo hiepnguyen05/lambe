@@ -2,7 +2,10 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../src/infrastructure/persistence/postgres/prisma.service';
 
-export async function marketplaceTestUser(prisma: PrismaService, jwt: JwtService) {
+export async function marketplaceTestUser(
+  prisma: PrismaService,
+  jwt: JwtService,
+) {
   const user = await prisma.user.create({
     data: {
       phone: `039${randomInt(0, 10_000_000).toString().padStart(7, '0')}`,

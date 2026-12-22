@@ -1,4 +1,5 @@
 import 'package:mobile/features/customer/orders/domain/entities/customer_order_entity.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
 
 import '../widgets/shared_order_card.dart';
 
@@ -34,6 +35,7 @@ abstract class SharedOrderHistoryMapper {
         cardItem: SharedOrderCardItem(
           id: order.id,
           serviceName: order.serviceName,
+          serviceItems: order.serviceItems,
           serviceIconUrl: order.serviceIconUrl,
           status: order.status,
           cancellationStatus: order.cancellationRequest?.status,
@@ -57,6 +59,7 @@ abstract class SharedOrderHistoryMapper {
   static List<SharedOrderHistoryEntry> fromProviderOrders(
     List<Map<String, dynamic>> orders, {
     required void Function(String path) onNavigate,
+    void Function(Map<String, dynamic> order)? onOpenPendingOrder,
   }) {
     return orders.map((order) {
       final id = order['id']?.toString() ?? '';
@@ -106,6 +109,7 @@ abstract class SharedOrderHistoryMapper {
         cardItem: SharedOrderCardItem(
           id: id,
           serviceName: serviceName,
+          serviceItems: parseOrderServiceItems(order['items']),
           serviceIconUrl: serviceIconUrl,
           status: status,
           cancellationStatus:
@@ -120,7 +124,13 @@ abstract class SharedOrderHistoryMapper {
           locationText: locationText,
           reviewRating: reviewRating,
           canReview: false,
-          onTap: () => onNavigate('/provider/orders/$id'),
+          onTap: () {
+            if (status == 'PENDING_PROVIDER' && onOpenPendingOrder != null) {
+              onOpenPendingOrder(order);
+            } else {
+              onNavigate('/provider/orders/$id');
+            }
+          },
         ),
       );
     }).toList(growable: false);

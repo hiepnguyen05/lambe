@@ -59,7 +59,20 @@ void main() {
   });
 
   test(
-    'Android debug provider capture and updates use mock GPS source',
+    'Android navigation requests fresh GPS fixes every three seconds',
+    () async {
+      final fake = _FakeGeolocator();
+      GeolocatorPlatform.instance = fake;
+      await watchProviderPositions(true).drain<void>();
+      expect(
+        (fake.streamSettings! as AndroidSettings).intervalDuration,
+        const Duration(seconds: 3),
+      );
+    },
+  );
+
+  test(
+    'Android uses fused GPS by default and maintains fresh stationary fixes',
     () async {
       final fake = _FakeGeolocator();
       GeolocatorPlatform.instance = fake;
@@ -68,21 +81,28 @@ void main() {
       await watchProviderPositions(false).drain<void>();
 
       expect(fake.captureSettings, isA<AndroidSettings>());
-      expect(fake.lastKnownForceLocationManager, isTrue);
+      expect(fake.lastKnownForceLocationManager, isFalse);
       expect(
         (fake.captureSettings! as AndroidSettings).forceLocationManager,
-        isTrue,
+        isFalse,
       );
       expect(fake.captureSettings!.accuracy, LocationAccuracy.high);
       expect(fake.streamSettings, isA<AndroidSettings>());
       expect(
         (fake.streamSettings! as AndroidSettings).forceLocationManager,
-        isTrue,
+        isFalse,
       );
       expect(fake.streamSettings!.distanceFilter, 0);
+      expect(fake.streamSettings!.accuracy, LocationAccuracy.high);
+      expect(
+        (fake.streamSettings! as AndroidSettings)
+            .foregroundNotificationConfig
+            ?.enableWakeLock,
+        isTrue,
+      );
       expect(
         (fake.streamSettings! as AndroidSettings).intervalDuration,
-        const Duration(seconds: 45),
+        const Duration(seconds: 20),
       );
     },
   );

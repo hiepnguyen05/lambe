@@ -10,6 +10,7 @@ import { WalletTopUpStatus } from '@prisma/client';
 import { createHmac } from 'node:crypto';
 import { SePayPaymentGateway } from '../../../infrastructure/payment/sepay-payment.gateway';
 import { WalletService } from './wallet.service';
+import { renderSePayReturnPage } from './sepay-pages';
 
 function createContext() {
   const topUp = {
@@ -27,6 +28,7 @@ function createContext() {
   };
   const prisma = {
     auditLog: { upsert: jest.fn() },
+    walletTopUpIncident: { upsert: jest.fn() },
     walletTopUpRequest: {
       create: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(topUp),
@@ -49,11 +51,19 @@ function createContext() {
     }),
   };
   const settlement = { succeed: jest.fn(), fail: jest.fn() };
+  const reconciliation = {
+    requestCheck: jest.fn().mockResolvedValue({
+      row: topUp,
+      reconcileStatus: 'QUEUED',
+      retryAfterSeconds: 30,
+    }),
+  };
   const service = new WalletService(
     prisma as never,
     sepay as never,
     settlement as never,
     {} as never,
+    reconciliation as never,
   );
   const payload = {
     timestamp: 1757058220,
@@ -72,10 +82,32 @@ function createContext() {
       transaction_type: 'PAYMENT',
     },
   };
-  return { service, prisma, sepay, settlement, payload, topUp };
+  return { service, prisma, sepay, settlement, reconciliation, payload, topUp };
 }
 
 describe('WalletService top-ups', () => {
+  it('accepts an owner-scoped reconciliation without marking the payment successful', async () => {
+    const { service, topUp, reconciliation } = createContext();
+    await expect(
+      service.requestTopUpReconciliation('user-id', topUp.id),
+    ).resolves.toMatchObject({
+      data: {
+        status: 'PENDING_PAYMENT',
+        reconcileStatus: 'QUEUED',
+        retryAfterSeconds: 30,
+      },
+    });
+    expect(reconciliation.requestCheck).toHaveBeenCalledWith(topUp.id);
+  });
+
+  it('does not queue another wallet’s reconciliation', async () => {
+    const { service, prisma, topUp, reconciliation } = createContext();
+    prisma.walletTopUpRequest.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.requestTopUpReconciliation('user-id', topUp.id),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(reconciliation.requestCheck).not.toHaveBeenCalled();
+  });
   it('reuses a scoped idempotency key without calling the checkout gateway again', async () => {
     const { service, prisma, sepay, topUp } = createContext();
     const dto = {
@@ -88,7 +120,9 @@ describe('WalletService top-ups', () => {
     ).resolves.toMatchObject({ data: { id: topUp.id } });
     expect(sepay.createCheckout).not.toHaveBeenCalled();
     expect(prisma.walletTopUpRequest.findUnique).toHaveBeenCalledWith({
-      where: { requestId: expect.stringMatching(/^LSR[0-9a-f]{64}$/) },
+      where: {
+        requestId: expect.stringMatching(/^LSR[0-9a-f]{64}$/) as unknown,
+      },
     });
     await expect(
       service.createSePayTopUp('user-id', { ...dto, amount: 200000 }, {}),
@@ -124,12 +158,10 @@ describe('WalletService top-ups', () => {
         },
         walletTopUpRequest: {
           create: jest.fn().mockResolvedValue(record),
-          aggregate: jest
-            .fn()
-            .mockResolvedValue({
-              _count: { _all: count },
-              _sum: { amount: pendingAmount },
-            }),
+          aggregate: jest.fn().mockResolvedValue({
+            _count: { _all: count },
+            _sum: { amount: pendingAmount },
+          }),
         },
       };
       const prisma = {
@@ -164,6 +196,7 @@ describe('WalletService top-ups', () => {
         sepay as never,
         {} as never,
         audit as never,
+        {} as never,
       );
       const creation = service.createSePayTopUp(
         'user-id',
@@ -200,6 +233,7 @@ describe('WalletService top-ups', () => {
     const service = new WalletService(
       prisma as never,
       sepay as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -253,11 +287,12 @@ describe('WalletService top-ups', () => {
       gateway,
       {} as never,
       {} as never,
+      {} as never,
     );
     const { html } = await service.getSePayCheckoutPage(topUp.id);
     const submitted = Array.from(
       html.matchAll(/name="([^"]+)" value="([^"]*)"/g),
-      ([, key, value]) => [key, value],
+      ([, key, value]): [string, string] => [key, value],
     );
     const signedKeys = [
       'order_amount',
@@ -314,9 +349,11 @@ describe('WalletService top-ups', () => {
         payUrl: null,
       },
     });
-    expect(prisma.walletTopUpRequest.findFirst).toHaveBeenCalledWith({
-      where: { id: topUp.id, walletId: topUp.walletId },
-    });
+    expect(prisma.walletTopUpRequest.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: topUp.id, walletId: topUp.walletId },
+      }),
+    );
   });
 
   it('reports SePay availability and does not create rows while it is disabled', async () => {
@@ -336,21 +373,16 @@ describe('WalletService top-ups', () => {
   });
 
   it('renders escaped HTML return pages for success, error, and cancel callbacks', () => {
-    const { service } = createContext();
-
-    const successPage = service.getSePayReturnPage(
-      'success',
-      'top-up-<script>',
-    );
+    const successPage = renderSePayReturnPage('success', 'top-up-<script>');
     expect(successPage.html).toContain('CHỜ XÁC NHẬN');
     expect(successPage.html).toContain('top-up-&lt;script&gt;');
     expect(successPage.html).not.toContain('<script>');
     expect(successPage.contentSecurityPolicy).toContain("default-src 'none'");
 
-    const errorPage = service.getSePayReturnPage('error');
+    const errorPage = renderSePayReturnPage('error');
     expect(errorPage.html).toContain('THẤT BẠI');
 
-    const cancelPage = service.getSePayReturnPage('cancel');
+    const cancelPage = renderSePayReturnPage('cancel');
     expect(cancelPage.html).toContain('ĐÃ HỦY');
   });
 });
@@ -430,8 +462,8 @@ describe('WalletService SePay IPN', () => {
           action: 'SEPAY_REVIEW_REQUIRED',
           metadata: expect.objectContaining({
             reason: 'AMOUNT_OR_CURRENCY_MISMATCH',
-          }),
-        }),
+          }) as unknown,
+        }) as unknown,
       }),
     );
     expect(settlement.succeed).not.toHaveBeenCalled();

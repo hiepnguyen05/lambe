@@ -7,8 +7,14 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/core/theme/app_breakpoints.dart';
 import 'package:mobile/core/theme/app_colors.dart';
+import 'package:mobile/core/utils/date_formatters.dart';
 import 'package:mobile/core/widgets/feedback/app_dialog.dart';
 import 'package:mobile/core/widgets/mascot/lambe_mascot.dart';
+import 'package:mobile/features/shared/address/di/address_providers.dart';
+import 'package:mobile/features/shared/profile/di/partner_profile_providers.dart';
+import 'package:mobile/features/customer/catalog/presentation/providers/catalog_providers.dart';
+import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
+import 'package:mobile/features/customer/booking/presentation/widgets/config/booking_time_sheet.dart';
 
 import '../../application/ai_consultation_notifier.dart';
 import '../../di/ai_consultation_providers.dart';
@@ -36,6 +42,10 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
   bool _sentInitialPrompt = false;
   double? _lastLatitude;
   double? _lastLongitude;
+  String? _lastAddressId;
+  String? _actionSourceId;
+  String? _actionServiceId;
+  String? _locationResultId;
 
   @override
   void initState() {
@@ -129,22 +139,55 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
                       letterSpacing: -0.2,
                     ),
                   ),
-                  SizedBox(height: 1),
-                  Text(
-                    'Lambe AI • Sẵn sàng tư vấn',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: AppColors.primary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.activeEmerald,
+                          shape: BoxShape.circle,
+                        ),
+                        child: SizedBox(width: 7, height: 7),
+                      ),
+                      SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          'Lambe AI • Sẵn sàng tư vấn',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Bắt đầu cuộc tư vấn mới',
+            icon: const Icon(Icons.add_comment_outlined),
+            onPressed: state.isInitializing || state.isSending
+                ? null
+                : () {
+                    _lastLatitude = null;
+                    _lastLongitude = null;
+                    _lastAddressId = null;
+                    unawaited(
+                      ref
+                          .read(aiConsultationNotifierProvider.notifier)
+                          .startNewConversation(),
+                    );
+                  },
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(
@@ -210,22 +253,46 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
                               'SELECT_ADDRESS',
                               _sendWithCurrentLocation,
                             ),
-                            onExploreServices: () => context.push('/services'),
                             onServiceSelected: (service) =>
                                 _openService(message, service),
+                            onFindProviderForService: (service) =>
+                                _findForService(message, service),
                             onProviderSelected: (provider) =>
                                 _openProvider(message, provider),
+                            onBookProvider: (provider) =>
+                                _bookProvider(message, provider),
+                            onFeedback: (helpful) async {
+                              final result = message.result;
+                              if (result == null) return;
+                              final saved = await ref
+                                  .read(aiConsultationNotifierProvider.notifier)
+                                  .recordFeedback(result, helpful);
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    saved ? 'Cảm ơn bạn đã góp ý.' : 'Chưa lưu được góp ý. Bạn thử lại nhé.',
+                                  ),
+                                ),
+                              );
+                            },
                             onBookingTimeRequested: () => _performAction(
                               message,
                               'SELECT_BOOKING_TIME',
-                              _chooseBookingTime,
+                              () => _chooseBookingTime(
+                                message.result?.scheduledAt,
+                              ),
                             ),
-                            onSavedAddressRequested: () =>
-                                _performAction(message, 'SELECT_ADDRESS', () {
-                                  _lastLatitude = null;
-                                  _lastLongitude = null;
-                                  context.push('/profile/address');
-                                }),
+                            onSuggestedSlot: (slot) => _performAction(
+                              message,
+                              'SELECT_BOOKING_TIME',
+                              () => _sendBookingTime('SCHEDULED', slot),
+                            ),
+                            onSavedAddressRequested: () => _performAction(
+                              message,
+                              'SELECT_ADDRESS',
+                              _chooseSavedAddress,
+                            ),
                             onFindProviders: () => _performAction(
                               message,
                               'FIND_PROVIDER',
@@ -310,18 +377,164 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
     targetId: service.id,
     isValid: (fresh) =>
         service.id.isNotEmpty &&
-        fresh.suggestedServices.any((item) => item.id == service.id),
+        fresh.suggestedServices.any(
+          (item) => item.id == service.id && item.slug.isNotEmpty,
+        ),
     onValid: (fresh) {
       final selected = fresh.suggestedServices.firstWhere(
         (item) => item.id == service.id,
       );
       context.push(
-        selected.slug.isNotEmpty
-            ? '/services/detail?slug=${Uri.encodeComponent(selected.slug)}'
-            : '/services',
+        '/services/detail?slug=${Uri.encodeComponent(selected.slug)}',
       );
     },
   );
+
+  Future<void> _findForService(
+    AiConsultationMessageEntity message,
+    AiSuggestedServiceEntity service,
+  ) => _useRecommendation(
+    message,
+    actionType: 'FIND_PROVIDER',
+    targetId: service.id,
+    isValid: (fresh) => fresh.nextActions.any(
+      (action) =>
+          action.type == 'FIND_PROVIDER' && action.targetId == service.id,
+    ),
+    onValid: (fresh) {
+      _lastLatitude = null;
+      _lastLongitude = null;
+      _lastAddressId = null;
+      unawaited(
+        ref
+            .read(aiConsultationNotifierProvider.notifier)
+            .sendMessage(
+              'Tìm chuyên viên cho ${service.name}',
+              sourceClientMessageId: fresh.clientMessageId,
+              selectedServiceId: service.id,
+            ),
+      );
+    },
+  );
+
+  Future<void> _chooseSavedAddress() async {
+    final addresses = ref.read(addressNotifierProvider).valueOrNull ?? [];
+    if (addresses.isEmpty) {
+      await context.push('/profile/address');
+      return;
+    }
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Chọn địa chỉ làm dịch vụ')),
+            for (final address in addresses)
+              ListTile(
+                title: Text(address.label ?? address.addressLine),
+                subtitle: address.label == null
+                    ? null
+                    : Text(address.addressLine),
+                onTap: () => Navigator.pop(context, address.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    _lastAddressId = selected;
+    _lastLatitude = null;
+    _lastLongitude = null;
+    await ref
+        .read(aiConsultationNotifierProvider.notifier)
+        .sendMessage(
+          'Tìm chuyên viên tại địa chỉ đã chọn',
+          customerAddressId: selected,
+          sourceClientMessageId: _actionSourceId,
+          selectedServiceId: _actionServiceId,
+        );
+  }
+
+  Future<void> _bookProvider(
+    AiConsultationMessageEntity message,
+    AiSuggestedProviderEntity provider,
+  ) async {
+    await _useRecommendation(
+      message,
+      actionType: 'CREATE_QUOTE',
+      isValid: (fresh) => fresh.suggestedProviders.any(
+        (item) =>
+            item.available &&
+            item.id == provider.id &&
+            item.providerServiceId == provider.providerServiceId &&
+            item.serviceId != null,
+      ),
+      onValid: (fresh) async {
+        try {
+          final conversationId = ref
+              .read(aiConsultationNotifierProvider)
+              .conversationId;
+          final selected = fresh.suggestedProviders.firstWhere(
+            (item) =>
+                item.id == provider.id &&
+                item.providerServiceId == provider.providerServiceId,
+          );
+          final service = fresh.suggestedServices.firstWhere(
+            (item) => item.id == selected.serviceId,
+          );
+          final profile = await ref
+              .read(partnerProfileRepositoryProvider)
+              .getPublicProfile(selected.id);
+          final offering = profile.services.firstWhere(
+            (item) =>
+                item.id == selected.providerServiceId &&
+                item.serviceId == service.id,
+          );
+          final catalogService = await ref
+              .read(catalogRepositoryProvider)
+              .getServiceBySlug(service.slug);
+          if (!mounted || catalogService.id != service.id) return;
+          if (fresh.bookingType == 'ASAP' && !profile.isOnline) {
+            await AppDialog.warning(
+              context,
+              message: 'Chuyên viên không còn hoạt động ngay lúc này. Bạn có thể chọn thời gian khác.',
+            );
+            return;
+          }
+          await context.push(
+            '/booking/config',
+            extra: ProviderBookingEntry(
+              service: catalogService,
+              providerId: profile.id,
+              providerServiceId: offering.id,
+              providerDisplayName: profile.displayName,
+              providerAvatarUrl: profile.avatarUrl,
+              priceAmount: offering.priceAmount,
+              isOnline: profile.isOnline,
+              initialCustomerAddressId: fresh.customerAddressId,
+              initialBookingType: fresh.bookingType,
+              initialScheduledAt: fresh.scheduledAt,
+              aiBookingSource:
+                  conversationId == null || fresh.clientMessageId.isEmpty
+                  ? null
+                  : (
+                      conversationId: conversationId,
+                      clientMessageId: fresh.clientMessageId,
+                    ),
+            ),
+          );
+        } catch (_) {
+          if (mounted) {
+            await AppDialog.warning(
+              context,
+              message: 'Chưa thể kiểm tra dịch vụ của chuyên viên. Vui lòng thử lại.',
+            );
+          }
+        }
+      },
+    );
+  }
 
   Future<void> _openProvider(
     AiConsultationMessageEntity message,
@@ -363,7 +576,31 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
               (item) => item.type == type && item.targetId == action.targetId,
             )
           : fresh.nextAction == original.nextAction,
-      onValid: (_) => onValid(),
+      onValid: (fresh) {
+        if (type == 'SELECT_ADDRESS' || type == 'SELECT_BOOKING_TIME') {
+          final serviceId = fresh.selectedServiceId;
+          _actionSourceId = serviceId != null ? fresh.clientMessageId : null;
+          _actionServiceId = serviceId;
+          if (type == 'SELECT_BOOKING_TIME' && serviceId != null) {
+            _lastAddressId = fresh.customerAddressId;
+            if (_lastAddressId != null ||
+                _locationResultId != fresh.clientMessageId) {
+              _lastLatitude = null;
+              _lastLongitude = null;
+            }
+            if (_lastAddressId == null && _lastLatitude == null) {
+              unawaited(
+                AppDialog.warning(
+                  context,
+                  message: 'Vị trí của gợi ý này chưa được xác nhận lại. Bạn hãy tìm chuyên viên từ thẻ dịch vụ để chọn địa chỉ mới nhé.',
+                ),
+              );
+              return;
+            }
+          }
+        }
+        onValid();
+      },
     );
   }
 
@@ -372,6 +609,9 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
     if (value.isEmpty) return;
     _lastLatitude = null;
     _lastLongitude = null;
+    _lastAddressId = null;
+    _actionSourceId = null;
+    _actionServiceId = null;
     _textController.clear();
     _focusNode.unfocus();
     await ref.read(aiConsultationNotifierProvider.notifier).sendMessage(value);
@@ -396,74 +636,63 @@ class _AiConsultationScreenState extends ConsumerState<AiConsultationScreen>
           'Tìm chuyên viên phù hợp gần vị trí hiện tại của tôi',
           latitude: location.latitude,
           longitude: location.longitude,
+          sourceClientMessageId: _actionSourceId,
+          selectedServiceId: _actionServiceId,
         );
+    if (!mounted) return;
+    _locationResultId = ref
+        .read(aiConsultationNotifierProvider)
+        .messages
+        .lastOrNull
+        ?.result
+        ?.clientMessageId;
     _lastLatitude = location.latitude;
     _lastLongitude = location.longitude;
+    _lastAddressId = null;
   }
 
-  Future<void> _chooseBookingTime() async {
-    final type = await showModalBottomSheet<String>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text('Làm ngay'),
-              leading: const Icon(Icons.bolt_outlined),
-              onTap: () => Navigator.pop(context, 'ASAP'),
-            ),
-            ListTile(
-              title: const Text('Đặt trước'),
-              leading: const Icon(Icons.event_outlined),
-              onTap: () => Navigator.pop(context, 'SCHEDULED'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _chooseBookingTime(DateTime? initialTime) async {
+    _focusNode.unfocus();
+    final selection = await showBookingTimeSheet(
+      context,
+      initialTime: initialTime,
     );
-    if (!mounted || type == null) return;
-    DateTime? scheduledAt;
-    if (type == 'SCHEDULED') {
-      final now = DateTime.now();
-      final day = await showDatePicker(
-        context: context,
-        firstDate: now,
-        lastDate: now.add(const Duration(days: 29)),
-        initialDate: now,
+    if (!mounted || selection == null) return;
+    await _sendBookingTime(selection.type.toApiValue(), selection.scheduledAt);
+  }
+
+  Future<void> _sendBookingTime(String type, DateTime? scheduledAt) async {
+    if (scheduledAt != null &&
+        scheduledAt.isBefore(DateTime.now().add(const Duration(hours: 1)))) {
+      await AppDialog.warning(
+        context,
+        message: 'Khung giờ này không còn đủ thời gian đặt trước. Bạn chọn giờ khác nhé.',
       );
-      if (!mounted || day == null) return;
-      final time = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 2))),
-      );
-      if (!mounted || time == null) return;
-      scheduledAt = DateTime(
-        day.year,
-        day.month,
-        day.day,
-        time.hour,
-        time.minute,
-      );
-      if (scheduledAt.isBefore(DateTime.now().add(const Duration(hours: 1)))) {
-        if (mounted) {
-          AppDialog.error(
-            context,
-            message: 'Lịch đặt phải cách hiện tại ít nhất 60 phút.',
-          );
-        }
-        return;
-      }
+      return;
     }
+    final timeLabel = scheduledAt == null
+        ? 'Làm ngay'
+        : 'Đặt trước ${AppDateFormats.hmDotDmy.format(scheduledAt.toLocal())}';
     await ref
         .read(aiConsultationNotifierProvider.notifier)
         .sendMessage(
-          'Tìm chuyên viên phù hợp cho dịch vụ này',
+          'Tìm chuyên viên · $timeLabel',
           latitude: _lastLatitude,
           longitude: _lastLongitude,
+          customerAddressId: _lastAddressId,
+          sourceClientMessageId: _actionSourceId,
+          selectedServiceId: _actionServiceId,
           bookingType: type,
           scheduledAt: scheduledAt,
         );
+    if (mounted && _lastLatitude != null) {
+      _locationResultId = ref
+          .read(aiConsultationNotifierProvider)
+          .messages
+          .lastOrNull
+          ?.result
+          ?.clientMessageId;
+    }
   }
 
   void _scrollToLatest() {

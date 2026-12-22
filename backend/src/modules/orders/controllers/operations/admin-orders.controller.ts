@@ -19,6 +19,7 @@ import { InternalRoles } from '../../../internal-auth/decorators/internal-roles.
 import { InternalJwtAuthGuard } from '../../../internal-auth/guards/internal-jwt-auth.guard';
 import { InternalRolesGuard } from '../../../internal-auth/guards/internal-roles.guard';
 import type { AuthenticatedInternalAccount } from '../../../internal-auth/types/authenticated-internal-account.type';
+import { AdminOrderAnalyticsService } from '../../application/operations/admin-order-analytics.service';
 import { AdminOrderQueryService } from '../../application/operations/admin-order-query.service';
 import {
   AdminOrderAnalyticsQueryDto,
@@ -46,7 +47,10 @@ const orderExample = {
 @InternalRoles(InternalRole.ADMIN, InternalRole.SUPPORT, InternalRole.MODERATOR)
 @ApiInternalAuthorizationErrors()
 export class AdminOrdersController {
-  constructor(private readonly orders: AdminOrderQueryService) {}
+  constructor(
+    private readonly orders: AdminOrderQueryService,
+    private readonly analyticsService: AdminOrderAnalyticsService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Search service orders for operations' })
@@ -89,7 +93,7 @@ export class AdminOrdersController {
     @Query() query: AdminOrderAnalyticsQueryDto,
     @CurrentInternalAccount() actor: AuthenticatedInternalAccount,
   ) {
-    return this.orders.analytics(query.period ?? '7d', actor);
+    return this.analyticsService.analytics(query.period ?? '7d', actor);
   }
 
   @Get(':id')

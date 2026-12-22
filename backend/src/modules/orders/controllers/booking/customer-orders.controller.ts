@@ -28,6 +28,8 @@ import type { RequestMetadata } from '../../../../common/http/types/request-meta
 import { CurrentUser } from '../../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../../auth/types/authenticated-user.type';
+import { OrderBookingService } from '../../application/booking/order-booking.service';
+import { OrderQueryService } from '../../application/order-query.service';
 import { OrdersService } from '../../application/orders.service';
 import { OrderCancellationService } from '../../application/cancellation/order-cancellation.service';
 import { OrderReviewService } from '../../application/reviews/order-review.service';
@@ -92,6 +94,8 @@ const quoteExample = {
 export class CustomerOrdersController {
   constructor(
     private readonly orders: OrdersService,
+    private readonly booking: OrderBookingService,
+    private readonly queries: OrderQueryService,
     private readonly cancellations: OrderCancellationService,
     private readonly reviews: OrderReviewService,
     private readonly reschedule: OrderRescheduleService,
@@ -113,7 +117,7 @@ export class CustomerOrdersController {
   @ApiValidationError()
   @ApiNotFoundError('Địa chỉ hoặc dịch vụ nhà cung cấp')
   quote(@CurrentUser() user: AuthenticatedUser, @Body() dto: OrderQuoteDto) {
-    return this.orders.quote(user.userId, dto);
+    return this.booking.quote(user.userId, dto);
   }
 
   @Post('orders')
@@ -184,7 +188,7 @@ export class CustomerOrdersController {
     @CurrentRequestMetadata() request: RequestMetadata,
     @Headers('idempotency-key') idempotencyKey: string,
   ) {
-    return this.orders.create(user.userId, dto, request, idempotencyKey);
+    return this.booking.create(user.userId, dto, request, idempotencyKey);
   }
 
   @Post('me/orders/:id/reschedule/decision')
@@ -234,7 +238,7 @@ export class CustomerOrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: OrderQueryDto,
   ) {
-    return this.orders.findMine(user.userId, query);
+    return this.queries.findMine(user.userId, query);
   }
 
   @Get('me/orders/:id')
@@ -249,7 +253,7 @@ export class CustomerOrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Param() params: OrderParamDto,
   ) {
-    return this.orders.findMineById(user.userId, params.id);
+    return this.queries.findMineById(user.userId, params.id);
   }
 
   @Post('me/orders/:id/cancel')

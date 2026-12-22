@@ -12,10 +12,14 @@ class LocationHarness {
   final bool backgroundExecution;
   final channels = <StreamController<Position>>[];
   final highModes = <bool>[];
+  final retention = <bool>[];
   final tracks = <Position>[], hearts = <Position>[];
   final tokens = <CancelToken>[];
   int active = 0, peak = 0, captures = 0, checks = 0, orderChecks = 0;
   bool serverOnline = false, failSensor = false;
+  final bool nativeServicePrepared;
+  final Duration trackingUploadMinInterval;
+  int preparations = 0;
   String orderStatus = 'EN_ROUTE';
   Future<Position> Function()? captureResult;
   Future<void> Function()? heartbeatResult;
@@ -25,6 +29,14 @@ class LocationHarness {
   late final coordinator = ProviderLocationCoordinator(
     clock: clock,
     backgroundExecution: backgroundExecution,
+    trackingUploadMinInterval: trackingUploadMinInterval,
+    retainEngine: (keep) async {
+      retention.add(keep);
+    },
+    prepareEngine: () async {
+      preparations++;
+      return nativeServicePrepared;
+    },
     locate: (_) {
       captures++;
       return captureResult?.call() ?? Future.value(point());
@@ -74,7 +86,12 @@ class LocationHarness {
       return orderResult?.call() ?? Future.value({'status': orderStatus});
     },
   );
-  LocationHarness(this.clock, {this.backgroundExecution = false});
+  LocationHarness(
+    this.clock, {
+    this.backgroundExecution = false,
+    this.nativeServicePrepared = false,
+    this.trackingUploadMinInterval = const Duration(seconds: 5),
+  });
   Position point({double lat = 21, double accuracy = 5, DateTime? at}) =>
       Position(
         latitude: lat,
@@ -125,11 +142,15 @@ void locationTest(
   String name,
   void Function(FakeAsync, LocationHarness) body, {
   bool backgroundExecution = false,
+  bool nativeServicePrepared = false,
+  Duration trackingUploadMinInterval = const Duration(seconds: 5),
 }) => test(name, () {
   fakeAsync((time) {
     final h = LocationHarness(
       () => DateTime.utc(2026, 11, 4).add(time.elapsed),
       backgroundExecution: backgroundExecution,
+      nativeServicePrepared: nativeServicePrepared,
+      trackingUploadMinInterval: trackingUploadMinInterval,
     );
     try {
       body(time, h);
@@ -142,6 +163,65 @@ void locationTest(
   });
 });
 void main() {
+  locationTest(
+    'fast Android GPS updates the local position without increasing uploads',
+    (t, h) {
+      finish(t, h.coordinator.start('order'));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      for (var i = 1; i <= 3; i++) {
+        t.elapse(const Duration(seconds: 3));
+        final point = h.point(lat: 21 + i * 0.001);
+        h.emit(point);
+        t.flushMicrotasks();
+        expect(h.coordinator.currentPosition!.latitude, point.latitude);
+        expect(h.coordinator.currentPositionCapturedAt, point.timestamp);
+        expect(h.tracks, hasLength(1));
+      }
+      t.elapse(const Duration(seconds: 1));
+      expect(h.tracks, hasLength(2));
+      expect(h.tracks.last.latitude, closeTo(21.003, 0.000001));
+    },
+    trackingUploadMinInterval: const Duration(seconds: 10),
+  );
+  locationTest(
+    'Android keeps prepared service across immediate task dismissal before first GPS fix',
+    (t, h) {
+      finish(t, h.coordinator.confirmedOnline(true));
+      expect(h.preparations, 1);
+      expect(h.active, 1);
+      finish(t, h.coordinator.setForeground(false));
+      expect(h.active, 1);
+      expect(h.hearts, isEmpty);
+      h.emit(h.point());
+      t.flushMicrotasks();
+      expect(h.hearts, hasLength(1));
+      expect(h.retention.last, isTrue);
+      t.elapse(const Duration(seconds: 60));
+      expect(h.hearts, hasLength(2));
+      finish(t, h.coordinator.confirmedOnline(false));
+      expect(h.active, 0);
+      expect(h.retention.last, isFalse);
+    },
+    backgroundExecution: true,
+    nativeServicePrepared: true,
+  );
+  locationTest(
+    'Android releases a prepared service with no GPS fix instead of reporting fake presence',
+    (t, h) {
+      finish(t, h.coordinator.confirmedOnline(true));
+      finish(t, h.coordinator.setForeground(false));
+      t.elapse(const Duration(seconds: 55));
+      t.flushMicrotasks();
+      expect(h.active, 0);
+      expect(h.retention.last, isFalse);
+      expect(h.coordinator.availabilityKnown, isFalse);
+      expect(h.coordinator.issue, isNotNull);
+      expect(h.hearts, isEmpty);
+    },
+    backgroundExecution: true,
+    nativeServicePrepared: true,
+  );
   locationTest(
     'Android keeps one already started idle service in background and stops it offline',
     (t, h) {
@@ -159,6 +239,71 @@ void main() {
       expect(h.active, 0);
       t.elapse(const Duration(minutes: 2));
       expect(h.hearts, hasLength(2));
+    },
+    backgroundExecution: true,
+  );
+  locationTest(
+    'Android stays on one service across resume, stationary heartbeat and offline',
+    (t, h) {
+      h.serverOnline = true;
+      finish(t, h.coordinator.confirmedOnline(true));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      expect(h.retention.last, isTrue);
+      finish(t, h.coordinator.setForeground(false));
+      for (var i = 0; i < 3; i++) {
+        t.elapse(const Duration(seconds: 20));
+        h.emit(h.point());
+        t.flushMicrotasks();
+      }
+      expect(h.hearts, hasLength(2));
+      finish(t, h.coordinator.setForeground(true));
+      expect(h.channels, hasLength(1));
+      expect(h.active, 1);
+      finish(t, h.coordinator.confirmedOnline(false));
+      expect(h.active, 0);
+      expect(h.retention.last, isFalse);
+    },
+    backgroundExecution: true,
+  );
+  locationTest(
+    'background heartbeat retries a transient error without restarting the sensor',
+    (t, h) {
+      h.serverOnline = true;
+      finish(t, h.coordinator.confirmedOnline(true));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      finish(t, h.coordinator.setForeground(false));
+      h.heartbeatResult = () async {
+        throw StateError('network');
+      };
+      t.elapse(const Duration(seconds: 60));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      expect(h.hearts, hasLength(2));
+      expect(h.active, 1);
+      h.heartbeatResult = null;
+      t.elapse(const Duration(seconds: 10));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      expect(h.hearts, hasLength(3));
+      expect(h.channels, hasLength(1));
+    },
+    backgroundExecution: true,
+  );
+  locationTest(
+    'active background service requests a fresh fix when the stationary stream is silent',
+    (t, h) {
+      finish(t, h.coordinator.confirmedOnline(true));
+      h.emit(h.point());
+      t.flushMicrotasks();
+      finish(t, h.coordinator.setForeground(false));
+      t.elapse(const Duration(seconds: 60));
+      t.flushMicrotasks();
+      expect(h.captures, 1);
+      expect(h.hearts, hasLength(2));
+      expect(h.hearts.last.timestamp, h.clock());
+      expect(h.channels, hasLength(1));
     },
     backgroundExecution: true,
   );

@@ -5,7 +5,6 @@ import {
   QrCode,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { openSafeExternalUrl } from '../../../lib/safe-url';
@@ -33,58 +32,53 @@ export function AppDownloadModal({ isOpen, source, onClose }: AppDownloadModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="lambe-download-modal-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-surface-variant/70 bg-white shadow-2xl"
+        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="bg-gradient-to-br from-primary to-primary-container px-6 py-6 text-white">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0f766e]">
+              {isProvider ? 'Đối tác chuyên gia cá nhân' : 'Ứng dụng Lambe Mobile'}
+            </p>
+            <h2
+              id="lambe-download-modal-title"
+              className="mt-1 text-lg font-bold tracking-tight text-slate-900"
+            >
+              {isProvider
+                ? 'Đăng ký Chuyên gia trên ứng dụng Lambe'
+                : 'Tải ứng dụng Lambe để đặt lịch tận nơi'}
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thoại tải ứng dụng"
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
-
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-primary-fixed">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{isProvider ? 'Dành cho Chuyên gia cá nhân' : 'Ứng dụng Lambe Mobile'}</span>
-          </div>
-
-          <h2 id="lambe-download-modal-title" className="mt-3 text-xl font-bold sm:text-2xl">
-            {isProvider
-              ? 'Đăng ký trở thành Chuyên gia trên ứng dụng Lambe'
-              : 'Tải ứng dụng Lambe để đặt lịch tận nơi'}
-          </h2>
-          <p className="mt-1.5 text-sm text-brand-100">
-            {isProvider
-              ? 'Một ứng dụng duy nhất — xác minh SĐT OTP, nộp hồ sơ KYC, chứng chỉ & portfolio và bắt đầu nhận đơn gần bạn.'
-              : 'Trải nghiệm tìm chuyên gia gần nhà, chat trực tiếp, tư vấn AI và theo dõi lộ trình thời gian thực.'}
-          </p>
         </div>
 
         <div className="space-y-5 p-6">
-          <div className="flex flex-col items-center gap-4 rounded-2xl border border-brand-100 bg-brand-50/60 p-4 sm:flex-row">
-            <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border border-brand-200 bg-white text-primary shadow-sm">
-              <QrCode className="h-14 w-14 stroke-[1.6]" />
-              <span className="mt-1 text-[10px] font-bold uppercase tracking-wide text-primary-container">
-                Lambe App
-              </span>
+          <div className="flex flex-col items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50 p-4 sm:flex-row">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0f766e]">
+              <QrCode className="h-12 w-12 stroke-[1.5]" />
             </div>
             <div className="text-center sm:text-left">
-              <p className="text-sm font-bold text-on-surface">
-                1 ứng dụng cho cả Khách hàng & Chuyên gia
+              <p className="text-sm font-semibold text-slate-900">
+                1 ứng dụng duy nhất cho Khách hàng &amp; Chuyên gia
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Hỗ trợ đăng nhập nhanh bằng Số điện thoại (OTP), Google hoặc Facebook qua
-                Firebase Authentication.
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                {isProvider
+                  ? 'Đăng nhập xác minh SĐT OTP, nộp hồ sơ KYC, chứng chỉ & portfolio để kích hoạt nhận đơn.'
+                  : 'Tìm chuyên gia gần nhà, trò chuyện trực tiếp, theo dõi GPS và thanh toán tiền mặt sau khi hoàn tất.'}
               </p>
             </div>
           </div>
@@ -94,31 +88,31 @@ export function AppDownloadModal({ isOpen, source, onClose }: AppDownloadModalPr
               <button
                 type="button"
                 onClick={() => openSafeExternalUrl(LANDING_CONFIG.androidDownloadUrl)}
-                className="flex items-center justify-between rounded-2xl bg-on-surface px-4 py-3.5 text-left text-white transition-all hover:bg-slate-800"
+                className="flex items-center justify-between rounded-xl bg-[#0f766e] px-4 py-3 text-left text-white transition-colors hover:bg-[#0d635c]"
               >
-                <div className="flex items-center gap-3">
-                  <Smartphone className="h-5 w-5 text-primary-fixed" />
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-4 w-4" />
                   <div>
-                    <span className="block text-[10px] uppercase tracking-wider text-slate-300">
+                    <span className="block text-[10px] uppercase tracking-wider text-teal-100">
                       Android
                     </span>
-                    <span className="text-sm font-bold">Tải bản Android</span>
+                    <span className="text-sm font-semibold">Tải bản Android</span>
                   </div>
                 </div>
-                <ExternalLink className="h-4 w-4 text-slate-300" />
+                <ExternalLink className="h-4 w-4 text-teal-100" />
               </button>
             ) : (
-              <div className="flex items-center justify-between rounded-2xl border border-brand-200 bg-brand-50/70 px-4 py-3.5 text-left">
-                <div className="flex items-center gap-3">
-                  <Smartphone className="h-5 w-5 text-primary" />
+              <div className="flex items-center justify-between rounded-xl border border-teal-200/80 bg-teal-50/60 px-4 py-3 text-left">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-4 w-4 text-[#0f766e]" />
                   <div>
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-primary-container">
-                      Android APK / Play
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#0f766e]">
+                      Android APK
                     </span>
-                    <span className="text-sm font-bold text-on-surface">Bản trải nghiệm Flutter</span>
+                    <span className="text-sm font-semibold text-slate-900">Bản Flutter Mobile</span>
                   </div>
                 </div>
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-primary">
+                <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-[#0f766e] border border-teal-200/70">
                   Sẵn sàng
                 </span>
               </div>
@@ -128,51 +122,50 @@ export function AppDownloadModal({ isOpen, source, onClose }: AppDownloadModalPr
               <button
                 type="button"
                 onClick={() => openSafeExternalUrl(LANDING_CONFIG.iosDownloadUrl)}
-                className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3.5 text-left text-on-surface transition-all hover:border-primary/40 hover:bg-surface"
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-slate-900 transition-colors hover:bg-slate-50"
               >
-                <div className="flex items-center gap-3">
-                  <Smartphone className="h-5 w-5 text-primary" />
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-4 w-4 text-[#0f766e]" />
                   <div>
-                    <span className="block text-[10px] uppercase tracking-wider text-slate-500">
+                    <span className="block text-[10px] uppercase tracking-wider text-slate-400">
                       iOS
                     </span>
-                    <span className="text-sm font-bold">Tải trên App Store</span>
+                    <span className="text-sm font-semibold">Tải trên App Store</span>
                   </div>
                 </div>
                 <ExternalLink className="h-4 w-4 text-slate-400" />
               </button>
             ) : (
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-left">
-                <div className="flex items-center gap-3">
-                  <Smartphone className="h-5 w-5 text-slate-400" />
+              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="h-4 w-4 text-slate-400" />
                   <div>
                     <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       iOS App Store
                     </span>
-                    <span className="text-sm font-bold text-slate-600">Đang phát hành</span>
+                    <span className="text-sm font-semibold text-slate-600">Đang phát hành</span>
                   </div>
                 </div>
-                <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                <span className="rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                   Sắp có
                 </span>
               </div>
             )}
           </div>
 
-          <ul className="space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600">
+          <ul className="space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
             <li className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0f766e]" />
               <span>
                 {isProvider
-                  ? 'Nạp ví đối tác tức thì bằng mã QR SePay, minh bạch hoa hồng từng đơn.'
-                  : 'Thanh toán tiền mặt trực tiếp sau khi hoàn tất dịch vụ, không cọc trước.'}
+                  ? 'Nạp ví đối tác tức thì qua SePay QR, đối soát hoa hồng rõ ràng theo từng đơn.'
+                  : 'Thanh toán tiền mặt trực tiếp sau khi dịch vụ hoàn tất, không thu cọc trước.'}
               </span>
             </li>
             <li className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-primary-container" />
+              <ShieldCheck className="h-4 w-4 shrink-0 text-slate-400" />
               <span>
-                Hỗ trợ kỹ thuật & cài đặt qua {LANDING_CONFIG.supportEmail} hoặc hotline{' '}
-                {LANDING_CONFIG.supportHotline}.
+                Hỗ trợ cài đặt: {LANDING_CONFIG.supportEmail} · {LANDING_CONFIG.supportHotline}
               </span>
             </li>
           </ul>

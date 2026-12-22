@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { ROUTES } from '../../../app/routes';
 import { LEGAL_DOCUMENTS } from '../data/landing-content';
 import { LandingFooter } from '../components/LandingFooter';
@@ -20,16 +20,16 @@ export function LegalPolicyPage({ documentKey }: LegalPolicyPageProps) {
   }, [documentKey]);
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
-      <header className="sticky top-0 z-30 border-b border-surface-variant/60 bg-white/90 backdrop-blur-xl">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-800">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="landing-container flex h-16 items-center justify-between">
           <Link to={ROUTES.PUBLIC.HOME} className="inline-flex items-center gap-2.5">
             <img src="/lambe-logo.svg" alt="Lambe" width={34} height={34} className="h-8 w-8 rounded-lg" />
-            <span className="text-base font-extrabold text-on-surface">Lambe</span>
+            <span className="text-base font-extrabold tracking-tight text-[#0f766e]">Lambe</span>
           </Link>
           <Link
             to={ROUTES.PUBLIC.HOME}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-primary/40 hover:text-primary"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Về trang chủ</span>
@@ -39,12 +39,11 @@ export function LegalPolicyPage({ documentKey }: LegalPolicyPageProps) {
 
       <main className="flex-1 py-12 sm:py-16">
         <div className="mx-auto max-w-3xl px-4 sm:px-6">
-          <div className="rounded-3xl border border-surface-variant/60 bg-white p-6 shadow-card sm:p-10">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-primary">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>{doc.updatedAt}</span>
-            </div>
-            <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-on-surface sm:text-3xl">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-10">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0f766e]">
+              {doc.updatedAt}
+            </p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               {doc.title}
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
@@ -54,12 +53,8 @@ export function LegalPolicyPage({ documentKey }: LegalPolicyPageProps) {
             <div className="mt-8 space-y-6 border-t border-slate-100 pt-8">
               {doc.sections.map((section) => (
                 <section key={section.heading}>
-                  <h2 className="text-base font-bold text-on-surface sm:text-lg">
-                    {section.heading}
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    {section.body}
-                  </p>
+                  <h2 className="text-base font-bold text-slate-900">{section.heading}</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{section.body}</p>
                 </section>
               ))}
             </div>
@@ -67,13 +62,13 @@ export function LegalPolicyPage({ documentKey }: LegalPolicyPageProps) {
             <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-6">
               <Link
                 to={otherRoute}
-                className="text-sm font-semibold text-primary hover:text-primary-container"
+                className="text-sm font-medium text-[#0f766e] hover:underline"
               >
                 Xem thêm: {LEGAL_DOCUMENTS[otherKey].title} →
               </Link>
               <Link
                 to={ROUTES.PUBLIC.HOME}
-                className="rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-container"
+                className="rounded-xl bg-[#0f766e] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#0d635c]"
               >
                 Quay lại Lambe
               </Link>

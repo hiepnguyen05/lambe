@@ -339,10 +339,7 @@ export class OrderPaymentDisputeService {
       select: { providerId: true },
     });
     if (!target) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-    await this.calendar.lockProvider(
-      tx,
-      target.providerId
-    );
+    await this.calendar.lockProvider(tx, target.providerId);
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
     );

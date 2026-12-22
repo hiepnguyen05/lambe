@@ -154,6 +154,104 @@ void main() {
   });
 
   test(
+    'IncomingOrderEntity parses scheduled date/time and deduplicated approximate area',
+    () {
+      final start = DateTime(2026, 12, 21, 14, 0);
+      final end = DateTime(2026, 12, 21, 15, 30);
+      final order = IncomingOrderEntity.fromJson({
+        'id': 'ord-sched-1',
+        'bookingType': 'SCHEDULED',
+        'serviceName': 'Chăm sóc da chuyên sâu',
+        'durationMinutes': 90,
+        'scheduledAt': start.toUtc().toIso8601String(),
+        'expectedEndAt': end.toUtc().toIso8601String(),
+        'addressWardName': 'Phường Bến Nghé',
+        'addressDistrictName': 'Quận 1',
+        'addressProvinceName': 'TP. Hồ Chí Minh',
+        'travelDistanceKm': 4.2,
+        'providerResponseDeadlineAt': DateTime.now()
+            .add(const Duration(minutes: 5))
+            .toUtc()
+            .toIso8601String(),
+      });
+
+      expect(order.isAsap, isFalse);
+      expect(order.scheduledStartAt, start);
+      expect(order.scheduledEndAt, end);
+      expect(order.timeWindow, '14:00 – 15:30');
+      expect(order.address, 'Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh');
+      expect(order.isApproximateAddress, isTrue);
+
+      final twoTierOrder = IncomingOrderEntity.fromJson({
+        'id': 'ord-sched-2',
+        'bookingType': 'SCHEDULED',
+        'durationMinutes': 60,
+        'scheduledAt': start.toUtc().toIso8601String(),
+        'addressWardName': 'Phường Mỹ Đình 1',
+        'addressDistrictName': 'Chưa xác định',
+        'addressProvinceName': 'Hà Nội',
+      });
+
+      expect(twoTierOrder.timeWindow, '14:00 – 15:00');
+      expect(twoTierOrder.address, 'Phường Mỹ Đình 1, Hà Nội');
+      expect(twoTierOrder.isApproximateAddress, isTrue);
+    },
+  );
+
+  testWidgets(
+    'IncomingOrderModal clearly displays execution date, time window, and location for scheduled orders',
+    (tester) async {
+      final start = DateTime(2030, 12, 23, 14, 0);
+      final end = DateTime(2030, 12, 23, 15, 30);
+      final order = IncomingOrderEntity.fromJson({
+        'id': 'ord-sched-modal',
+        'bookingType': 'SCHEDULED',
+        'serviceName': 'Chăm sóc da mặt',
+        'durationMinutes': 90,
+        'totalAmount': 350000,
+        'commissionAmount': 35000,
+        'scheduledAt': start.toUtc().toIso8601String(),
+        'expectedStartAt': start.toUtc().toIso8601String(),
+        'expectedEndAt': end.toUtc().toIso8601String(),
+        'addressWardName': 'Phường Bến Nghé',
+        'addressDistrictName': 'Quận 1',
+        'addressProvinceName': 'TP. Hồ Chí Minh',
+        'travelDistanceKm': 3.5,
+        'customer': {'fullName': 'Chị Minh'},
+        'providerResponseDeadlineAt': DateTime.now()
+            .add(const Duration(seconds: 60))
+            .toUtc()
+            .toIso8601String(),
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: IncomingOrderModal(order: order)),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('ĐƠN ĐẶT HẸN GIỜ'), findsOneWidget);
+      expect(find.text('THỜI GIAN THỰC HIỆN'), findsOneWidget);
+      expect(find.text('Thứ Hai, 23/12/2030'), findsOneWidget);
+      expect(find.text('14:00 – 15:30'), findsOneWidget);
+      expect(find.textContaining('Có mặt trong'), findsNothing);
+      expect(find.text('ĐỊA ĐIỂM THỰC HIỆN'), findsOneWidget);
+      expect(
+        find.text('Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Địa chỉ cụ thể sẽ hiển thị sau khi nhận đơn'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test(
     'notifier ignores expired orders and keeps order visible if reject fails',
     () async {
       final ds = _FakeOrdersRemoteDataSource()
@@ -420,4 +518,93 @@ void main() {
 
     expect(ds.listReads, greaterThan(readsBefore));
   });
+
+  testWidgets(
+    'shows incoming order popup over an active service screen and stays on active work after accept',
+    (tester) async {
+      final ds = _FakeOrdersRemoteDataSource();
+      final events = StreamController<OrderNotification>();
+      final router = GoRouter(
+        initialLocation: '/home',
+        routes: [
+          GoRoute(
+            path: '/provider/orders/:id',
+            builder: (_, state) => Scaffold(
+              body: Text('Active work ${state.pathParameters['id']}'),
+            ),
+          ),
+          StatefulShellRoute.indexedStack(
+            builder: (_, _, shell) =>
+                ProviderMainScreen(navigationShell: shell),
+            branches: [
+              for (final path in ['/home', '/orders', '/income', '/account'])
+                StatefulShellBranch(
+                  routes: [GoRoute(path: path, builder: (_, _) => Text(path))],
+                ),
+            ],
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_SignedInAuthRepo()),
+          providerOrdersRemoteDataSourceProvider.overrideWithValue(ds),
+          providerDashboardProvider.overrideWith(_StaticDashboard.new),
+          orderNotificationEventsProvider.overrideWith((ref) => events.stream),
+          resumeProviderTrackingProvider.overrideWith((_) async {}),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Provider enters active order execution screen for order-active-1
+      router.push('/provider/orders/order-active-1');
+      await tester.pumpAndSettle();
+      expect(find.text('Active work order-active-1'), findsOneWidget);
+
+      // Another order arrives via SSE while performing order-active-1
+      ds.pendingOrders = [
+        {
+          'id': 'order-new-2',
+          'serviceName': 'Sơn gel Hàn Quốc',
+          'providerResponseDeadlineAt': DateTime.now()
+              .add(const Duration(seconds: 30))
+              .toUtc()
+              .toIso8601String(),
+        },
+      ];
+      events.add(
+        OrderNotification(
+          id: 'notice-2',
+          orderId: 'order-new-2',
+          event: 'ORDER_REQUESTED',
+          recipientRole: 'PROVIDER',
+          createdAt: DateTime.now(),
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // Popup MUST appear over the active work screen
+      expect(find.byType(IncomingOrderModal), findsOneWidget);
+
+      // Accepting keeps provider on their active work screen
+      await tester.tap(find.textContaining('NHẬN ĐƠN'));
+      await tester.pumpAndSettle();
+      expect(find.byType(IncomingOrderModal), findsNothing);
+      expect(find.text('Active work order-active-1'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      router.dispose();
+      unawaited(events.close());
+      await tester.pump();
+    },
+  );
 }

@@ -27,8 +27,8 @@ const PublicNotFoundPage = lazy(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-surface text-slate-500">
-      <LoaderCircle className="mr-2 h-5 w-5 animate-spin text-teal-700" />
+    <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 text-slate-500">
+      <LoaderCircle className="mr-2 h-5 w-5 animate-spin text-[#0f766e]" />
       <span>Đang tải trang...</span>
     </div>
   );

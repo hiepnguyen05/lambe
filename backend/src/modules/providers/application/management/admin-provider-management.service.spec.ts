@@ -121,13 +121,9 @@ describe('AdminProviderManagementService', () => {
       {
         status: ProviderProfileStatus.ACTIVE,
         providerType: ProviderType.INDIVIDUAL,
-        _count: { _all: 3 },
+        _count: { _all: 7 },
       },
-      {
-        status: ProviderProfileStatus.ACTIVE,
-        providerType: ProviderType.INDIVIDUAL,
-        _count: { _all: 4 },
-      },
+
       {
         status: ProviderProfileStatus.SUSPENDED,
         providerType: ProviderType.INDIVIDUAL,
@@ -178,14 +174,14 @@ describe('AdminProviderManagementService', () => {
     expect(groupingWhere?.status).toBeUndefined();
     expect(groupingWhere?.providerType).toBeUndefined();
     expect(result.meta).toMatchObject({
-      total: 4,
-      totalPages: 2,
+      total: 7,
+      totalPages: 3,
       summary: {
         total: 14,
         setupRequired: 2,
         active: 7,
         suspended: 5,
-        individuals: 5,
+        individuals: 14,
         organizations: 0,
       },
     });

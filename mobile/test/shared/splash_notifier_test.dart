@@ -109,10 +109,12 @@ void main() {
       final storage = _InMemoryStorage()
         ..accessToken = 'jwt-token'
         ..roles = const ['CUSTOMER', 'PROVIDER'];
+      final location = _ReadyLocation();
       final container = ProviderContainer(
         overrides: [
           authRepositoryProvider.overrideWithValue(_NetworkErrorAuthRepo()),
           secureStorageProvider.overrideWithValue(storage),
+          userLocationProvider.overrideWith((ref) => location),
         ],
       );
       addTearDown(container.dispose);
@@ -125,6 +127,7 @@ void main() {
         container.read(splashNotifierProvider).targetRoute,
         SplashTargetRoute.providerHome,
       );
+      expect(location.calls, 1);
     },
   );
 

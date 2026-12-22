@@ -323,9 +323,15 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) {
           final entry = state.extra;
           final providerEntry = entry is ProviderBookingEntry ? entry : null;
+          final configEntry = entry is BookingConfigEntry ? entry : null;
           final service = entry is ServiceItemEntity
               ? entry
+              : configEntry != null && configEntry.services.isNotEmpty
+              ? configEntry.primaryService
               : providerEntry?.service;
+          final initialAdditionalServices = configEntry != null
+              ? configEntry.additionalServices
+              : providerEntry?.additionalServices ?? const <ServiceItemEntity>[];
           if (service == null) {
             return PageTransitions.slideRightToLeft(
               key: state.pageKey,
@@ -338,6 +344,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             key: state.pageKey,
             child: BookingConfigScreen(
               service: service,
+              initialAdditionalServices: initialAdditionalServices,
               initialProvider: providerEntry,
             ),
           );

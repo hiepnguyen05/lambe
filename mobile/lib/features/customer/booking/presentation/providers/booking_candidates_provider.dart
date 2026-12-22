@@ -91,6 +91,9 @@ final bookingCandidatesProvider =
           .search(
             ProviderSearchRequest(
               serviceId: draft.service.id,
+              serviceIds: draft.additionalServices.isEmpty
+                  ? const []
+                  : draft.selectedServices.map((s) => s.id).toList(),
               bookingType: draft.bookingType,
               scheduledAt: draft.scheduledAt,
               customerAddressId: draft.addressSource == 'SAVED'

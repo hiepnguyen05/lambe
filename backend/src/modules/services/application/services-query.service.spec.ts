@@ -231,8 +231,8 @@ describe('ServicesQueryService', () => {
         getMany: jest.fn((keys: string[]) =>
           Promise.resolve(keys.map((id) => values.get(id) ?? null)),
         ),
-        set: jest.fn((id: string, value: unknown) => {
-          values.set(id, value);
+        setMany: jest.fn((entries: { key: string; value: unknown }[]) => {
+          for (const entry of entries) values.set(entry.key, entry.value);
           return Promise.resolve();
         }),
       };
@@ -260,8 +260,10 @@ describe('ServicesQueryService', () => {
         { id: unrated.id, reviewSummary: empty },
       ]);
       expect(query).toHaveBeenCalledTimes(1);
-      expect(cache.set).toHaveBeenCalledWith(key(reviewed.id), summary, 90);
-      expect(cache.set).toHaveBeenCalledWith(key(unrated.id), empty, 90);
+      expect(cache.setMany).toHaveBeenCalledWith([
+        { key: key(reviewed.id), value: summary, ttlSeconds: 90 },
+        { key: key(unrated.id), value: empty, ttlSeconds: 90 },
+      ]);
 
       await expect(service.findActive({})).resolves.toEqual(result);
       await expect(
@@ -325,7 +327,7 @@ describe('ServicesQueryService', () => {
     it('reads PostgreSQL if Redis fails and skips both stores for an empty filter', async () => {
       const { cache, query, service } = setup();
       cache.getMany.mockRejectedValueOnce(new Error('Redis unavailable'));
-      cache.set.mockRejectedValue(new Error('Redis unavailable'));
+      cache.setMany.mockRejectedValue(new Error('Redis unavailable'));
       await expect(service.findActive({})).resolves.toMatchObject({
         data: [{ reviewSummary: summary }, { reviewSummary: empty }],
       });

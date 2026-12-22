@@ -256,9 +256,9 @@ class LambeIconWidget extends StatelessWidget {
       if (isSvg) {
         return SvgPicture.network(
           cleanUrl,
-          width: effectiveImageSize,
-          height: effectiveImageSize,
-          fit: imageFit,
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
           colorFilter: color != null
               ? ColorFilter.mode(effectiveColor, BlendMode.srcIn)
               : null,

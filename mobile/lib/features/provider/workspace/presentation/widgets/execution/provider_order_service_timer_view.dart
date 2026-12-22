@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/widgets/common/app_cached_image.dart';
 import 'package:mobile/core/utils/date_formatters.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 import '../../../domain/entities/provider_order_entity.dart';
 
@@ -297,15 +298,12 @@ class ProviderOrderServiceTimerView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  serviceName,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0B1C30),
-                  ),
+                OrderServicesList(
+                  items: entity.serviceItems,
+                  fallbackServiceName: serviceName,
+                  showDuration: entity.serviceItems.length > 1,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   'Khách hàng: $customerName',
                   style: const TextStyle(

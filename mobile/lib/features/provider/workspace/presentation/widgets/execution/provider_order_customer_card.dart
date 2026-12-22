@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 class ProviderOrderCustomerCard extends StatelessWidget {
   final Map<String, dynamic> order;
@@ -55,6 +57,7 @@ class ProviderOrderCustomerCard extends StatelessWidget {
         '';
     final avatarUrl = customer['avatarUrl']?.toString();
     final serviceName = order['serviceName']?.toString() ?? 'Dịch vụ';
+    final serviceItems = parseOrderServiceItems(order['items']);
     final totalAmount =
         (order['totalAmount'] as num?) ?? (order['price'] as num?) ?? 0;
     final orderId = order['id']?.toString() ?? '';
@@ -198,23 +201,29 @@ class ProviderOrderCustomerCard extends StatelessWidget {
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      serviceName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                    OrderServicesList(
+                      items: serviceItems,
+                      fallbackServiceName: serviceName,
+                      compact: true,
+                      singleTitleStyle: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF0B1C30),
                       ),
+                      itemTextStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF0B1C30),
+                        height: 1.35,
+                      ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
                       'Đơn hẹn #LB-$shortOrderId',
                       style: const TextStyle(

@@ -21,11 +21,7 @@ import {
 } from '../../../upload/application/media-storage.port';
 import { assertProviderApprovable } from '../../domain/provider-approval.policy';
 import { ProviderApplicationNotificationService } from '../notifications/provider-application-notification.service';
-import {
-  assertPendingApplication,
-  lockProviderApplication,
-  lockProviderCatalog,
-} from '../persistence/provider-application-lock';
+import { loadPendingProviderApplication } from '../persistence/provider-application-lock';
 
 @Injectable()
 export class ApproveProviderApplicationService {
@@ -37,7 +33,7 @@ export class ApproveProviderApplicationService {
   ) {}
 
   async approve(id: string, actorId: string, request: RequestMetadata) {
-    const candidate = await this.loadPending(id, this.prisma);
+    const candidate = await loadPendingProviderApplication(this.prisma, id);
     assertProviderApprovable(candidate);
     const portrait = candidate.documents.find(
       (document) =>
@@ -67,7 +63,11 @@ export class ApproveProviderApplicationService {
     try {
       approval = await this.prisma.$transaction(
         async (transaction) => {
-          const application = await this.loadPending(id, transaction, true);
+          const application = await loadPendingProviderApplication(
+            transaction,
+            id,
+            'application-and-catalog',
+          );
           assertProviderApprovable(application);
           const lockedPortrait = application.documents.find(
             (document) =>
@@ -115,35 +115,9 @@ export class ApproveProviderApplicationService {
     };
   }
 
-  private async loadPending(
-    id: string,
-    client: Prisma.TransactionClient,
-    lockCatalog = false,
-  ) {
-    if (client !== this.prisma) await lockProviderApplication(client, id);
-    if (lockCatalog) await lockProviderCatalog(client, id);
-    const application = await client.providerApplication.findUnique({
-      where: { id },
-      include: {
-        checks: true,
-        documents: true,
-        services: { include: { service: { include: { category: true } } } },
-        serviceSuggestions: true,
-        termsAcceptances: true,
-      },
-    });
-    if (!application) {
-      throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
-    }
-    assertPendingApplication(application.status);
-    return application;
-  }
-
   private async createApprovedProvider(
     id: string,
-    application: Awaited<
-      ReturnType<ApproveProviderApplicationService['loadPending']>
-    >,
+    application: Awaited<ReturnType<typeof loadPendingProviderApplication>>,
     actorId: string,
     request: RequestMetadata,
     avatar: Awaited<ReturnType<MediaStorage['uploadImage']>>,

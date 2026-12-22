@@ -1,3 +1,4 @@
+import 'package:mobile/features/provider/income/domain/entities/wallet_incident_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,18 @@ import 'package:mobile/features/provider/workspace/di/provider_workspace_provide
 import 'package:mobile/features/provider/workspace/presentation/widgets/today_earnings_card.dart';
 
 class _FakeWalletRepo implements ProviderWalletRepository {
+  @override
+  Future<List<TopUpResponseEntity>> getTopUps({int limit = 50}) async =>
+      const [];
+  @override
+  Future<TopUpResponseEntity> requestReconcile(String id) => getTopUpDetail(id);
+  @override
+  Future<WalletIncidentEntity> reportIncident(String id, {String? note}) =>
+      throw UnimplementedError();
+  @override
+  Future<List<WalletIncidentEntity>> getIncidents({int page = 1}) async =>
+      const [];
+
   final WalletEntity wallet;
   final List<WalletTransactionEntity> transactions;
 

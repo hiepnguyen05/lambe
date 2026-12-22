@@ -1,10 +1,8 @@
 import {
-  Inject,
   BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import {
   InternalRole,
@@ -19,23 +17,14 @@ import { providerDocumentSection } from '../../domain/provider-document.policy';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
-import {
-  MEDIA_STORAGE,
-  type MediaStorage,
-} from '../../../upload/application/media-storage.port';
 import type {
   ProviderApplicationDecisionDto,
   ReviewItemDto,
 } from '../../dto/review-provider-application.dto';
 import { assertReviewNote } from '../../domain/provider-application.policy';
 import { ProviderApplicationNotificationService } from '../notifications/provider-application-notification.service';
-import {
-  assertPendingApplication,
-  lockProviderApplication,
-  lockProviderCatalog,
-} from '../persistence/provider-application-lock';
+import { loadPendingProviderApplication } from '../persistence/provider-application-lock';
 import { assertProviderServiceEligible } from '../../domain/provider-service-eligibility.policy';
-import { ApproveProviderApplicationService } from './approve-provider-application.service';
 
 @Injectable()
 export class ProviderApplicationReviewService {
@@ -43,9 +32,6 @@ export class ProviderApplicationReviewService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: ProviderApplicationNotificationService,
-    @Inject(MEDIA_STORAGE) private readonly mediaStorage: MediaStorage,
-    @Optional()
-    private readonly approvalService?: ApproveProviderApplicationService,
   ) {}
 
   async reviewCheck(
@@ -59,7 +45,11 @@ export class ProviderApplicationReviewService {
     if (roles) assertProviderSectionReviewAllowed(roles, section);
     assertReviewNote(dto.status, dto.reviewNote);
     const updated = await this.prisma.$transaction(async (transaction) => {
-      await this.assertPending(applicationId, transaction);
+      await loadPendingProviderApplication(
+        transaction,
+        applicationId,
+        'application',
+      );
       const check = await transaction.providerApplicationCheck.findUnique({
         where: { applicationId_section: { applicationId, section } },
       });
@@ -100,7 +90,11 @@ export class ProviderApplicationReviewService {
   ) {
     assertReviewNote(dto.status, dto.reviewNote);
     await this.prisma.$transaction(async (transaction) => {
-      await this.assertPending(applicationId, transaction);
+      await loadPendingProviderApplication(
+        transaction,
+        applicationId,
+        'application',
+      );
       const updated = await transaction.providerApplicationDocument.updateMany({
         where: { id: documentId, applicationId },
         data: {
@@ -134,7 +128,11 @@ export class ProviderApplicationReviewService {
   ) {
     assertReviewNote(dto.status, dto.reviewNote);
     await this.prisma.$transaction(async (transaction) => {
-      const current = await this.assertPending(applicationId, transaction);
+      const current = await loadPendingProviderApplication(
+        transaction,
+        applicationId,
+        'application',
+      );
       const item = current.services.find((item) => item.id === itemId);
       if (!item) throw new NotFoundException('Không tìm thấy dịch vụ đăng ký.');
       if (dto.status === ReviewStatus.VERIFIED)
@@ -175,7 +173,11 @@ export class ProviderApplicationReviewService {
   ) {
     const result = await this.prisma.$transaction(
       async (transaction) => {
-        const current = await this.assertPending(applicationId, transaction);
+        const current = await loadPendingProviderApplication(
+          transaction,
+          applicationId,
+          'application',
+        );
         const reviewedAt = new Date();
         const pendingDocuments = current.documents.filter(
           (item) => item.status === ReviewStatus.PENDING,
@@ -355,42 +357,6 @@ export class ProviderApplicationReviewService {
     return { success: true, message: 'Đã từ chối hồ sơ đăng ký.' };
   }
 
-  approve(id: string, actorId: string, request: RequestMetadata) {
-    return (
-      this.approvalService ??
-      new ApproveProviderApplicationService(
-        this.prisma,
-        this.audit,
-        this.notifications,
-        this.mediaStorage,
-      )
-    ).approve(id, actorId, request);
-  }
-
-  private async assertPending(
-    id: string,
-    client: Prisma.TransactionClient,
-    lockCatalog = false,
-  ) {
-    if (client !== this.prisma) await lockProviderApplication(client, id);
-    if (lockCatalog) await lockProviderCatalog(client, id);
-    const application = await client.providerApplication.findUnique({
-      where: { id },
-      include: {
-        checks: true,
-        documents: true,
-        services: { include: { service: { include: { category: true } } } },
-        serviceSuggestions: true,
-        termsAcceptances: true,
-      },
-    });
-    if (!application) {
-      throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
-    }
-    assertPendingApplication(application.status);
-    return application;
-  }
-
   private async updateDecision(
     id: string,
     status: ProviderApplicationStatus,
@@ -401,7 +367,11 @@ export class ProviderApplicationReviewService {
   ): Promise<void> {
     await this.prisma.$transaction(
       async (transaction) => {
-        const application = await this.assertPending(id, transaction);
+        const application = await loadPendingProviderApplication(
+          transaction,
+          id,
+          'application',
+        );
         if (
           status === ProviderApplicationStatus.NEEDS_CHANGES &&
           ![

@@ -7,10 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/theme/app_breakpoints.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/vietnamese_search_utils.dart';
+import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
 import '../../../home/presentation/providers/home_categories_provider.dart';
 import '../../domain/entities/service_item_entity.dart';
 import '../providers/recent_searches_provider.dart';
+import '../providers/selected_services_provider.dart';
 import '../providers/services_list_provider.dart';
+import '../widgets/booking_selection_bottom_bar.dart';
 import '../widgets/cards/service_shimmer_skeleton.dart';
 import '../widgets/category_service_card.dart';
 import '../widgets/explore_recent_searches_card.dart';
@@ -123,6 +126,35 @@ class _CustomerSearchScreenState extends ConsumerState<CustomerSearchScreen> {
     }
   }
 
+  Future<void> _handleToggleService(ServiceItemEntity service) async {
+    _recordSearchIfNeeded();
+    final notifier = ref.read(selectedServicesProvider.notifier);
+    final outcome = notifier.toggle(service);
+    if (outcome == ServiceSelectionOutcome.categoryConflict) {
+      final currentCategory = notifier.activeCategoryName ?? 'danh mục hiện tại';
+      final shouldReplace = await showCategoryConflictDialog(
+        context,
+        currentCategoryName: currentCategory,
+        nextCategoryName: service.category.name,
+      );
+      if (shouldReplace && mounted) {
+        notifier.replaceWith(service);
+      }
+    } else if (outcome == ServiceSelectionOutcome.maxLimitReached && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tối đa $kMaxSelectedServices dịch vụ cho mỗi lần đặt lịch.',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -131,11 +163,39 @@ class _CustomerSearchScreenState extends ConsumerState<CustomerSearchScreen> {
     final categories =
         ref.watch(homeCategoriesProvider).valueOrNull ??
         const <HomeCategoryItem>[];
+    final selectedServices = ref.watch(selectedServicesProvider);
+    final selectedIds = selectedServices.map((s) => s.id).toSet();
     final hasActiveQueryOrFilter =
         _searchQuery.isNotEmpty || _maxPriceAmount != null;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
+      bottomNavigationBar: BookingSelectionBottomBar(
+        items: selectedServices
+            .map(
+              (s) => SelectedBookingPreviewItem(
+                id: s.id,
+                name: s.name,
+                priceAmount: s.minPriceAmount,
+                durationMinutes:
+                    s.defaultDurationMinutes > 0 ? s.defaultDurationMinutes : 45,
+                categoryName: s.category.name,
+              ),
+            )
+            .toList(),
+        showPrice: false,
+        ctaLabel: 'Đặt lịch',
+        onContinue: () {
+          if (selectedServices.isEmpty) return;
+          context.push(
+            '/booking/config',
+            extra: BookingConfigEntry(services: selectedServices),
+          );
+        },
+        onRemoveItem: (id) =>
+            ref.read(selectedServicesProvider.notifier).deselectById(id),
+        onClearAll: () => ref.read(selectedServicesProvider.notifier).clear(),
+      ),
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
@@ -257,6 +317,9 @@ class _CustomerSearchScreenState extends ConsumerState<CustomerSearchScreen> {
                                     final service = filtered[index];
                                     return CategoryServiceCard(
                                       service: service,
+                                      isSelected: selectedIds.contains(
+                                        service.id,
+                                      ),
                                       onTap: () {
                                         _recordSearchIfNeeded();
                                         context.push(
@@ -264,13 +327,8 @@ class _CustomerSearchScreenState extends ConsumerState<CustomerSearchScreen> {
                                           extra: service,
                                         );
                                       },
-                                      onBookNow: () {
-                                        _recordSearchIfNeeded();
-                                        context.push(
-                                          '/booking/config',
-                                          extra: service,
-                                        );
-                                      },
+                                      onToggleSelect: () =>
+                                          _handleToggleService(service),
                                     );
                                   },
                                 ),

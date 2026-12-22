@@ -41,6 +41,7 @@ Map<String, dynamic> _validatedLocationPayload({
 
 class ProviderSearchRequest extends Equatable {
   final String serviceId;
+  final List<String> serviceIds;
   final BookingType bookingType;
   final DateTime? scheduledAt;
   final String? customerAddressId;
@@ -51,6 +52,7 @@ class ProviderSearchRequest extends Equatable {
 
   const ProviderSearchRequest({
     required this.serviceId,
+    this.serviceIds = const [],
     this.bookingType = BookingType.asap,
     this.scheduledAt,
     this.customerAddressId,
@@ -71,6 +73,7 @@ class ProviderSearchRequest extends Equatable {
     }
     return {
       'serviceId': serviceId,
+      if (serviceIds.length > 1) 'serviceIds': serviceIds,
       'bookingType': bookingType.toApiValue(),
       if (bookingType == BookingType.scheduled)
         'scheduledAt': scheduledAt!.toUtc().toIso8601String(),
@@ -87,6 +90,7 @@ class ProviderSearchRequest extends Equatable {
   @override
   List<Object?> get props => [
     serviceId,
+    serviceIds,
     bookingType,
     scheduledAt,
     customerAddressId,

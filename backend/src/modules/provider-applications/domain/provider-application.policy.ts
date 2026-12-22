@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   ProviderApplicationStatus,
   ProviderApplicationSection,
@@ -31,7 +28,9 @@ export function assertApplicationEditable(application: {
   providerType: ProviderType;
 }): void {
   if (application.providerType !== ProviderType.INDIVIDUAL) {
-    throw new ConflictException('Lambe đã ngừng tiếp nhận hồ sơ đối tác tổ chức.');
+    throw new ConflictException(
+      'Lambe đã ngừng tiếp nhận hồ sơ đối tác tổ chức.',
+    );
   }
 
   const { status } = application;

@@ -18,6 +18,9 @@ abstract class AiConsultationRepository {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   });
 
   Future<void> deleteConversation(String conversationId);
@@ -28,4 +31,14 @@ abstract class AiConsultationRepository {
     required String type,
     String? targetId,
   });
+}
+
+/// Optional history/feedback capability, including for older client adapters.
+abstract class AiConsultationHistoryRepository {
+  Future<String?> latestConversationId();
+  Future<void> recordFeedback(
+    String conversationId,
+    String clientMessageId,
+    bool helpful,
+  );
 }

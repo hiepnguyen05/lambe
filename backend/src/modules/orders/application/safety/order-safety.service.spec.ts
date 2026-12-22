@@ -54,7 +54,9 @@ function setup(
       create: jest.fn().mockResolvedValue({ id: 'report-1' }),
     },
     orderCancellationRequest: { updateMany: jest.fn() },
-    orderOperationalAlert: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    orderOperationalAlert: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     orderNotification: { createMany: jest.fn() },
     voucherRedemption: { updateMany: jest.fn() },
   };

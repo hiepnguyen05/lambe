@@ -26,8 +26,10 @@ import 'package:mobile/features/shared/payment_dispute/presentation/payment_disp
 import '../../application/provider_order_execution_notifier.dart';
 import '../../application/provider_order_execution_state.dart';
 import '../../di/provider_workspace_providers.dart';
+import '../../domain/entities/incoming_order_entity.dart';
 import '../../domain/entities/provider_order_entity.dart';
 import '../controllers/provider_order_action_coordinator.dart';
+import '../widgets/incoming_order/incoming_order_modal.dart';
 import '../widgets/execution/provider_order_add_ons.dart';
 import '../widgets/execution/provider_order_app_bar.dart';
 import '../widgets/execution/provider_order_bottom_bar.dart';
@@ -189,6 +191,64 @@ class _ProviderOrderExecutionScreenState
     }
 
     final status = order.status;
+    if (status == 'PENDING_PROVIDER') {
+      final incoming = IncomingOrderEntity.fromJson(order.raw);
+      return Scaffold(
+        backgroundColor: Colors.black.withValues(alpha: 0.45),
+        body: SafeArea(
+          child: IncomingOrderModal(
+            order: incoming,
+            popOnAccept: false,
+            onAccept: () async {
+              final ok = await notifier.acceptOrder();
+              if (!ok) {
+                throw StateError('Không thể nhận đơn hàng.');
+              }
+              if (mounted) {
+                ref.invalidate(providerDashboardProvider);
+                ref.invalidate(providerOrdersListProvider);
+                if (ref.exists(providerIncomingOrdersProvider)) {
+                  ref
+                      .read(providerIncomingOrdersProvider.notifier)
+                      .dismissOrder(order.id);
+                }
+              }
+            },
+            onReject: () async {
+              final ok = await notifier.rejectOrder(
+                reason: 'Không thể phục vụ trong khung giờ này.',
+              );
+              if (ok && context.mounted) {
+                ref.invalidate(providerOrdersListProvider);
+                if (ref.exists(providerIncomingOrdersProvider)) {
+                  ref
+                      .read(providerIncomingOrdersProvider.notifier)
+                      .dismissOrder(order.id);
+                }
+                if (!context.canPop()) {
+                  context.go('/provider/home');
+                }
+              }
+              return ok;
+            },
+            onTimeout: () {
+              if (mounted) {
+                ref.invalidate(providerOrdersListProvider);
+                if (ref.exists(providerIncomingOrdersProvider)) {
+                  ref
+                      .read(providerIncomingOrdersProvider.notifier)
+                      .dismissOrder(order.id);
+                }
+                if (!context.canPop()) {
+                  context.go('/provider/home');
+                }
+              }
+            },
+          ),
+        ),
+      );
+    }
+
     final safetyScope = SafetyScope(widget.orderId, SafetyRole.provider);
     final safety = ref.watch(orderSafetyProvider(safetyScope));
     if (status == 'SAFETY_HOLD' || safety.blocksOrder) {

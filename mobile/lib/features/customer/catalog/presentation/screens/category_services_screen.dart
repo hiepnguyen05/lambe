@@ -7,8 +7,11 @@ import 'package:go_router/go_router.dart';
 import 'package:mobile/core/theme/app_colors.dart';
 import 'package:mobile/core/utils/vietnamese_search_utils.dart';
 import 'package:mobile/core/widgets/common/app_search_bar.dart';
+import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
 import '../../domain/entities/service_item_entity.dart';
+import '../providers/selected_services_provider.dart';
 import '../providers/services_list_provider.dart';
+import '../widgets/booking_selection_bottom_bar.dart';
 import '../widgets/cards/service_shimmer_skeleton.dart';
 import '../widgets/category_header_app_bar.dart';
 import '../widgets/category_service_card.dart';
@@ -126,14 +129,70 @@ class _CategoryServicesScreenState
     }).toList();
   }
 
+  Future<void> _handleToggleService(ServiceItemEntity service) async {
+    final notifier = ref.read(selectedServicesProvider.notifier);
+    final outcome = notifier.toggle(service);
+    if (outcome == ServiceSelectionOutcome.categoryConflict) {
+      final currentCategory = notifier.activeCategoryName ?? 'danh mục hiện tại';
+      final shouldReplace = await showCategoryConflictDialog(
+        context,
+        currentCategoryName: currentCategory,
+        nextCategoryName: service.category.name,
+      );
+      if (shouldReplace && mounted) {
+        notifier.replaceWith(service);
+      }
+    } else if (outcome == ServiceSelectionOutcome.maxLimitReached && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Tối đa $kMaxSelectedServices dịch vụ cho mỗi lần đặt lịch.'),
+            behavior: SnackBarBehavior.floating,
+            duration: Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
+  void _handleContinueBooking(List<ServiceItemEntity> selected) {
+    if (selected.isEmpty) return;
+    context.push(
+      '/booking/config',
+      extra: BookingConfigEntry(services: selected),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final allServicesAsync = ref.watch(allCatalogServicesProvider);
     final categoriesAsync = ref.watch(homeCategoriesProvider);
+    final selectedServices = ref.watch(selectedServicesProvider);
+    final selectedIds = selectedServices.map((s) => s.id).toSet();
     final dynamicCategories = categoriesAsync.valueOrNull ?? [];
 
     return Scaffold(
       backgroundColor: AppColors.surface, // #F8F9FF
+      bottomNavigationBar: BookingSelectionBottomBar(
+        items: selectedServices
+            .map(
+              (s) => SelectedBookingPreviewItem(
+                id: s.id,
+                name: s.name,
+                priceAmount: s.minPriceAmount,
+                durationMinutes:
+                    s.defaultDurationMinutes > 0 ? s.defaultDurationMinutes : 45,
+                categoryName: s.category.name,
+              ),
+            )
+            .toList(),
+        showPrice: false,
+        ctaLabel: 'Đặt lịch',
+        onContinue: () => _handleContinueBooking(selectedServices),
+        onRemoveItem: (id) =>
+            ref.read(selectedServicesProvider.notifier).deselectById(id),
+        onClearAll: () => ref.read(selectedServicesProvider.notifier).clear(),
+      ),
       body: RefreshIndicator(
         color: AppColors.primaryContainer,
         onRefresh: () async {
@@ -292,22 +351,19 @@ class _CategoryServicesScreenState
                         sliver: SliverList(
                           delegate: SliverChildBuilderDelegate(
                             (context, index) {
-                              final service = filtered[index];
-                              return CategoryServiceCard(
-                                service: service,
-                                onBookNow: () {
-                                  context.push(
-                                    '/services/detail?slug=${service.slug}',
-                                    extra: service,
-                                  );
-                                },
-                                onTap: () {
-                                  context.push(
-                                    '/services/detail?slug=${service.slug}',
-                                    extra: service,
-                                  );
-                                },
-                              );
+                                final service = filtered[index];
+                                return CategoryServiceCard(
+                                  service: service,
+                                  isSelected: selectedIds.contains(service.id),
+                                  onToggleSelect: () =>
+                                      _handleToggleService(service),
+                                  onTap: () {
+                                    context.push(
+                                      '/services/detail?slug=${service.slug}',
+                                      extra: service,
+                                    );
+                                  },
+                                );
                             },
                             childCount: filtered.length,
                           ),

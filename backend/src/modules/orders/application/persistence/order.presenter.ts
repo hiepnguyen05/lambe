@@ -19,6 +19,7 @@ const ADDRESS_VISIBLE_STATUSES = new Set<ServiceOrderStatus>([
 ]);
 
 export const orderViewInclude = {
+  items: { orderBy: { providerServiceId: 'asc' as const } },
   provider: {
     select: {
       id: true,
@@ -103,6 +104,7 @@ export const orderViewInclude = {
 
 // Lean includes for paginated order lists: omit evidence and contactAttempts, and project minimal statusHistory fields.
 export const orderListInclude = {
+  items: orderViewInclude.items,
   provider: orderViewInclude.provider,
   customer: orderViewInclude.customer,
   providerService: orderViewInclude.providerService,
@@ -128,6 +130,7 @@ export const providerOrderListInclude = {
 } satisfies Prisma.ServiceOrderInclude;
 
 export const createdOrderInclude = {
+  items: orderViewInclude.items,
   provider: orderViewInclude.provider,
   customer: orderViewInclude.customer,
   providerService: orderViewInclude.providerService,
@@ -165,7 +168,11 @@ type OrderListRecord = Prisma.ServiceOrderGetPayload<{
   include: typeof orderListInclude;
 }>;
 
-type PresentableOrderRecord = Omit<CreatedOrderRecord, 'statusHistory'> &
+type PresentableOrderRecord = Omit<
+  CreatedOrderRecord,
+  'statusHistory' | 'items'
+> &
+  Partial<Pick<CreatedOrderRecord, 'items'>> &
   Partial<
     Pick<
       OrderViewRecord,
@@ -268,6 +275,7 @@ function presentPublicOrder(order: PresentableOrderRecord) {
     status: order.status,
     paymentMethod: order.paymentMethod,
     serviceName: order.serviceName,
+    items: order.items ?? [],
     serviceIconUrl:
       order.providerService?.service?.iconUrl ??
       order.providerService?.service?.coverImageUrl ??

@@ -8,6 +8,7 @@ import 'package:mobile/features/provider/workspace/presentation/screens/provider
 import 'package:mobile/features/provider/workspace/presentation/widgets/execution/provider_order_detail_view.dart';
 import 'package:mobile/core/widgets/map/app_mini_map.dart';
 import 'package:mobile/features/provider/workspace/presentation/widgets/execution/provider_order_bottom_bar.dart';
+import 'package:mobile/features/provider/workspace/presentation/widgets/incoming_order/incoming_order_modal.dart';
 
 class _ScheduledOrders extends DioProviderOrdersRemoteDataSource {
   String status = 'ACCEPTED';
@@ -279,4 +280,28 @@ void main() {
     await tester.tap(find.text('Bắt đầu di chuyển'));
     expect(departed, isTrue);
   });
+
+  testWidgets(
+    'PENDING_PROVIDER route renders IncomingOrderModal directly instead of acceptance detail page',
+    (tester) async {
+      final source = _ScheduledOrders()..status = 'PENDING_PROVIDER';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            providerOrdersRemoteDataSourceProvider.overrideWithValue(source),
+          ],
+          child: const MaterialApp(
+            home: ProviderOrderExecutionScreen(orderId: 'pending-1'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(IncomingOrderModal), findsOneWidget);
+      expect(find.byType(ProviderOrderDetailView), findsNothing);
+      expect(find.byType(ProviderOrderBottomBar), findsNothing);
+      expect(find.text('Nhận đơn ngay'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

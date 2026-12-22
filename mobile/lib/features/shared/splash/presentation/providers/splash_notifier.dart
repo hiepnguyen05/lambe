@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mobile/core/error/app_failure.dart';
+import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/core/routing/app_mode.dart';
 import 'package:mobile/core/routing/app_mode_provider.dart';
 import 'package:mobile/core/storage/secure_storage_service.dart';
@@ -74,7 +77,7 @@ class SplashNotifier extends StateNotifier<SplashState> {
       UserEntity? user;
       bool isNetworkFailure = false;
 
-      // GPS được lấy tại màn cần vị trí; splash chỉ chờ xác thực phiên.
+      // Root app starts GPS on successful authentication without blocking routing.
       try {
         await _ref.read(authNotifierProvider.notifier).refreshSession();
         user = _ref.read(authNotifierProvider).valueOrNull;
@@ -92,6 +95,14 @@ class SplashNotifier extends StateNotifier<SplashState> {
       final secureStorage = _ref.read(secureStorageProvider);
       final storedToken = await secureStorage.getAccessToken();
       final hasStoredToken = storedToken != null && storedToken.isNotEmpty;
+      if (currentUser == null &&
+          hasStoredToken &&
+          isNetworkFailure &&
+          mounted) {
+        // A verified user isn't available during a network outage, but location
+        // is still useful in the restored workspace. Do not block the splash.
+        unawaited(_ref.read(userLocationProvider.notifier).fetchLocation());
+      }
 
       // Nếu là khách hàng, tải trước danh sách địa chỉ đã lưu trong nền
       if (currentUser != null && !currentUser.roles.contains('PROVIDER')) {

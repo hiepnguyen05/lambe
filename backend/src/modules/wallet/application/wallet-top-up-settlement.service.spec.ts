@@ -20,20 +20,28 @@ describe('WalletTopUpSettlementService', () => {
       walletTopUpRequest: {
         findFirst: jest.fn().mockResolvedValue(null),
         findUniqueOrThrow: jest.fn().mockImplementation(() => ({ ...topUp })),
-        update: jest.fn(({ data }) => Object.assign(topUp, data)),
+        findUnique: jest.fn().mockImplementation(() => ({ ...topUp })),
+        update: jest.fn(({ data }: { data: Partial<typeof topUp> }) =>
+          Object.assign(topUp, data),
+        ),
       },
       providerWallet: {
-        findUniqueOrThrow: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'wallet-id',
-            balanceAmount,
-            heldAmount: 10000,
-          }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: 'wallet-id',
+          balanceAmount,
+          heldAmount: 10000,
+        }),
         update: jest.fn(),
       },
       walletTransaction: { create: jest.fn() },
-      auditLog: { upsert: jest.fn() },
+      walletTopUpIncident: {
+        upsert: jest.fn(),
+        updateMany: jest.fn(),
+        findFirst: jest.fn(),
+      },
+      auditLog: {
+        upsert: jest.fn<void, [{ create: { metadata: { reason: string } } }]>(),
+      },
     };
     const service = new WalletTopUpSettlementService({
       $transaction: async (work: (client: typeof tx) => Promise<void>) =>
@@ -81,8 +89,8 @@ describe('WalletTopUpSettlementService', () => {
         create: expect.objectContaining({
           metadata: expect.objectContaining({
             reason: 'TRANSACTION_ALREADY_CLAIMED',
-          }),
-        }),
+          }) as unknown,
+        }) as unknown,
       }),
     );
     expect(tx.walletTransaction.create).not.toHaveBeenCalled();
@@ -100,10 +108,36 @@ describe('WalletTopUpSettlementService', () => {
     expect(tx.auditLog.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          metadata: expect.objectContaining({ reason: 'BALANCE_LIMIT' }),
-        }),
+          metadata: expect.objectContaining({
+            reason: 'BALANCE_LIMIT',
+          }) as unknown,
+        }) as unknown,
       }),
     );
+    expect(tx.walletTopUpIncident.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          reasonCode: 'BALANCE_LIMIT',
+        }) as unknown,
+      }),
+    );
+  });
+
+  it('credits a previous balance-limit capture only with its matching open case', async () => {
+    const { service, tx, input, topUp } = context(
+      WalletTopUpStatus.FAILED,
+      200000,
+      'transaction-id',
+    );
+    Object.assign(topUp, { resultCode: -2 });
+    tx.walletTopUpIncident.findFirst.mockResolvedValue({ id: 'case-id' });
+    await expect(
+      service.succeed({ ...input, reviewIncidentId: 'case-id' }),
+    ).resolves.toBe('credited');
+    await expect(
+      service.succeed({ ...input, reviewIncidentId: 'case-id' }),
+    ).resolves.toBe('already_credited');
+    expect(tx.walletTransaction.create).toHaveBeenCalledTimes(1);
   });
 
   it('never overwrites a credited payment on a later void', async () => {
@@ -118,8 +152,10 @@ describe('WalletTopUpSettlementService', () => {
     expect(tx.auditLog.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          metadata: expect.objectContaining({ reason: 'CONFLICTING_VOID' }),
-        }),
+          metadata: expect.objectContaining({
+            reason: 'CONFLICTING_VOID',
+          }) as unknown,
+        }) as unknown,
       }),
     );
   });
@@ -132,8 +168,10 @@ describe('WalletTopUpSettlementService', () => {
     expect(tx.auditLog.upsert).toHaveBeenLastCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          metadata: expect.objectContaining({ reason: 'PAID_AFTER_FAILURE' }),
-        }),
+          metadata: expect.objectContaining({
+            reason: 'PAID_AFTER_FAILURE',
+          }) as unknown,
+        }) as unknown,
       }),
     );
   });
@@ -158,6 +196,7 @@ describe('WalletTopUpSettlementService', () => {
         walletTopUpRequest: {
           findFirst: jest.fn().mockResolvedValue(null),
           findUniqueOrThrow: jest.fn().mockImplementation(() => ({ ...topUp })),
+          findUnique: jest.fn().mockImplementation(() => ({ ...topUp })),
           update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
             Object.assign(topUp, data);
             return Promise.resolve(topUp);
@@ -168,6 +207,11 @@ describe('WalletTopUpSettlementService', () => {
           update: jest.fn(),
         },
         walletTransaction: { create: jest.fn() },
+        walletTopUpIncident: {
+          upsert: jest.fn(),
+          updateMany: jest.fn(),
+          findFirst: jest.fn(),
+        },
       };
       const prisma = {
         $transaction: jest.fn(

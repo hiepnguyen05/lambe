@@ -84,6 +84,37 @@ class _PositionAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  test(
+    'SSE ignores repeated and older GPS samples but still emits tracking end',
+    () async {
+      final now = DateTime.now();
+      Map<String, dynamic> sample(double lat, DateTime at) => {
+        'status': 'LIVE',
+        'position': {
+          'latitude': lat,
+          'longitude': 105.85,
+          'capturedAt': at.toUtc().toIso8601String(),
+        },
+      };
+      final events = [
+        sample(21.02, now.subtract(const Duration(seconds: 3))),
+        sample(21.03, now),
+        sample(21.01, now.subtract(const Duration(seconds: 5))),
+        sample(21.03, now),
+        {'status': 'INACTIVE', 'position': null},
+      ];
+      final dio = Dio(BaseOptions(baseUrl: 'http://localhost:5000/api'))
+        ..httpClientAdapter = _SequenceTrackingAdapter(events);
+      final token = CancelToken();
+      final snapshots = await OrderTrackingRemoteDataSource(dio)
+          .watch('order-1', token)
+          .toList();
+      token.cancel();
+      expect(snapshots.map((s) => s.position?.latitude), [21.02, 21.03, null]);
+      expect(snapshots.last.status, 'INACTIVE');
+    },
+  );
+
   test('reads a real provider position from split SSE chunks', () async {
     final dio = Dio(BaseOptions(baseUrl: 'http://localhost:5000/api'));
     dio.httpClientAdapter = _TrackingAdapter();
@@ -169,6 +200,29 @@ void main() {
       expect(snapshotAttempts, lessThanOrEqualTo(1));
     });
   });
+}
+
+class _SequenceTrackingAdapter implements HttpClientAdapter {
+  final List<Map<String, dynamic>> events;
+  _SequenceTrackingAdapter(this.events);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody(
+    Stream.fromIterable(
+      events.map((event) => utf8.encode('data: ${jsonEncode(event)}\n\n')),
+    ),
+    200,
+    headers: {
+      Headers.contentTypeHeader: ['text/event-stream'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _OutageTrackingAdapter implements HttpClientAdapter {

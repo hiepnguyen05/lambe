@@ -2,14 +2,18 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mobile/core/location/user_location_provider.dart';
 import 'package:mobile/features/customer/booking/domain/entities/booking_provider_candidate_entity.dart';
+import 'package:mobile/features/customer/booking/domain/entities/provider_booking_entry.dart';
 import 'package:mobile/features/customer/catalog/domain/entities/service_filter_params.dart';
 import 'package:mobile/features/customer/catalog/domain/entities/service_item_entity.dart';
 import 'package:mobile/features/customer/catalog/domain/repositories/catalog_repository.dart';
 import 'package:mobile/features/customer/catalog/presentation/providers/catalog_providers.dart';
+import 'package:mobile/features/customer/catalog/presentation/providers/selected_services_provider.dart';
 import 'package:mobile/features/customer/catalog/presentation/providers/service_detail_provider.dart';
 import 'package:mobile/features/customer/catalog/presentation/screens/service_detail_screen.dart';
+import 'package:mobile/features/customer/catalog/presentation/widgets/detail/service_detail_bottom_bar.dart';
 import 'package:mobile/features/customer/discovery/data/provider_discovery_repository.dart';
 import 'package:mobile/features/customer/discovery/domain/provider_search_request.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
@@ -347,6 +351,184 @@ void main() {
         ),
       );
       expect(find.text('Khách hàng 7'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ServiceDetailScreen two-pill bottom bar toggles service, hides cart icon & from-price, and opens live sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(720, 1560);
+      tester.view.devicePixelRatio = 2.0; // 360x780 compact phone width
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      const otherNailService = ServiceItemEntity(
+        id: 'srv_nail_care',
+        code: 'NAIL_CARE',
+        slug: 'cat-da-duong-mong',
+        name: 'Cắt Da Dưỡng Móng',
+        defaultDurationMinutes: 30,
+        minPriceAmount: 80000,
+        maxPriceAmount: 120000,
+        category: ServiceCategorySummaryEntity(
+          id: 'cat_nail',
+          code: 'nail',
+          name: 'Nail',
+          slug: 'nail',
+        ),
+      );
+
+      BookingConfigEntry? receivedEntry;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, __) => const ServiceDetailScreen(
+              serviceSlug: 'son-gel-han-quoc-cat-da',
+              initialService: testService,
+            ),
+          ),
+          GoRoute(
+            path: '/booking/config',
+            builder: (_, state) {
+              receivedEntry = state.extra as BookingConfigEntry;
+              return const Scaffold(body: Text('Booking Config'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      final selectedNotifier = SelectedServicesNotifier();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serviceDetailBySlugProvider('son-gel-han-quoc-cat-da')
+                .overrideWith((ref) async => testService),
+            userLocationProvider.overrideWith(
+              (ref) => _FixedLocation(testLocation),
+            ),
+            providerDiscoveryRepositoryProvider.overrideWithValue(
+              _FakeDiscoveryRepo([]),
+            ),
+            selectedServicesProvider.overrideWith((ref) => selectedNotifier),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final bottomBarFinder = find.byType(ServiceDetailBottomBar);
+
+      // Clean 2-pill bar without shopping bag icon or summary strip when empty
+      expect(find.text('Thêm dịch vụ'), findsOneWidget);
+      expect(find.text('Đặt lịch ngay'), findsOneWidget);
+      expect(find.byIcon(Icons.shopping_bag_outlined), findsNothing);
+      expect(find.byIcon(Icons.shopping_bag_rounded), findsNothing);
+      expect(
+        find.descendant(of: bottomBarFinder, matching: find.text('Xem')),
+        findsNothing,
+      );
+
+      // Tap "Thêm dịch vụ" -> switches to "Đã thêm" and reveals summary strip without price
+      await tester.tap(find.text('Thêm dịch vụ'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Đã thêm'), findsOneWidget);
+      expect(find.text('Xem'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: bottomBarFinder,
+          matching: find.textContaining('1 dịch vụ đã chọn'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: bottomBarFinder,
+          matching: find.textContaining('từ '),
+        ),
+        findsNothing,
+      );
+
+      // Tap "Xem" -> opens live sheet without "từ ...đ" price or shopping bag icon
+      await tester.tap(find.text('Xem'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Dịch vụ đã chọn (1/10)'), findsOneWidget);
+      expect(find.text('Đang xem'), findsOneWidget);
+      expect(find.textContaining('từ 120.000đ'), findsNothing);
+      expect(find.text('Tổng tạm tính'), findsNothing);
+
+      // Remove item live inside sheet -> returns to clean empty state with spa icon
+      await tester.tap(find.byTooltip('Xóa dịch vụ'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Chưa có dịch vụ nào được chọn'), findsOneWidget);
+      expect(find.byIcon(Icons.spa_outlined), findsOneWidget);
+
+      // Close sheet
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Pre-add another same-category service -> summary strip shows 1, CTA shows (2)
+      selectedNotifier.toggle(otherNailService);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        find.descendant(
+          of: bottomBarFinder,
+          matching: find.textContaining('1 dịch vụ đã chọn'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Đặt lịch (2)'), findsOneWidget);
+
+      // Tap "Thêm dịch vụ" -> updates summary to 2 services & ~75 phút
+      await tester.tap(find.text('Thêm dịch vụ'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Đã thêm'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: bottomBarFinder,
+          matching: find.textContaining('2 dịch vụ đã chọn'),
+        ),
+        findsOneWidget,
+      );
+
+      // Open sheet and proceed to booking config with both services
+      await tester.tap(find.text('Xem'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Dịch vụ đã chọn (2/10)'), findsOneWidget);
+      expect(find.text('Cắt Da Dưỡng Móng'), findsOneWidget);
+      expect(find.textContaining('200.000đ'), findsNothing);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Đặt lịch (2)'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Booking Config'), findsOneWidget);
+      expect(receivedEntry?.services.map((s) => s.id).toList(), [
+        'srv_nail_care',
+        'srv_nail_korean',
+      ]);
     },
   );
 }

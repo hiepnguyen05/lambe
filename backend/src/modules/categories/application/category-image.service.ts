@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { persistCoverImage } from '../../upload/application/persist-cover-image';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
@@ -42,62 +43,56 @@ export class CategoryImageService {
       `lambe/categories/${id}`,
     );
 
-    try {
-      const updated = await this.prisma.$transaction(async (transaction) => {
-        const write = await transaction.serviceCategory.updateMany({
-          where: { id, updatedAt: existing.updatedAt },
-          data: {
-            coverImageUrl: uploaded.secureUrl,
-            coverImagePublicId: uploaded.publicId,
-            updatedById: actorId,
-          },
-        });
-        if (write.count !== 1) {
-          throw new ConflictException(
-            'Danh mục vừa được cập nhật. Vui lòng tải lại và thử lại.',
-          );
-        }
-
-        const category = await transaction.serviceCategory.findUniqueOrThrow({
-          where: { id },
-          select: adminCategorySelect,
-        });
-        await this.auditService.record(
-          {
-            actorInternalAccountId: actorId,
-            action: 'SERVICE_CATEGORY_COVER_UPDATED',
-            resourceType: 'ServiceCategory',
-            resourceId: id,
-            result: 'SUCCESS',
-            metadata: {
-              before: toCategoryAuditSnapshot(existing),
-              after: toCategoryAuditSnapshot(category),
-              imagePublicId: uploaded.publicId,
+    const updated = await persistCoverImage({
+      uploadedId: uploaded.publicId,
+      previousId: existing.coverImagePublicId,
+      invalidate: () => this.cache.invalidateActive(),
+      remove: (publicId) => this.deleteManagedImage(publicId),
+      save: () =>
+        this.prisma.$transaction(async (transaction) => {
+          const write = await transaction.serviceCategory.updateMany({
+            where: { id, updatedAt: existing.updatedAt },
+            data: {
+              coverImageUrl: uploaded.secureUrl,
+              coverImagePublicId: uploaded.publicId,
+              updatedById: actorId,
             },
-          },
-          request,
-          transaction,
-        );
-        return category;
-      });
+          });
+          if (write.count !== 1) {
+            throw new ConflictException(
+              'Danh mục vừa được cập nhật. Vui lòng tải lại và thử lại.',
+            );
+          }
 
-      await this.cache.invalidateActive();
-      if (
-        existing.coverImagePublicId &&
-        existing.coverImagePublicId !== uploaded.publicId
-      ) {
-        await this.deleteManagedImage(existing.coverImagePublicId);
-      }
+          const category = await transaction.serviceCategory.findUniqueOrThrow({
+            where: { id },
+            select: adminCategorySelect,
+          });
+          await this.auditService.record(
+            {
+              actorInternalAccountId: actorId,
+              action: 'SERVICE_CATEGORY_COVER_UPDATED',
+              resourceType: 'ServiceCategory',
+              resourceId: id,
+              result: 'SUCCESS',
+              metadata: {
+                before: toCategoryAuditSnapshot(existing),
+                after: toCategoryAuditSnapshot(category),
+                imagePublicId: uploaded.publicId,
+              },
+            },
+            request,
+            transaction,
+          );
+          return category;
+        }),
+    });
 
-      return {
-        success: true,
-        message: 'Cập nhật ảnh danh mục thành công.',
-        data: updated,
-      };
-    } catch (error: unknown) {
-      await this.deleteManagedImage(uploaded.publicId);
-      throw error;
-    }
+    return {
+      success: true,
+      message: 'Cập nhật ảnh danh mục thành công.',
+      data: updated,
+    };
   }
 
   async removeCover(

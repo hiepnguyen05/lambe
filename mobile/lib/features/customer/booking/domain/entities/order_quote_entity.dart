@@ -1,6 +1,9 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+
 class OrderQuoteEntity extends Equatable {
+  final List<OrderServiceItem> items;
   final String? providerId;
   final String? providerDisplayName;
   final String providerServiceId;
@@ -29,6 +32,7 @@ class OrderQuoteEntity extends Equatable {
   final bool requiresProviderConfirmation;
 
   const OrderQuoteEntity({
+    this.items = const [],
     this.providerId,
     this.providerDisplayName,
     required this.providerServiceId,
@@ -80,6 +84,10 @@ class OrderQuoteEntity extends Equatable {
         (json['totalAmount'] as num?)?.toInt() ?? (subtotal - discount);
 
     return OrderQuoteEntity(
+      items: (json['items'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(OrderServiceItem.fromJson)
+          .toList(),
       providerId:
           providerMap?['id']?.toString() ?? json['providerId']?.toString(),
       providerDisplayName:
@@ -115,6 +123,7 @@ class OrderQuoteEntity extends Equatable {
 
   @override
   List<Object?> get props => [
+    items,
     providerId,
     providerDisplayName,
     providerServiceId,

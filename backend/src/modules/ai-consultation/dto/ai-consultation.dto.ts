@@ -42,6 +42,22 @@ export class ConsultationMessageDto {
   @IsUUID('4')
   clientMessageId: string;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Tin nhắn gợi ý chứa lựa chọn dịch vụ.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  sourceClientMessageId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Dịch vụ khách chọn từ thẻ gợi ý.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  selectedServiceId?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID('4')

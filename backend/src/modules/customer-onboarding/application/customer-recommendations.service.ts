@@ -137,7 +137,9 @@ export class CustomerRecommendationsService {
 
   private async loadActiveServices() {
     const cached = await this.cache
-      ?.get<CachedRecommendationService[]>(MARKETPLACE_CACHE_KEYS.activeServices)
+      ?.get<CachedRecommendationService[]>(
+        MARKETPLACE_CACHE_KEYS.activeServices,
+      )
       .catch(() => null);
     if (Array.isArray(cached)) {
       return cached.map((service) => ({

@@ -46,6 +46,10 @@ class TopUpResponseEntity {
   final DateTime? createdAt;
   final String? resultMessage;
   final int? resultCode;
+  final String? processingState;
+  final bool canReconcile;
+  final int retryAfterSeconds;
+  final int openIncidentCount;
 
   const TopUpResponseEntity({
     required this.id,
@@ -61,13 +65,26 @@ class TopUpResponseEntity {
     this.createdAt,
     this.resultMessage,
     this.resultCode,
+    this.processingState,
+    this.canReconcile = true,
+    this.retryAfterSeconds = 0,
+    this.openIncidentCount = 0,
   });
 
-  bool get isPending => status == 'PENDING_PAYMENT';
+  bool get isPending =>
+      status == 'PENDING_PAYMENT' && processingState != 'CLOSED_UNPAID';
   bool get isSucceeded => status == 'SUCCEEDED';
   bool get isFailed => status == 'FAILED';
-  bool get needsReview => isFailed && resultCode == -2;
-  bool get isExpired => status == 'EXPIRED';
+  bool get needsReview =>
+      processingState == 'REVIEW_REQUIRED' || (isFailed && resultCode == -2);
+  bool get isVerifying => processingState == 'VERIFYING';
+  bool get shouldPoll => !isSucceeded && (isPending || isVerifying);
+  bool get isExpired =>
+      status == 'EXPIRED' ||
+      (status == 'PENDING_PAYMENT' &&
+          processingState == 'CLOSED_UNPAID' &&
+          expiresAt != null &&
+          expiresAt!.isBefore(DateTime.now()));
   bool get isCancelled =>
       (isFailed || isExpired) &&
       (resultMessage?.toLowerCase().contains('hủy') == true ||
@@ -97,6 +114,10 @@ class TopUpResponseEntity {
           : null,
       resultMessage: json['resultMessage'] as String?,
       resultCode: (json['resultCode'] as num?)?.toInt(),
+      processingState: json['processingState'] as String?,
+      canReconcile: json['canReconcile'] as bool? ?? true,
+      retryAfterSeconds: (json['retryAfterSeconds'] as num?)?.toInt() ?? 0,
+      openIncidentCount: (json['openIncidentCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

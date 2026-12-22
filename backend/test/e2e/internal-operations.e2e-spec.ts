@@ -48,6 +48,13 @@ describe('Internal operations (e2e)', () => {
         .get('/api/admin/orders')
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
+      await request(context.app.getHttpServer())
+        .get('/api/admin/orders/analytics')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200)
+        .expect(({ body }: { body: unknown }) => {
+          expect(body).toMatchObject({ success: true, data: { period: '7d' } });
+        });
 
       await request(context.app.getHttpServer())
         .post(`/api/admin/internal-accounts/${admin.id}/disable`)

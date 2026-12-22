@@ -100,6 +100,10 @@ const BANK_CODE_NAMES: Record<string, string> = {
   '970405': 'Agribank',
 };
 
+export function isSePayBankTransferMethod(method: unknown): boolean {
+  return method === 'BANK_TRANSFER' || method === 'NAPAS_BANK_TRANSFER';
+}
+
 @Injectable()
 export class SePayPaymentGateway {
   private readonly logger = new Logger(SePayPaymentGateway.name);
@@ -187,44 +191,6 @@ export class SePayPaymentGateway {
   checkoutPageUrl(topUpId: string): string {
     const baseUrl = this.value('sepay.publicBaseUrl').replace(/\/$/, '');
     return `${baseUrl}/api/payments/sepay/checkout/${encodeURIComponent(topUpId)}`;
-  }
-
-  buildBankTransferInfo(input: {
-    amount: number;
-    transferContent: string;
-  }): SePayBankTransferInfo | null {
-    const bankCode = this.config.get<string>('sepay.bankCode', '').trim();
-    const accountNumber = this.config
-      .get<string>('sepay.accountNumber', '')
-      .trim();
-    if (!bankCode || !accountNumber) {
-      return null;
-    }
-
-    const bankName =
-      this.config.get<string>('sepay.bankName', '').trim() || bankCode;
-    const accountName = this.config.get<string>('sepay.accountName', '').trim();
-    const template =
-      this.config.get<string>('sepay.qrTemplate', 'compact').trim() ||
-      'compact';
-
-    const params = new URLSearchParams({
-      acc: accountNumber,
-      bank: bankCode,
-      amount: String(Math.round(input.amount)),
-      des: input.transferContent,
-      template,
-    });
-
-    return {
-      bankCode,
-      bankName,
-      bankLogoUrl: this.resolveBankLogoUrl(bankCode),
-      accountNumber,
-      accountName,
-      transferContent: input.transferContent,
-      qrCodeUrl: `https://qr.sepay.vn/img?${params.toString()}`,
-    };
   }
 
   async cancelOrder(invoiceNumber: string): Promise<void> {

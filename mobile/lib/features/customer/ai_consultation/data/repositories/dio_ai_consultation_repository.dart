@@ -8,10 +8,32 @@ import '../../domain/entities/ai_consultation_entities.dart';
 
 import '../../domain/repositories/ai_consultation_repository.dart';
 
-class DioAiConsultationRepository implements AiConsultationRepository {
+class DioAiConsultationRepository
+    implements AiConsultationRepository, AiConsultationHistoryRepository {
   final Dio _dio;
 
   DioAiConsultationRepository(this._dio);
+
+  @override
+  Future<String?> latestConversationId() async {
+    final response = await _dio.get(ApiEndpoints.aiConversations);
+    final items = ApiResponseParser.dataList(response);
+    final first = items.whereType<Map>().firstOrNull;
+    return first?['id']?.toString();
+  }
+
+  @override
+  Future<void> recordFeedback(
+    String conversationId,
+    String clientMessageId,
+    bool helpful,
+  ) async {
+    final response = await _dio.post(
+      '${ApiEndpoints.aiConversationMessages(conversationId)}/${Uri.encodeComponent(clientMessageId)}/feedback',
+      data: {'helpful': helpful},
+    );
+    ApiResponseParser.ensureSuccess(response);
+  }
 
   @override
   Future<AiConsultationReplyEntity> refreshRecommendations({
@@ -66,6 +88,9 @@ class DioAiConsultationRepository implements AiConsultationRepository {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   }) async {
     try {
       final response = await _dio.post(
@@ -73,6 +98,10 @@ class DioAiConsultationRepository implements AiConsultationRepository {
         data: {
           'clientMessageId': clientMessageId,
           'text': text.trim(),
+          if (customerAddressId != null) 'customerAddressId': customerAddressId,
+          if (sourceClientMessageId != null)
+            'sourceClientMessageId': sourceClientMessageId,
+          if (selectedServiceId != null) 'selectedServiceId': selectedServiceId,
           if (latitude != null) 'latitude': latitude,
           if (longitude != null) 'longitude': longitude,
           if (bookingType != null) 'bookingType': bookingType,

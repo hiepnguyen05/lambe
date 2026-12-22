@@ -14,9 +14,14 @@ import {
   IsDateString,
   IsEnum,
   IsIn,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
   MaxLength,
   MinLength,
   Matches,
@@ -90,9 +95,23 @@ export class InlineOrderAddressDto {
 }
 
 export class OrderQuoteDto {
-  @ApiProperty({ format: 'uuid' })
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(
+    (dto: OrderQuoteDto) =>
+      dto.providerServiceIds === undefined ||
+      dto.providerServiceId !== undefined,
+  )
   @IsUUID('4')
   providerServiceId: string;
+
+  @ApiPropertyOptional({ type: [String], minItems: 1, maxItems: 10 })
+  @ValidateIf((dto: OrderQuoteDto) => dto.providerServiceIds !== undefined)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  providerServiceIds?: string[];
 
   @ApiPropertyOptional({
     example: 'LAMBE30',
@@ -138,12 +157,29 @@ export class OrderQuoteDto {
   scheduledAt?: string;
 }
 
+class AiBookingSourceDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  conversationId: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  clientMessageId: string;
+}
+
 export class CreateOrderDto extends OrderQuoteDto {
   @ApiProperty({ description: 'Báo giá còn hạn từ POST /orders/quote.' })
   @IsString()
   @MinLength(100)
   @MaxLength(2000)
   quoteToken: string;
+
+  @ApiPropertyOptional({ type: AiBookingSourceDto })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AiBookingSourceDto)
+  aiBookingSource?: AiBookingSourceDto;
 
   @ApiPropertyOptional({ example: 'Nguyễn Văn A' })
   @Transform(trim)

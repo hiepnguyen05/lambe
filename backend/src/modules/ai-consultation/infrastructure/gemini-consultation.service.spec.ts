@@ -96,4 +96,78 @@ describe('GeminiConsultationService', () => {
     );
     expect(fetcher.mock.calls[0][1]?.body).not.toContain('an@example.com');
   });
+
+  it('includes anti-injection, medical safety, and catalog-aligned searchTerms guidance in systemInstruction', async () => {
+    process.env.GEMINI_ENABLED = 'true';
+    process.env.GEMINI_API_KEY = 'test-key';
+    process.env.GEMINI_WEB_SEARCH_ENABLED = 'false';
+    const fetcher = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('{}'));
+
+    await new GeminiConsultationService().analyze([
+      { role: 'user', text: 'Da nhạy cảm nên chăm sóc thế nào?' },
+    ]);
+
+    const body = JSON.parse(fetcher.mock.calls[0][1]?.body as string) as {
+      systemInstruction: { parts: { text: string }[] };
+    };
+    const instruction = body.systemInstruction.parts[0].text;
+    expect(instruction).toContain('bác sĩ');
+    expect(instruction).toContain('hướng dẫn hệ thống');
+    expect(instruction).toContain('RAPPORT');
+    expect(instruction).toContain('DISCOVERY');
+    expect(instruction).toContain('ADVISE');
+    expect(instruction).toContain('NUDGE_BOOKING');
+    expect(instruction).toContain('softNudge');
+  });
+
+  it('parses consultative stage and softNudge from Gemini JSON response', async () => {
+    process.env.GEMINI_ENABLED = 'true';
+    process.env.GEMINI_API_KEY = 'test-key';
+    process.env.GEMINI_MODEL = 'gemini-3.1-flash-lite';
+    process.env.GEMINI_WEB_SEARCH_ENABLED = 'false';
+
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      reply:
+                        'Mặt tròn và tóc dày rất hợp cắt layer nhẹ để tạo độ thoáng.',
+                      intent: 'CONSULTATION',
+                      stage: 'NUDGE_BOOKING',
+                      searchTerms: ['Cắt tóc nữ'],
+                      followUpQuestion: null,
+                      softNudge:
+                        'Nếu bạn muốn làm gọn kịp cuối tuần này, mình có thể tìm chuyên viên gần bạn nhé.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      new GeminiConsultationService().analyze([
+        { role: 'user', text: 'Mặt tròn tóc dày, cuối tuần mình đi tiệc' },
+      ]),
+    ).resolves.toEqual({
+      reply: 'Mặt tròn và tóc dày rất hợp cắt layer nhẹ để tạo độ thoáng.',
+      intent: 'CONSULTATION',
+      stage: 'NUDGE_BOOKING',
+      searchTerms: ['Cắt tóc nữ'],
+      followUpQuestion: null,
+      softNudge:
+        'Nếu bạn muốn làm gọn kịp cuối tuần này, mình có thể tìm chuyên viên gần bạn nhé.',
+    });
+  });
 });

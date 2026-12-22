@@ -52,13 +52,11 @@ describe('SePayPaymentGateway', () => {
   });
 
   it('loads order detail from the fixed authenticated API without following redirects', async () => {
-    const fetchMock = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: { order_status: 'CAPTURED' } }), {
-          status: 200,
-        }),
-      );
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: { order_status: 'CAPTURED' } }), {
+        status: 200,
+      }),
+    );
     try {
       await expect(gateway.getOrderDetail('LS123')).resolves.toEqual({
         data: { order_status: 'CAPTURED' },
@@ -69,8 +67,8 @@ describe('SePayPaymentGateway', () => {
           redirect: 'error',
           headers: expect.objectContaining({
             authorization: `Basic ${Buffer.from('SP-LIVE-example:merchant-key-for-checkout').toString('base64')}`,
-          }),
-          signal: expect.any(AbortSignal),
+          }) as unknown,
+          signal: expect.any(AbortSignal) as unknown,
         }),
       );
     } finally {
@@ -86,14 +84,12 @@ describe('SePayPaymentGateway', () => {
       customerId: 'user-id',
       topUpId: 'top-up-id',
     });
-    const fetchMock = jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(null, {
-          status: 302,
-          headers: { location: 'https://untrusted.example/checkout' },
-        }),
-      );
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://untrusted.example/checkout' },
+      }),
+    );
     try {
       await expect(
         gateway.resolveBankTransferInfo(checkout, {
@@ -153,42 +149,6 @@ describe('SePayPaymentGateway', () => {
       'signature',
     ]);
     expect(fields.signature).toBe(expectedSignature);
-  });
-
-  it('builds VietQR bank transfer info only when bankCode and accountNumber are configured', () => {
-    expect(
-      gateway.buildBankTransferInfo({
-        amount: 200000,
-        transferContent: 'LS123',
-      }),
-    ).toBeNull();
-
-    const bankGateway = new SePayPaymentGateway(
-      new ConfigService({
-        sepay: {
-          bankCode: 'MB',
-          bankName: 'MB Bank',
-          accountNumber: '0901234567',
-          accountName: 'CONG TY LAMBE',
-          qrTemplate: 'compact',
-        },
-      }),
-    );
-
-    const info = bankGateway.buildBankTransferInfo({
-      amount: 200000,
-      transferContent: 'LS123',
-    });
-    expect(info).toEqual({
-      bankCode: 'MB',
-      bankName: 'MB Bank',
-      bankLogoUrl: 'https://my.sepay.vn/assets/images/banklogo/mb-icon.png',
-      accountNumber: '0901234567',
-      accountName: 'CONG TY LAMBE',
-      transferContent: 'LS123',
-      qrCodeUrl:
-        'https://qr.sepay.vn/img?acc=0901234567&bank=MB&amount=200000&des=LS123&template=compact',
-    });
   });
 
   it('extracts qr.sepay.vn and vietqr.app image URL and bank details from SePay checkout HTML', () => {

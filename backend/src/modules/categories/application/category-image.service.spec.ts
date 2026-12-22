@@ -83,6 +83,30 @@ describe('CategoryImageService', () => {
     );
   });
 
+  it('keeps the committed cover when cache invalidation fails', async () => {
+    const {
+      categoryImageService,
+      serviceCategory,
+      mediaStorage,
+      cache,
+      auditLog,
+    } = createCategoriesTestContext();
+    const cacheError = new Error('cache unavailable');
+    cache.delete.mockRejectedValueOnce(cacheError);
+
+    await expect(
+      categoryImageService.uploadCover(
+        BASE_CATEGORY.id,
+        Buffer.from('image'),
+        CATEGORY_ACTOR.id,
+      ),
+    ).rejects.toBe(cacheError);
+
+    expect(serviceCategory.updateMany).toHaveBeenCalledTimes(1);
+    expect(auditLog.create).toHaveBeenCalledTimes(1);
+    expect(mediaStorage.deleteImage).not.toHaveBeenCalled();
+  });
+
   it('removes a managed cover and its cloud asset', async () => {
     const { categoryImageService, serviceCategory, mediaStorage } =
       createCategoriesTestContext();

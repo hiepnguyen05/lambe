@@ -125,7 +125,7 @@ class MapMotionPath {
         path.add(vertex);
       }
     }
-    if (_approxMeters(path.last, end) > 0.5) {
+    if (path.last != end) {
       path.add(end);
     }
     return path.length >= 2 ? path : [start, end];
@@ -216,19 +216,34 @@ class AdaptiveMotionDuration {
 
   double _emaIntervalMs = defaultMs.toDouble();
   DateTime? _lastUpdateAt;
+  bool _hasMeasuredInterval = false;
 
   Duration nextDuration(DateTime now) {
     final previous = _lastUpdateAt;
+    if (previous != null && !now.isAfter(previous)) {
+      return _duration;
+    }
     _lastUpdateAt = now;
 
     if (previous != null) {
       final elapsedMs = now.difference(previous).inMilliseconds;
-      // Chỉ cập nhật EMA với khoảng thời gian GPS hợp lý (0.5s – 30s)
-      if (elapsedMs >= 500 && elapsedMs <= 30000) {
-        _emaIntervalMs = 0.35 * elapsedMs + 0.65 * _emaIntervalMs;
+      // Chỉ cập nhật EMA với khoảng thời gian GPS hợp lý (0.5s – 20s)
+      if (elapsedMs >= 500 && elapsedMs <= 20000) {
+        _emaIntervalMs = _hasMeasuredInterval
+            ? 0.5 * elapsedMs + 0.5 * _emaIntervalMs
+            : elapsedMs.toDouble();
+        _hasMeasuredInterval = true;
+      } else if (elapsedMs > 20000) {
+        // A GPS outage is not a normal sampling interval.
+        _emaIntervalMs = defaultMs.toDouble();
+        _hasMeasuredInterval = false;
       }
     }
 
+    return _duration;
+  }
+
+  Duration get _duration {
     final targetMs = (_emaIntervalMs * 1.15).round().clamp(minMs, maxMs);
     return Duration(milliseconds: targetMs);
   }
@@ -236,5 +251,6 @@ class AdaptiveMotionDuration {
   void reset() {
     _emaIntervalMs = defaultMs.toDouble();
     _lastUpdateAt = null;
+    _hasMeasuredInterval = false;
   }
 }

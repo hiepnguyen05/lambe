@@ -7,7 +7,10 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { ProviderDiscoveryService } from '../../../discovery/application/provider-discovery.service';
+import { PublicProviderProfileService } from '../../../discovery/application/public-provider-profile.service';
 import { ProviderDiscoveryController } from '../../../discovery/controllers/provider-discovery.controller';
+import { OrderBookingService } from '../../application/booking/order-booking.service';
+import { OrderQueryService } from '../../application/order-query.service';
 import { OrdersService } from '../../application/orders.service';
 import { OrderCancellationService } from '../../application/cancellation/order-cancellation.service';
 import { OrderReviewService } from '../../application/reviews/order-review.service';
@@ -40,9 +43,12 @@ describe('booking OpenAPI contract', () => {
       ],
       providers: [
         { provide: OrdersService, useValue: {} },
+        { provide: OrderBookingService, useValue: {} },
+        { provide: OrderQueryService, useValue: {} },
         { provide: BookingAvailabilityService, useValue: {} },
         { provide: OrderRescheduleService, useValue: {} },
         { provide: ProviderDiscoveryService, useValue: {} },
+        { provide: PublicProviderProfileService, useValue: {} },
         { provide: OrderCancellationService, useValue: {} },
         { provide: OrderReviewService, useValue: {} },
         { provide: OrderEvidenceService, useValue: {} },
@@ -66,23 +72,16 @@ describe('booking OpenAPI contract', () => {
   });
   afterAll(async () => app?.close());
 
-  it('documents scoped public member reviews, bounded pagination and review creation conflicts', () => {
-    const member =
-      document.paths['/api/providers/{providerId}/members/{memberId}/reviews']
-        .get!;
-    expect(member.responses).toHaveProperty('200');
-    expect(member.responses).toHaveProperty('400');
-    expect(member.responses).toHaveProperty('404');
-    expect(member.parameters).toEqual(
+  it('documents public provider reviews, bounded pagination and review creation conflicts', () => {
+    const reviews = document.paths['/api/providers/{id}/reviews'].get!;
+    expect(reviews.responses).toHaveProperty('200');
+    expect(reviews.responses).toHaveProperty('400');
+    expect(reviews.responses).toHaveProperty('404');
+    expect(reviews.parameters).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           in: 'path',
-          name: 'providerId',
-          required: true,
-        }),
-        expect.objectContaining({
-          in: 'path',
-          name: 'memberId',
+          name: 'id',
           required: true,
         }),
         expect.objectContaining({ in: 'query', name: 'limit' }),

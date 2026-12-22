@@ -23,6 +23,7 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../../auth/types/authenticated-user.type';
 import { ProviderDiscoveryService } from '../application/provider-discovery.service';
+import { PublicProviderProfileService } from '../application/public-provider-profile.service';
 import {
   NearbyProvidersDto,
   ProviderSearchDto,
@@ -32,7 +33,10 @@ import {
 @ApiTags('Provider Discovery')
 @Controller()
 export class ProviderDiscoveryController {
-  constructor(private readonly discovery: ProviderDiscoveryService) {}
+  constructor(
+    private readonly discovery: ProviderDiscoveryService,
+    private readonly publicProfiles: PublicProviderProfileService,
+  ) {}
 
   @Post('discovery/providers/search')
   @HttpCode(200)
@@ -107,6 +111,6 @@ export class ProviderDiscoveryController {
   })
   @ApiNotFoundError('Nhà cung cấp')
   findPublicProfile(@Param() params: PublicProviderParamDto) {
-    return this.discovery.findPublicProfile(params.id);
+    return this.publicProfiles.findPublicProfile(params.id);
   }
 }

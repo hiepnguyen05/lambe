@@ -3,7 +3,7 @@ import { ROUTES } from '../../../../app/routes';
 import {
   PanelLeftClose, PanelLeftOpen, LayoutDashboard,
   Users, Sparkles, Flower2,
-  Settings, LogOut, Grid, FileCheck, ClipboardList, ListChecks, TicketPercent, UserCog
+  Settings, LogOut, Grid, FileCheck, ClipboardList, ListChecks, TicketPercent, UserCog, Wallet
 } from 'lucide-react';
 import { useAdminAuth } from '../../hooks/auth/useAdminAuth';
 import { usePendingProviderApplicationCount } from '../../hooks/providers/useProviderApplications';
@@ -39,6 +39,7 @@ const navSections = [
       { id: "categories", label: "Quản lý danh mục", icon: Grid, path: ROUTES.ADMIN.CATEGORIES, feature: 'catalog' as AdminFeature },
       { id: "services", label: "Dịch vụ & Bảng giá", icon: Flower2, path: ROUTES.ADMIN.SERVICES, feature: 'catalog' as AdminFeature },
       { id: "vouchers", label: "Voucher nền tảng", icon: TicketPercent, path: ROUTES.ADMIN.VOUCHERS, feature: 'vouchers' as AdminFeature },
+      { id: "payments", label: "Thanh toán & Nạp tiền", icon: Wallet, path: ROUTES.ADMIN.PAYMENTS, feature: 'payments' as AdminFeature },
     ]
   },
   {

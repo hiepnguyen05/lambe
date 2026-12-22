@@ -13,5 +13,3 @@ export class ResolveOrderOperationalAlertDto {
   @MaxLength(1000)
   resolutionNote: string;
 }
-
-export class CancelStaleOrderDto extends ResolveOrderOperationalAlertDto {}

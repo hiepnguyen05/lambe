@@ -8,59 +8,56 @@ interface AppDownloadSectionProps {
 
 export function AppDownloadSection({ onOpenDownload }: AppDownloadSectionProps) {
   return (
-    <section className="border-y border-surface-variant/60 bg-white py-16 sm:py-24">
+    <section className="border-t border-slate-200/80 bg-white py-16 sm:py-20">
       <div className="landing-container">
-        <div className="grid items-center gap-10 rounded-3xl border border-brand-100 bg-gradient-to-br from-brand-50/90 via-surface to-secondary-fixed/25 p-6 sm:p-10 lg:grid-cols-12 lg:p-12">
-          <div className="lg:col-span-7">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-bold text-primary shadow-sm">
-              <Smartphone className="h-3.5 w-3.5" />
-              <span>1 ứng dụng cho cả Khách hàng &amp; Chuyên gia</span>
-            </span>
-
-            <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
-              Sẵn sàng trải nghiệm làm đẹp tận nơi chuẩn mực?
+        <div className="grid items-center gap-8 rounded-2xl border border-slate-200/80 bg-slate-50 p-6 sm:p-10 lg:grid-cols-12">
+          <div className="lg:col-span-8">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#0f766e]">
+              Ứng dụng di động Lambe
+            </p>
+            <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              Một ứng dụng duy nhất cho Khách hàng và Chuyên gia
             </h2>
-
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-              Tải ứng dụng Lambe để khám phá chuyên gia gần nhà, nhận gợi ý từ Trợ lý AI
-              và đặt lịch chỉ trong vài chạm — hoàn toàn miễn phí, không thu phí đặt cọc.
+            <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-slate-600">
+              Cài đặt Lambe để tìm chuyên gia gần nhà, nhận tư vấn từ Trợ lý AI và quản lý
+              lịch hẹn minh bạch — không thu phí đặt cọc trước.
             </p>
 
-            <ul className="mt-6 grid gap-2.5 text-sm text-slate-700 sm:grid-cols-2">
+            <ul className="mt-5 grid gap-2 text-xs font-medium text-slate-600 sm:grid-cols-2">
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-container" />
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0f766e]" />
                 <span>Đăng nhập SĐT OTP / Google / Facebook</span>
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-container" />
-                <span>Trợ lý AI tư vấn &amp; gợi ý dịch vụ</span>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0f766e]" />
+                <span>Trợ lý AI gợi ý dịch vụ theo giá thực</span>
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-container" />
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0f766e]" />
                 <span>Chat trực tiếp &amp; theo dõi GPS Live</span>
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-primary-container" />
-                <span>Hỗ trợ đăng ký Chuyên gia ngay trên app</span>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0f766e]" />
+                <span>Đăng ký đối tác cá nhân ngay trên app</span>
               </li>
             </ul>
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-6 flex flex-wrap gap-3">
               {LANDING_CONFIG.androidDownloadUrl ? (
                 <button
                   type="button"
                   onClick={() => openSafeExternalUrl(LANDING_CONFIG.androidDownloadUrl)}
-                  className="inline-flex items-center gap-2.5 rounded-2xl bg-on-surface px-5 py-3.5 text-sm font-bold text-white shadow-elevated transition-colors hover:bg-slate-800"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0f766e] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0d635c]"
                 >
-                  <Smartphone className="h-4 w-4 text-primary-fixed" />
+                  <Smartphone className="h-4 w-4" />
                   <span>Tải cho Android</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-slate-300" />
+                  <ExternalLink className="h-3.5 w-3.5 text-teal-100" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => onOpenDownload('customer')}
-                  className="inline-flex items-center gap-2.5 rounded-2xl bg-primary px-6 py-3.5 text-sm font-bold text-white shadow-elevated transition-colors hover:bg-primary-container"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0f766e] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0d635c]"
                 >
                   <Smartphone className="h-4 w-4" />
                   <span>Tải ứng dụng Lambe</span>
@@ -71,9 +68,9 @@ export function AppDownloadSection({ onOpenDownload }: AppDownloadSectionProps) 
                 <button
                   type="button"
                   onClick={() => openSafeExternalUrl(LANDING_CONFIG.iosDownloadUrl)}
-                  className="inline-flex items-center gap-2.5 rounded-2xl border border-slate-300 bg-white px-5 py-3.5 text-sm font-bold text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
                 >
-                  <Smartphone className="h-4 w-4 text-primary" />
+                  <Smartphone className="h-4 w-4 text-[#0f766e]" />
                   <span>Tải trên App Store</span>
                   <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
                 </button>
@@ -81,7 +78,7 @@ export function AppDownloadSection({ onOpenDownload }: AppDownloadSectionProps) 
                 <button
                   type="button"
                   onClick={() => onOpenDownload('provider')}
-                  className="inline-flex items-center gap-2.5 rounded-2xl border border-primary/25 bg-white px-5 py-3.5 text-sm font-bold text-primary transition-colors hover:bg-brand-50"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
                 >
                   <span>Hướng dẫn đăng ký Chuyên gia</span>
                 </button>
@@ -89,24 +86,23 @@ export function AppDownloadSection({ onOpenDownload }: AppDownloadSectionProps) 
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="mx-auto max-w-sm rounded-3xl border border-surface-variant/70 bg-white p-6 text-center shadow-elevated">
-              <div className="mx-auto flex h-36 w-36 flex-col items-center justify-center rounded-3xl border border-brand-100 bg-brand-50/70 text-primary">
-                <QrCode className="h-24 w-24 stroke-[1.4]" />
+          <div className="lg:col-span-4">
+            <div className="rounded-xl border border-slate-200/80 bg-white p-5 text-center shadow-xs">
+              <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-[#0f766e]">
+                <QrCode className="h-20 w-20 stroke-[1.4]" />
               </div>
-              <p className="mt-4 text-sm font-bold text-on-surface">
-                Quét mã để mở liên kết ứng dụng
+              <p className="mt-3.5 text-sm font-semibold text-slate-900">
+                Quét mã mở ứng dụng
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                Hỗ trợ trải nghiệm mượt mà trên Flutter Mobile cho Khách hàng và Chuyên
-                gia cá nhân.
+              <p className="mt-1 text-xs text-slate-500">
+                Hỗ trợ trải nghiệm Flutter Mobile cho Khách hàng &amp; Chuyên gia.
               </p>
               <button
                 type="button"
                 onClick={() => onOpenDownload('customer')}
-                className="mt-4 w-full rounded-xl bg-brand-50 py-2.5 text-xs font-bold text-primary transition-colors hover:bg-brand-100"
+                className="mt-3.5 w-full rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-[#0f766e] hover:bg-teal-50 hover:text-[#0f766e]"
               >
-                Xem chi tiết cài đặt &amp; hỗ trợ
+                Xem hướng dẫn cài đặt
               </button>
             </div>
           </div>

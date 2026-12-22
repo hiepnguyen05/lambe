@@ -185,7 +185,12 @@ export class ServicesQueryService {
     }
 
     const reviewWhere: Prisma.OrderReviewWhereInput = {
-      order: { providerService: { serviceId: service.id } },
+      order: {
+        OR: [
+          { providerService: { serviceId: service.id } },
+          { items: { some: { serviceId: service.id } } },
+        ],
+      },
     };
     const [summaries, recentReviews] = await Promise.all([
       this.loadServiceReviewSummaries([service.id]),
@@ -239,7 +244,12 @@ export class ServicesQueryService {
 
     const safeLimit = Math.min(50, Math.max(1, limit || 20));
     const baseWhere: Prisma.OrderReviewWhereInput = {
-      order: { providerService: { serviceId: service.id } },
+      order: {
+        OR: [
+          { providerService: { serviceId: service.id } },
+          { items: { some: { serviceId: service.id } } },
+        ],
+      },
     };
 
     let boundary: { id: string; createdAt: Date } | null = null;

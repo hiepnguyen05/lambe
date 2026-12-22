@@ -22,6 +22,7 @@ describe('booking eligibility', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 'address', ...point }),
       },
       providerService: {
+        findMany: jest.fn(),
         findFirst: jest.fn().mockResolvedValue({
           id: 'service',
           providerId: provider.id,
@@ -64,6 +65,69 @@ describe('booking eligibility', () => {
     scheduledAt: '2026-10-12T14:00:00+07:00',
   };
 
+  it('calculates a mixed-category basket from one provider and rejects different providers', async () => {
+    const { service, prisma, provider } = context();
+    const one = {
+      id: 'service',
+      providerId: provider.id,
+      serviceId: 's1',
+      provider,
+      priceAmount: 100_000,
+      durationMinutes: 30,
+      service: {
+        name: 'Cắt',
+        categoryId: 'hair',
+        currencyCode: 'VND',
+        minPriceAmount: 80_000,
+      },
+    };
+    const two = {
+      ...one,
+      id: 'service2',
+      serviceId: 's2',
+      priceAmount: 150_000,
+      durationMinutes: 45,
+      service: { ...one.service, name: 'Sơn móng', categoryId: 'nail' },
+    };
+    prisma.providerService.findMany.mockResolvedValue([one, two]);
+    const prepared = await service.prepare('customer', {
+      ...dto,
+      providerServiceIds: ['service2', 'service'],
+    });
+    expect(prepared.servicePriceAmount).toBe(250_000);
+    expect(prepared.durationMinutes).toBe(75);
+    expect(prepared.items).toHaveLength(2);
+    expect(
+      prepared.expectedEndAt.getTime() - prepared.serviceTime.getTime(),
+    ).toBe(75 * 60_000);
+    prisma.providerService.findMany.mockResolvedValue([
+      one,
+      { ...two, providerId: 'other' },
+    ]);
+    await expect(
+      service.prepare('customer', {
+        ...dto,
+        providerServiceIds: ['service', 'service2'],
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('rechecks live position even when an ASAP position snapshot was captured earlier', async () => {
+    const { service, locations, prisma } = context();
+    const snapshot = await service.captureOrigin(
+      { providerServiceId: 'service', bookingType: 'ASAP' },
+      'provider',
+    );
+    locations.getPosition.mockResolvedValue(null);
+    await expect(
+      service.prepare(
+        'customer',
+        { ...dto, bookingType: 'ASAP', scheduledAt: undefined },
+        { tx: prisma as never, originSnapshot: snapshot },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PROVIDER_OFFLINE' } });
+  });
+
   it('allows a future booking while the provider is offline', async () => {
     const { service, locations } = context();
     locations.getPosition.mockResolvedValue(null);
@@ -72,16 +136,19 @@ describe('booking eligibility', () => {
   });
   it('allows an inactive offering only when rechecking an existing order', async () => {
     const { service, prisma } = context();
-    await service.prepare('customer', dto, undefined, 'existing-order', {
-      durationMinutes: 60,
-      commissionAmount: 10000,
-      address: {
-        id: 'address',
-        latitude: point.latitude,
-        longitude: point.longitude,
-        label: 'Nhà',
-        addressLine: 'Hà Nội',
-      } as never,
+    await service.prepare('customer', dto, {
+      excludeOrderId: 'existing-order',
+      snapshot: {
+        durationMinutes: 60,
+        commissionAmount: 10000,
+        address: {
+          id: 'address',
+          latitude: point.latitude,
+          longitude: point.longitude,
+          label: 'Nhà',
+          addressLine: 'Hà Nội',
+        } as never,
+      },
     });
     const queries = prisma.providerService.findFirst.mock
       .calls as unknown as Array<[{ where: { status: unknown } }]>;
@@ -218,11 +285,7 @@ describe('booking eligibility', () => {
           customerAddressId: 'address',
           bookingType: 'ASAP',
         },
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        staleOrigin,
+        { originSnapshot: staleOrigin },
       ),
     ).rejects.toBeInstanceOf(ConflictException);
   });

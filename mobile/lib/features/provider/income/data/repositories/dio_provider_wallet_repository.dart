@@ -7,12 +7,56 @@ import 'package:mobile/core/network/network_exceptions.dart';
 import '../../domain/entities/topup_response_entity.dart';
 import '../../domain/entities/wallet_entity.dart';
 import '../../domain/entities/wallet_transaction_entity.dart';
+import '../../domain/entities/wallet_incident_entity.dart';
 import '../../domain/repositories/provider_wallet_repository.dart';
 
 class DioProviderWalletRepository implements ProviderWalletRepository {
   final Dio _dio;
 
   DioProviderWalletRepository(this._dio);
+
+  @override
+  Future<List<TopUpResponseEntity>> getTopUps({int limit = 50}) async {
+    final response = await _dio.get(
+      '${ApiEndpoints.providerWallet}/top-ups',
+      queryParameters: {'limit': limit},
+    );
+    return ApiResponseParser.dataList(response)
+        .map(
+          (json) => TopUpResponseEntity.fromJson(json as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
+  @override
+  Future<TopUpResponseEntity> requestReconcile(String id) async {
+    final response = await _dio.post(
+      '${ApiEndpoints.providerTopUpDetail(id)}/reconcile',
+    );
+    return TopUpResponseEntity.fromJson(ApiResponseParser.dataMap(response));
+  }
+
+  @override
+  Future<WalletIncidentEntity> reportIncident(String id, {String? note}) async {
+    final response = await _dio.post(
+      '${ApiEndpoints.providerTopUpDetail(id)}/incidents',
+      data: {if (note != null) 'note': note},
+    );
+    return WalletIncidentEntity.fromJson(ApiResponseParser.dataMap(response));
+  }
+
+  @override
+  Future<List<WalletIncidentEntity>> getIncidents({int page = 1}) async {
+    final response = await _dio.get(
+      '${ApiEndpoints.providerWallet}/incidents',
+      queryParameters: {'page': page, 'limit': 50},
+    );
+    return ApiResponseParser.dataList(response)
+        .map(
+          (json) => WalletIncidentEntity.fromJson(json as Map<String, dynamic>),
+        )
+        .toList();
+  }
 
   @override
   Future<WalletEntity> getWalletBalance({CancelToken? cancelToken}) async {

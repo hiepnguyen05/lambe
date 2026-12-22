@@ -15,6 +15,7 @@ import { PrismaService } from '../../../infrastructure/persistence/postgres/pris
 import { calculateDistanceKm } from '../../../common/utils/distance.util';
 import type { OrderQuoteDto } from '../dto/order.dto';
 import { resolveOrderTime } from '../domain/order-time.policy';
+import { bookingIds } from '../domain/booking-basket.policy';
 import {
   assessSlot,
   suggestSlots,
@@ -95,7 +96,10 @@ export class OrderEligibilityService {
     customerId: string,
     dto: Pick<
       OrderQuoteDto,
-      'providerServiceId' | 'customerAddressId' | 'inlineAddress'
+      | 'providerServiceId'
+      | 'providerServiceIds'
+      | 'customerAddressId'
+      | 'inlineAddress'
     >,
     tx: Prisma.TransactionClient = this.prisma,
     snapshotAddress?: AddressSnapshot,
@@ -129,11 +133,13 @@ export class OrderEligibilityService {
             where: { id: dto.customerAddressId, userId: customerId },
             select: addressSelect,
           }));
-    const providerServicePromise = tx.providerService.findFirst({
+    const ids = bookingIds(dto.providerServiceId, dto.providerServiceIds);
+    const offeringQuery = {
       where: {
-        id: dto.providerServiceId,
+        id: ids[0],
         status: allowInactive ? { in: ['ACTIVE', 'INACTIVE'] } : 'ACTIVE',
         provider: {
+          providerType: 'INDIVIDUAL',
           status: 'ACTIVE',
           setupCompletedAt: { not: null },
           user: { status: 'ACTIVE' },
@@ -150,6 +156,7 @@ export class OrderEligibilityService {
         service: {
           select: {
             id: true,
+            categoryId: true,
             iconUrl: true,
             coverImageUrl: true,
             category: { select: { code: true, iconUrl: true } },
@@ -174,42 +181,104 @@ export class OrderEligibilityService {
           },
         },
       },
-    });
+    } satisfies Prisma.ProviderServiceFindFirstArgs;
+    const offeringsPromise =
+      ids.length === 1
+        ? tx.providerService
+            .findFirst(offeringQuery)
+            .then((item) => (item ? [item] : []))
+        : tx.providerService.findMany({
+            ...offeringQuery,
+            where: { ...offeringQuery.where, id: { in: ids } },
+            orderBy: { id: 'asc' },
+          });
     // Quote/availability reads use separate pooled connections; booking writes
     // still recheck both values inside the transaction after taking locks.
-    const [address, providerService] = await Promise.all([
+    const [address, offerings] = await Promise.all([
       addressPromise,
-      providerServicePromise,
+      offeringsPromise,
     ]);
     if (!address)
       throw new NotFoundException('Không tìm thấy địa chỉ của khách hàng.');
-    if (!providerService)
+    const providerService = offerings[0];
+    if (!providerService || offerings.length !== ids.length)
       throw new NotFoundException(
         'Không tìm thấy dịch vụ đang hoạt động của nhà cung cấp.',
       );
     if (providerService.provider.userId === customerId)
       throw new BadRequestException('Không thể tự đặt dịch vụ của mình.');
-    const durationMinutes =
-      providerService.durationMinutes ??
-      providerService.service.defaultDurationMinutes ??
-      60;
-    const commissionAmount = calculateCommission(providerService.priceAmount);
-    return { address, providerService, durationMinutes, commissionAmount };
+    if (
+      offerings.some(
+        (item) =>
+          item.providerId !== providerService.providerId ||
+          item.service.currencyCode !== providerService.service.currencyCode,
+      )
+    )
+      throw new BadRequestException(
+        'Các dịch vụ phải cùng thợ và cùng loại tiền.',
+      );
+    const items = offerings.map((item) => ({
+      providerServiceId: item.id,
+      serviceId: item.serviceId,
+      categoryId: item.service.categoryId,
+      serviceName: item.service.name,
+      priceAmount: item.priceAmount,
+      durationMinutes:
+        item.durationMinutes ?? item.service.defaultDurationMinutes ?? 60,
+      currencyCode: item.service.currencyCode,
+    }));
+    const servicePriceAmount = items.reduce(
+      (sum, item) => sum + item.priceAmount,
+      0,
+    );
+    const durationMinutes = items.reduce(
+      (sum, item) => sum + item.durationMinutes,
+      0,
+    );
+    const serviceFloorAmount = offerings.reduce(
+      (sum, item) => sum + item.service.minPriceAmount,
+      0,
+    );
+    const voucherItems = offerings.map((item) => ({
+      serviceId: item.serviceId,
+      priceAmount: item.priceAmount,
+      floorAmount: item.service.minPriceAmount,
+    }));
+    const commissionAmount = calculateCommission(servicePriceAmount);
+    return {
+      address,
+      providerService,
+      items,
+      voucherItems,
+      servicePriceAmount,
+      serviceFloorAmount,
+      durationMinutes,
+      commissionAmount,
+    };
   }
 
   async prepare(
     customerId: string,
     dto: OrderQuoteDto,
-    tx: Prisma.TransactionClient = this.prisma,
-    excludeOrderId?: string,
-    snapshot?: {
-      durationMinutes: number;
-      commissionAmount: number;
-      address: AddressSnapshot;
-    },
-    commissionAmountOverride?: number,
-    originSnapshot?: OrderOriginSnapshot,
+    options: {
+      tx?: Prisma.TransactionClient;
+      excludeOrderId?: string;
+      snapshot?: {
+        durationMinutes: number;
+        commissionAmount: number;
+        address: AddressSnapshot;
+      };
+      commissionAmountOverride?: number;
+      originSnapshot?: OrderOriginSnapshot;
+    } = {},
   ) {
+    const {
+      tx = this.prisma,
+      excludeOrderId,
+      snapshot,
+      commissionAmountOverride,
+      originSnapshot,
+    } = options;
     const loaded = await this.load(
       customerId,
       dto,
@@ -312,11 +381,14 @@ export class OrderEligibilityService {
       expectedEndAt: new Date(serviceTime.getTime() + durationMinutes * MINUTE),
       distanceKm: Math.round(distanceKm * 10) / 10,
       travelOrigin: origin,
-      servicePriceAmount: providerService.priceAmount,
+      items: loaded.items,
+      voucherItems: loaded.voucherItems,
+      serviceFloorAmount: loaded.serviceFloorAmount,
+      servicePriceAmount: loaded.servicePriceAmount,
       travelDistanceKm,
       distanceSource: 'CONSERVATIVE_DISTANCE' as const,
       travelFeeAmount,
-      totalAmount: providerService.priceAmount + travelFeeAmount,
+      totalAmount: loaded.servicePriceAmount + travelFeeAmount,
       commissionRateBps: DEFAULT_COMMISSION_RATE_BPS,
       available,
       reason,
@@ -407,10 +479,12 @@ export class OrderEligibilityService {
       (snapshot.providerId !== provider.id ||
         snapshot.observedAt < Date.now() - 30_000)
     )
-      throw new ConflictException('Vị trí không còn hợp lệ. Vui lòng lấy báo giá mới.');
+      throw new ConflictException(
+        'Vị trí không còn hợp lệ. Vui lòng lấy báo giá mới.',
+      );
     const origin =
       type === BookingType.ASAP
-        ? (snapshot ?? (await this.locations.getPosition(provider.id)))
+        ? await this.locations.getPosition(provider.id)
         : provider.serviceAreaLatitude !== null &&
             provider.serviceAreaLongitude !== null
           ? {

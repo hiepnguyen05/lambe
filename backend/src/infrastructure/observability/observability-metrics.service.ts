@@ -41,6 +41,8 @@ export const OPERATIONAL_EVENT_LABELS = {
     'OUT_OF_SCOPE',
   ],
   'ai.cta': ['offered', 'selected'],
+  'ai.booking': ['ASAP', 'SCHEDULED'],
+  'ai.quality': ['degraded', 'providers_recommended'],
   'tracking.gps': ['accepted', 'stale', 'out-of-order'],
 } as const;
 type OperationalEvent = keyof typeof OPERATIONAL_EVENT_LABELS;

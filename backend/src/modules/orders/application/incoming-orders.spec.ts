@@ -1,15 +1,14 @@
-import { OrdersService } from './orders.service';
+import type { Prisma } from '@prisma/client';
+import { OrderQueryService } from './order-query.service';
 
 describe('incoming provider orders', () => {
-  const findMany = jest.fn();
-  const service = new OrdersService(
-    { serviceOrder: { findMany } } as never,
-    undefined!,
-    undefined!,
-    undefined!,
-    undefined!,
-    undefined!,
-  );
+  const findMany = jest.fn<
+    Promise<{ id: string }[]>,
+    [Prisma.ServiceOrderFindManyArgs]
+  >();
+  const service = new OrderQueryService({
+    serviceOrder: { findMany },
+  } as never);
 
   it('reads one live order owned by the worker and limits the projection', async () => {
     findMany.mockResolvedValue([]);
@@ -21,12 +20,24 @@ describe('incoming provider orders', () => {
       id: 'order',
       provider: { userId: 'worker' },
       status: 'PENDING_PROVIDER',
-      providerResponseDeadlineAt: { gt: expect.any(Date) },
+      providerResponseDeadlineAt: { gt: expect.any(Date) as unknown },
     });
     expect(query.take).toBe(1);
-    expect(query.select.customer).toEqual({ select: { fullName: true } });
+    expect(query.select?.customer).toEqual({ select: { fullName: true } });
+    expect(query.select).toMatchObject({
+      scheduledAt: true,
+      expectedStartAt: true,
+      expectedEndAt: true,
+      addressWardName: true,
+      addressDistrictName: true,
+      addressProvinceName: true,
+      travelDistanceKm: true,
+    });
     for (const field of [
       'addressLine',
+      'addressStreetLine',
+      'addressLatitude',
+      'addressLongitude',
       'customerNote',
       'contactPhone',
       'statusHistory',
@@ -48,7 +59,7 @@ describe('incoming provider orders', () => {
     const page = await service.findIncomingOrders('worker', {
       cursor: 'previous',
     });
-    expect(findMany.mock.lastCall![0].where.id).toEqual({ gt: 'previous' });
+    expect(findMany.mock.lastCall![0].where?.id).toEqual({ gt: 'previous' });
     expect(page.data).toHaveLength(10);
     expect(page.meta.nextCursor).toBe('9');
   });

@@ -116,6 +116,7 @@ export class AiMessageProcessingService {
     claim: AiProcessingClaim,
     result: AiConsultationResult,
   ): Promise<void> {
+    const storedResult = result as unknown as Prisma.InputJsonValue;
     await this.prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
         Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ai:${userId}`}, 0))::text AS locked`,
@@ -130,7 +131,7 @@ export class AiMessageProcessingService {
           },
         },
         data: {
-          result: result as unknown as Prisma.InputJsonValue,
+          result: storedResult,
           processingToken: null,
           processingStartedAt: null,
         },
@@ -145,7 +146,7 @@ export class AiMessageProcessingService {
           conversationId,
           role: 'assistant',
           text: result.reply,
-          result: result as unknown as Prisma.InputJsonValue,
+          result: storedResult,
         },
       });
       await transaction.aiConversation.update({

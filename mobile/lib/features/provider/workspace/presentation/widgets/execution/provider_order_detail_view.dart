@@ -6,6 +6,7 @@ import 'package:mobile/features/customer/orders/presentation/widgets/detail/cust
 import 'package:mobile/features/customer/orders/presentation/widgets/detail/order_status_timeline.dart';
 import 'package:mobile/features/shared/order_add_ons/domain/add_on_order.dart';
 import 'package:mobile/features/shared/order_add_ons/domain/order_add_on.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
 
 import 'provider_order_customer_section.dart';
 import 'provider_order_evidence_card.dart';
@@ -85,6 +86,8 @@ class ProviderOrderDetailView extends StatelessWidget {
       status: status,
       rejectionReason: order['rejectionReason']?.toString(),
       serviceName: order['serviceName']?.toString() ?? 'Dịch vụ làm đẹp',
+      serviceIconUrl: order['serviceIconUrl']?.toString(),
+      serviceItems: parseOrderServiceItems(order['items']),
       servicePriceAmount: servicePrice,
       travelFeeAmount: (order['travelFeeAmount'] as num?)?.toInt() ?? 0,
       travelDistanceKm: (order['travelDistanceKm'] as num?)?.toDouble(),

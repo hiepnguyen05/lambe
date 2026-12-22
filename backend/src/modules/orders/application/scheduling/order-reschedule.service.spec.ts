@@ -62,7 +62,11 @@ describe('order reschedule decisions', () => {
             Promise.resolve({ ...proposal, ...args.data }),
           ),
       },
-      orderNotification: { create: jest.fn() },
+      orderNotification: {
+        create: jest
+          .fn()
+          .mockResolvedValue({ id: 'notice', userId: 'customer' }),
+      },
     };
     const prisma = {
       $transaction: jest.fn((work: (t: typeof tx) => unknown) => work(tx)),
@@ -76,7 +80,7 @@ describe('order reschedule decisions', () => {
       prisma as never,
       calendar as never,
       audit as never,
-      {} as never,
+      { publishNow: jest.fn() } as never,
     );
     return { service, tx, calendar };
   }

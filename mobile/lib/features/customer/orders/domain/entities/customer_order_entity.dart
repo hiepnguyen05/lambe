@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
 import 'package:mobile/features/shared/payment_dispute/domain/payment_dispute_order.dart';
 import 'package:mobile/features/shared/order_add_ons/domain/add_on_order.dart';
 import 'package:mobile/features/shared/order_reschedule/domain/order_reschedule.dart';
@@ -12,6 +13,7 @@ class CustomerOrderEntity extends Equatable {
   final String? rejectionReason;
   final String paymentMethod;
   final String serviceName;
+  final List<OrderServiceItem> serviceItems;
   final String? serviceIconUrl;
   final int servicePriceAmount;
   final int travelFeeAmount;
@@ -57,6 +59,7 @@ class CustomerOrderEntity extends Equatable {
     this.rejectionReason,
     this.paymentMethod = 'CASH',
     required this.serviceName,
+    this.serviceItems = const [],
     this.serviceIconUrl,
     required this.servicePriceAmount,
     this.travelFeeAmount = 0,
@@ -150,6 +153,7 @@ class CustomerOrderEntity extends Equatable {
       rejectionReason: json['rejectionReason']?.toString(),
       paymentMethod: json['paymentMethod']?.toString() ?? 'CASH',
       serviceName: json['serviceName']?.toString() ?? 'Dịch vụ làm đẹp',
+      serviceItems: parseOrderServiceItems(json['items']),
       serviceIconUrl:
           json['serviceIconUrl']?.toString() ??
           ((json['providerService'] as Map?)?['service'] as Map?)?['iconUrl']
@@ -229,6 +233,7 @@ class CustomerOrderEntity extends Equatable {
     status,
     rejectionReason,
     serviceName,
+    serviceItems,
     serviceIconUrl,
     servicePriceAmount,
     travelFeeAmount,

@@ -3,7 +3,10 @@ import type { Prisma } from '@prisma/client';
 
 // Persist only the identifiers needed for reconciliation. Stable IDs collapse retries.
 export async function recordPaymentEvent(
-  db: Pick<Prisma.TransactionClient, 'auditLog'>,
+  db: Pick<
+    Prisma.TransactionClient,
+    'auditLog' | 'walletTopUpRequest' | 'walletTopUpIncident'
+  >,
   resourceId: string,
   transactionId: string,
   reason: string,
@@ -35,5 +38,28 @@ export async function recordPaymentEvent(
       },
     },
     update: { id },
+  });
+  if (!review) return;
+  const topUp =
+    reason === 'UNKNOWN_INVOICE'
+      ? null
+      : await db.walletTopUpRequest.findUnique({
+          where: { id: resourceId },
+          select: { id: true, walletId: true, orderId: true },
+        });
+  await db.walletTopUpIncident.upsert({
+    where: { dedupeKey: id },
+    create: {
+      id,
+      dedupeKey: id,
+      topUpId: topUp?.id,
+      walletId: topUp?.walletId,
+      invoiceNumber: topUp?.orderId ?? resourceId,
+      externalTransactionId: transactionId,
+      reasonCode: reason,
+      reportedAmount: amount,
+    },
+    // A repeated IPN or worker retry must not reopen a resolved incident.
+    update: { dedupeKey: id },
   });
 }

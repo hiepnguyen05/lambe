@@ -1,3 +1,4 @@
+import 'package:mobile/features/provider/income/domain/entities/wallet_incident_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,18 @@ import 'package:mobile/features/provider/income/presentation/widgets/topup/topup
 
 class _FakeWalletRepository implements ProviderWalletRepository {
   @override
+  Future<List<TopUpResponseEntity>> getTopUps({int limit = 50}) async =>
+      const [];
+  @override
+  Future<TopUpResponseEntity> requestReconcile(String id) => getTopUpDetail(id);
+  @override
+  Future<WalletIncidentEntity> reportIncident(String id, {String? note}) =>
+      throw UnimplementedError();
+  @override
+  Future<List<WalletIncidentEntity>> getIncidents({int page = 1}) async =>
+      const [];
+
+  @override
   Future<WalletEntity> getWalletBalance() async => const WalletEntity(
     balanceAmount: 150000,
     heldAmount: 0,
@@ -29,8 +42,10 @@ class _FakeWalletRepository implements ProviderWalletRepository {
   }) async => const [];
 
   @override
-  Future<TopUpResponseEntity> createSepayTopUp(double amount) =>
-      throw UnimplementedError();
+  Future<TopUpResponseEntity> createSepayTopUp(
+    double amount, {
+    String? idempotencyKey,
+  }) => throw UnimplementedError();
 
   @override
   Future<TopUpResponseEntity> getTopUpDetail(String id) =>
@@ -207,62 +222,63 @@ void main() {
     expect(find.textContaining('SePay'), findsNothing);
   });
 
-  testWidgets('SepayPaymentScreen renders dedicated failed and expired screens', (
-    tester,
-  ) async {
-    final notifier = _FakeWalletNotifier();
+  testWidgets(
+    'SepayPaymentScreen renders dedicated failed and expired screens',
+    (tester) async {
+      final notifier = _FakeWalletNotifier();
 
-    const failedTopUp = TopUpResponseEntity(
-      id: 'top-up-fail',
-      amount: 100000,
-      status: 'FAILED',
-      provider: 'SEPAY',
-      orderId: 'LS-FAIL-01',
-      resultMessage: 'Ngân hàng từ chối giao dịch.',
-    );
+      const failedTopUp = TopUpResponseEntity(
+        id: 'top-up-fail',
+        amount: 100000,
+        status: 'FAILED',
+        provider: 'SEPAY',
+        orderId: 'LS-FAIL-01',
+        resultMessage: 'Ngân hàng từ chối giao dịch.',
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          providerWalletNotifierProvider.overrideWith((ref) => notifier),
-        ],
-        child: const MaterialApp(
-          home: SepayPaymentScreen(
-            topUp: failedTopUp,
-            amountFormatted: '100.000',
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            providerWalletNotifierProvider.overrideWith((ref) => notifier),
+          ],
+          child: const MaterialApp(
+            home: SepayPaymentScreen(
+              topUp: failedTopUp,
+              amountFormatted: '100.000',
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('Thanh toán không thành công'), findsOneWidget);
-    expect(find.text('Ngân hàng từ chối giao dịch.'), findsOneWidget);
-    expect(find.text('Tạo giao dịch mới'), findsOneWidget);
+      expect(find.text('Thanh toán không thành công'), findsOneWidget);
+      expect(find.text('Ngân hàng từ chối giao dịch.'), findsOneWidget);
+      expect(find.text('Tạo giao dịch mới'), findsOneWidget);
 
-    const expiredTopUp = TopUpResponseEntity(
-      id: 'top-up-exp',
-      amount: 100000,
-      status: 'EXPIRED',
-      provider: 'SEPAY',
-      orderId: 'LS-EXP-01',
-    );
+      const expiredTopUp = TopUpResponseEntity(
+        id: 'top-up-exp',
+        amount: 100000,
+        status: 'EXPIRED',
+        provider: 'SEPAY',
+        orderId: 'LS-EXP-01',
+      );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          providerWalletNotifierProvider.overrideWith((ref) => notifier),
-        ],
-        child: const MaterialApp(
-          home: SepayPaymentScreen(
-            key: ValueKey('expired-topup'),
-            topUp: expiredTopUp,
-            amountFormatted: '100.000',
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            providerWalletNotifierProvider.overrideWith((ref) => notifier),
+          ],
+          child: const MaterialApp(
+            home: SepayPaymentScreen(
+              key: ValueKey('expired-topup'),
+              topUp: expiredTopUp,
+              amountFormatted: '100.000',
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Giao dịch đã hết hạn'), findsOneWidget);
-  });
+      expect(find.text('Giao dịch đã hết hạn'), findsOneWidget);
+    },
+  );
 }

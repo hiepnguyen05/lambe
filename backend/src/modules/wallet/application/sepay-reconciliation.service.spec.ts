@@ -10,6 +10,7 @@ const row = {
   checkoutData: {},
   expiresAt: new Date(),
   nextReconcileAt: new Date(Date.now() + 120_000),
+  reconcileLeaseUntil: new Date(Date.now() + 120_000),
   reconcileFailures: 0,
 };
 const payment = {
@@ -34,15 +35,17 @@ function context(data: unknown) {
     $queryRaw: jest.fn().mockResolvedValue([row]),
     walletTopUpRequest: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest.fn().mockResolvedValue(row),
     },
     auditLog: { upsert: jest.fn() },
+    walletTopUpIncident: { upsert: jest.fn() },
   };
   const sepay = {
     isEnabled: jest.fn(() => true),
     isCheckoutForCurrentEnvironment: jest.fn(() => true),
     getOrderDetail: jest.fn().mockResolvedValue(data),
   };
-  const settlement = { succeed: jest.fn() };
+  const settlement = { succeed: jest.fn().mockResolvedValue('credited') };
   return {
     prisma,
     sepay,
@@ -56,6 +59,39 @@ function context(data: unknown) {
 }
 
 describe('SePay reconciliation', () => {
+  it('queues a manual check without calling SePay synchronously', async () => {
+    const { service, prisma, sepay } = context({ data: order });
+    await expect(service.requestCheck(row.id)).resolves.toMatchObject({
+      reconcileStatus: 'QUEUED',
+    });
+    expect(prisma.walletTopUpRequest.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          lastReconcileOutcome: 'queued',
+        }) as unknown,
+      }),
+    );
+    expect(sepay.getOrderDetail).not.toHaveBeenCalled();
+  });
+
+  it('coalesces a repeated check while another worker holds a lease', async () => {
+    const { service, prisma, sepay } = context({ data: order });
+    prisma.walletTopUpRequest.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.requestCheck(row.id)).resolves.toMatchObject({
+      reconcileStatus: 'IN_PROGRESS',
+    });
+    expect(sepay.getOrderDetail).not.toHaveBeenCalled();
+  });
+
+  it('passes an explicit balance-limit incident only after verifying captured payment', async () => {
+    const { service, settlement } = context({ data: order });
+    await expect(
+      service.reconcileBalanceLimit(row, 'incident-id'),
+    ).resolves.toBe('credited');
+    expect(settlement.succeed).toHaveBeenCalledWith(
+      expect.objectContaining({ reviewIncidentId: 'incident-id' }),
+    );
+  });
   it('recovers captured payments after a lost IPN via the same settlement service', async () => {
     const { service, settlement, sepay } = context({ data: order });
     await service.scan();
@@ -99,7 +135,9 @@ describe('SePay reconciliation', () => {
       expect(settlement.succeed).not.toHaveBeenCalled();
       expect(prisma.auditLog.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          create: expect.objectContaining({ action: 'SEPAY_REVIEW_REQUIRED' }),
+          create: expect.objectContaining({
+            action: 'SEPAY_REVIEW_REQUIRED',
+          }) as unknown,
         }),
       );
     },
@@ -122,12 +160,12 @@ describe('SePay reconciliation', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           id: row.id,
-          nextReconcileAt: row.nextReconcileAt,
-        }),
+          reconcileLeaseUntil: row.reconcileLeaseUntil,
+        }) as unknown,
         data: expect.objectContaining({
           reconcileFailures: 1,
-          nextReconcileAt: expect.any(Date),
-        }),
+          nextReconcileAt: expect.any(Date) as unknown,
+        }) as unknown,
       }),
     );
     // Another instance/restarted process uses the same durable schedule.
@@ -143,7 +181,7 @@ describe('SePay reconciliation', () => {
   it('claims due rows with a database lease and does not filter old invoices by age', async () => {
     const { service, prisma } = context({ data: order });
     await service.scan();
-    const query = prisma.$queryRaw.mock.calls[0][0] as { sql: string };
+    const [[query]] = prisma.$queryRaw.mock.calls as [[{ sql: string }]];
     expect(query.sql).toContain('FOR UPDATE SKIP LOCKED');
     expect(query.sql).toContain('"nextReconcileAt" <= CURRENT_TIMESTAMP');
     expect(query.sql).not.toContain('"expiresAt" >=');

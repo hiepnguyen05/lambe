@@ -69,11 +69,6 @@ export const adminCategoryExample = {
   },
 };
 
-export const paginatedCategoriesExample = {
-  data: [adminCategoryExample],
-  meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
-};
-
 export const serviceExample = {
   id: uuidExample,
   code: 'MEN_HAIRCUT',
@@ -116,11 +111,6 @@ export const adminServiceExample = {
     username: 'admin',
     fullName: 'System Admin',
   },
-};
-
-export const paginatedServicesExample = {
-  data: [adminServiceExample],
-  meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
 };
 
 export const uploadImageExample = {
@@ -463,8 +453,4 @@ export const healthExample = {
   status: 'ok',
   database: { status: 'up' },
   cache: { status: 'up' },
-};
-
-export const successMessageExample = {
-  message: 'Thao tác thành công.',
 };

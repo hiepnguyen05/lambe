@@ -53,10 +53,7 @@ export class OrderRescheduleService {
           select: { providerId: true },
         });
         if (!owner) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-        await this.calendar.lockProvider(
-          tx,
-          owner.providerId
-        );
+        await this.calendar.lockProvider(tx, owner.providerId);
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
         );
@@ -154,10 +151,7 @@ export class OrderRescheduleService {
           select: { providerId: true },
         });
         if (!owner) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
-        await this.calendar.lockProvider(
-          tx,
-          owner.providerId
-        );
+        await this.calendar.lockProvider(tx, owner.providerId);
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} FOR UPDATE`,
         );

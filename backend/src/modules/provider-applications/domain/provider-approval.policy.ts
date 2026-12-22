@@ -1,8 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import {
-  ProviderServiceSuggestionStatus,
-  ReviewStatus,
-} from '@prisma/client';
+import { ProviderServiceSuggestionStatus, ReviewStatus } from '@prisma/client';
 import { REQUIRED_REVIEW_SECTIONS } from './provider-application.policy';
 import {
   assertProviderSubmissionComplete,

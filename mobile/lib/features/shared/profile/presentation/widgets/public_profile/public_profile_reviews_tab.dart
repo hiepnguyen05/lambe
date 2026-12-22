@@ -131,83 +131,65 @@ class _PublicProfileReviewsTabState
       children: [
         // Summary Rating Header
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             color: AppColors.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
+            border: Border.all(
+              color: AppColors.outlineVariant.withValues(alpha: 0.25),
+            ),
           ),
           child: Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        profile.rating?.toStringAsFixed(1) ?? '--',
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.onSurface,
-                        ),
-                      ),
-                      if (profile.rating != null) ...[
-                        const SizedBox(width: 4),
-                        const Text(
-                          '/ 5.0',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.outline,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: List.generate(
-                      5,
-                      (index) => Icon(
-                        index < (profile.rating ?? 0).round()
-                            ? Icons.star_rounded
-                            : Icons.star_outline_rounded,
-                        size: 18,
-                        color: const Color(0xFFF59E0B),
-                      ),
+                  Text(
+                    profile.rating?.toStringAsFixed(1) ?? '--',
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.onSurface,
                     ),
                   ),
+                  if (profile.rating != null) ...[
+                    const SizedBox(width: 4),
+                    const Text(
+                      '/ 5.0',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.outline,
+                      ),
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${profile.reviewCount} lượt đánh giá thực tế',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.onSurface,
+                    Row(
+                      children: List.generate(
+                        5,
+                        (index) => Icon(
+                          index < (profile.rating ?? 0).round()
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 17,
+                          color: const Color(0xFFF59E0B),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      '100% đánh giá từ khách hàng đã trải nghiệm dịch vụ thành công qua Lambe.',
-                      style: TextStyle(
-                        fontSize: 11,
+                    Text(
+                      '${profile.reviewCount} lượt đánh giá',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
                         color: AppColors.onSurfaceVariant,
-                        height: 1.4,
                       ),
                     ),
                   ],

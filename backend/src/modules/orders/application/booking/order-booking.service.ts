@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { bookingIds, sameBookingIds } from '../../domain/booking-basket.policy';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
@@ -14,10 +15,7 @@ import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
 import { ChatService } from '../../../chat/application/chat.service';
 import type { CreateOrderDto, OrderQuoteDto } from '../../dto/order.dto';
-import {
-  PROVIDER_RESPONSE_TIMEOUT_MS,
-  MINUTE,
-} from '../../domain/booking-calendar.policy';
+import { providerResponseDeadline } from '../../domain/booking-calendar.policy';
 import { OrderEligibilityService } from '../order-eligibility.service';
 import {
   createdOrderInclude,
@@ -28,7 +26,7 @@ import { BookingCalendarService } from '../scheduling/booking-calendar.service';
 import { VoucherService } from '../pricing/voucher.service';
 import { OsrmRoutingService } from '../tracking/osrm-routing.service';
 import { calculateTravelFee } from '../../domain/travel-fee.policy';
-import { calculateDistanceKm } from '../../../discovery/domain/distance';
+import { calculateDistanceKm } from '../../../../common/utils/distance.util';
 import { ObservabilityMetrics } from '../../../../infrastructure/observability/observability-metrics.service';
 
 interface BookingQuoteToken {
@@ -36,6 +34,7 @@ interface BookingQuoteToken {
   customerId: string;
   requestHash: string;
   providerPriceAmount: number;
+  itemsHash?: string;
   travelDistanceKm: number;
   distanceSource: string;
   travelFeeAmount: number;
@@ -72,11 +71,24 @@ function addressHash(address: {
     .digest('hex');
 }
 
+function itemSnapshotsHash(items: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(items ?? []))
+    .digest('hex');
+}
+
+function basketHashFields(dto: OrderQuoteDto) {
+  const ids = bookingIds(dto.providerServiceId, dto.providerServiceIds);
+  return ids.length === 1
+    ? { providerServiceId: ids[0] }
+    : { providerServiceId: ids[0], providerServiceIds: ids };
+}
+
 function quoteRequestHash(dto: OrderQuoteDto): string {
   return createHash('sha256')
     .update(
       JSON.stringify({
-        providerServiceId: dto.providerServiceId,
+        ...basketHashFields(dto),
         memberId: null,
         customerAddressId: dto.customerAddressId ?? null,
         inlineAddress: dto.inlineAddress
@@ -102,11 +114,11 @@ export function bookingRequestHash(
       typeof dto.scheduledAt !== 'string' ||
       !Number.isFinite(Date.parse(dto.scheduledAt)))
   )
-    throw new BadRequestException('scheduledAt không hợp lệ.');
+    throw new BadRequestException('scheduledAt không hợprepared lệ.');
   return createHash('sha256')
     .update(
       JSON.stringify({
-        providerServiceId: dto.providerServiceId,
+        ...basketHashFields(dto),
         memberId: null,
         customerAddressId: dto.customerAddressId ?? null,
         inlineAddress: dto.inlineAddress ?? null,
@@ -118,10 +130,40 @@ export function bookingRequestHash(
           : null,
         customerNote: dto.customerNote?.trim() || null,
         voucherCode: dto.voucherCode?.trim().toUpperCase() || null,
+        ...(dto.aiBookingSource && !retryOfOrderId
+          ? {
+              aiBookingSource: [
+                dto.aiBookingSource.conversationId,
+                dto.aiBookingSource.clientMessageId,
+              ],
+            }
+          : {}),
         ...(retryOfOrderId ? { retryOfOrderId } : {}),
       }),
     )
     .digest('hex');
+}
+
+type PreparedBooking = Awaited<ReturnType<OrderEligibilityService['prepare']>>;
+
+function bookingServiceName(prepared: PreparedBooking) {
+  return (
+    prepared.items?.map((item) => item.serviceName).join(' + ') ??
+    prepared.providerService.service.name
+  );
+}
+
+function voucherInput(prepared: PreparedBooking, travelFeeAmount: number) {
+  return {
+    providerId: prepared.providerService.providerId,
+    serviceId: prepared.providerService.serviceId,
+    servicePriceAmount: prepared.servicePriceAmount,
+    serviceFloorAmount:
+      prepared.serviceFloorAmount ??
+      prepared.providerService.service.minPriceAmount,
+    items: prepared.voucherItems,
+    travelFeeAmount,
+  };
 }
 
 @Injectable()
@@ -143,50 +185,44 @@ export class OrderBookingService {
   ) {}
 
   async quote(customerId: string, dto: OrderQuoteDto) {
-    let p = await this.eligibility.prepare(customerId, dto);
+    let prepared = await this.eligibility.prepare(customerId, dto);
     const distanceMeters = await this.routing.getDistanceMeters(
-      p.travelOrigin,
-      p.address,
+      prepared.travelOrigin,
+      prepared.address,
     );
     const travelDistanceKm =
       distanceMeters !== null
         ? Math.ceil(distanceMeters / 100) / 10
-        : p.travelDistanceKm;
+        : prepared.travelDistanceKm;
     const travelFeeAmount = calculateTravelFee(travelDistanceKm);
-    const price = await this.vouchers.price(customerId, dto.voucherCode, {
-      providerId: p.providerService.providerId,
-      serviceId: p.providerService.serviceId,
-      servicePriceAmount: p.servicePriceAmount,
-      serviceFloorAmount: p.providerService.service.minPriceAmount,
-      travelFeeAmount,
-    });
+    const price = await this.vouchers.price(
+      customerId,
+      dto.voucherCode,
+      voucherInput(prepared, travelFeeAmount),
+    );
     if (
-      p.reason === 'PROVIDER_NOT_ACCEPTING_ORDERS' &&
-      price.commissionAmount < p.commissionAmount
+      prepared.reason === 'PROVIDER_NOT_ACCEPTING_ORDERS' &&
+      price.commissionAmount < prepared.commissionAmount
     ) {
-      p = await this.eligibility.prepare(
-        customerId,
-        dto,
-        this.prisma,
-        undefined,
-        undefined,
-        price.commissionAmount,
-      );
+      prepared = await this.eligibility.prepare(customerId, dto, {
+        commissionAmountOverride: price.commissionAmount,
+      });
     }
-    const quoteToken = p.available
+    const quoteToken = prepared.available
       ? await this.jwt.signAsync(
           {
             purpose: 'booking-quote',
             customerId,
             requestHash: quoteRequestHash(dto),
-            providerPriceAmount: p.servicePriceAmount,
+            providerPriceAmount: prepared.servicePriceAmount,
+            itemsHash: itemSnapshotsHash(prepared.items),
             travelDistanceKm,
             distanceSource:
               distanceMeters !== null ? 'OSRM' : 'CONSERVATIVE_DISTANCE',
             travelFeeAmount,
             totalAmount: price.totalAmount,
-            origin: p.travelOrigin,
-            addressHash: addressHash(p.address),
+            origin: prepared.travelOrigin,
+            addressHash: addressHash(prepared.address),
           } satisfies BookingQuoteToken,
           { expiresIn: '5m', audience: 'booking-quote' },
         )
@@ -195,16 +231,18 @@ export class OrderBookingService {
       success: true,
       data: {
         bookingType: dto.bookingType,
-        scheduledAt: dto.bookingType === 'SCHEDULED' ? p.serviceTime : null,
-        expectedStartAt: p.serviceTime,
-        expectedEndAt: p.expectedEndAt,
+        scheduledAt:
+          dto.bookingType === 'SCHEDULED' ? prepared.serviceTime : null,
+        expectedStartAt: prepared.serviceTime,
+        expectedEndAt: prepared.expectedEndAt,
         provider: {
-          id: p.providerService.providerId,
-          displayName: p.providerService.provider.displayName,
+          id: prepared.providerService.providerId,
+          displayName: prepared.providerService.provider.displayName,
         },
-        providerServiceId: p.providerService.id,
-        serviceName: p.providerService.service.name,
-        servicePriceAmount: p.servicePriceAmount,
+        providerServiceId: prepared.providerService.id,
+        serviceName: bookingServiceName(prepared),
+        items: prepared.items,
+        servicePriceAmount: prepared.servicePriceAmount,
         travelFeeAmount,
         travelDistanceKm,
         distanceSource:
@@ -215,13 +253,13 @@ export class OrderBookingService {
         voucherCode: price.voucherCode,
         voucherIssuer: price.voucherIssuer,
         totalAmount: price.totalAmount,
-        currencyCode: p.providerService.service.currencyCode,
-        durationMinutes: p.durationMinutes,
-        distanceKm: p.distanceKm,
-        available: p.available,
-        reason: p.reason,
-        suggestedSlots: p.suggestedSlots,
-        estimateSource: p.estimateSource,
+        currencyCode: prepared.providerService.service.currencyCode,
+        durationMinutes: prepared.durationMinutes,
+        distanceKm: prepared.distanceKm,
+        available: prepared.available,
+        reason: prepared.reason,
+        suggestedSlots: prepared.suggestedSlots,
+        estimateSource: prepared.estimateSource,
         requiresProviderConfirmation: true,
       },
     };
@@ -239,6 +277,13 @@ export class OrderBookingService {
         'Cần Idempotency-Key từ 8 đến 128 ký tự chữ, số, _ hoặc -.',
       );
     const hash = bookingRequestHash(dto, retryOfOrderId);
+    dto = {
+      ...dto,
+      providerServiceId: bookingIds(
+        dto.providerServiceId,
+        dto.providerServiceIds,
+      )[0],
+    };
 
     // Parallel pre-tx checks: verify quoteToken, resolve target offering & capture ASAP live origin
     // before acquiring database advisory locks.
@@ -270,355 +315,488 @@ export class OrderBookingService {
     const target = preloaded.target;
     const liveOrigin = preloaded.liveOrigin;
 
-    let createdNew = false;
-    let notifyRecipientId: string | null = null;
-    let notifyRecordId: string | null = null;
-    const order = await this.prisma.$transaction(
-      async (tx) => {
-        // Serialize retries for this customer, then provider, then order/wallet throughout the module.
-        await tx.$queryRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`booking:${customerId}`}, 0))::text AS locked`,
-        );
-        const previous = await tx.serviceOrder.findUnique({
-          where: {
-            customerId_clientRequestId: {
-              customerId,
-              clientRequestId: idempotencyKey,
+    const { order, notification, attributedToAi } =
+      await this.prisma.$transaction(
+        async (tx) => {
+          // Serialize retries for this customer, then provider, then order/wallet throughout the module.
+          await tx.$queryRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`booking:${customerId}`}, 0))::text AS locked`,
+          );
+          const previous = await tx.serviceOrder.findUnique({
+            where: {
+              customerId_clientRequestId: {
+                customerId,
+                clientRequestId: idempotencyKey,
+              },
             },
-          },
-          include: createdOrderInclude,
-        });
-        if (previous) {
-          if (previous.requestHash !== hash)
+            include: createdOrderInclude,
+          });
+          if (previous) {
+            if (previous.requestHash !== hash)
+              throw new ConflictException({
+                code: 'IDEMPOTENCY_KEY_REUSED',
+                message: 'Idempotency-Key đã dùng cho nội dung đặt lịch khác.',
+              });
+            return { order: previous };
+          }
+          if (liveOrigin && 'error' in liveOrigin) {
+            throw liveOrigin.error;
+          }
+          if (!verifiedQuote) {
             throw new ConflictException({
-              code: 'IDEMPOTENCY_KEY_REUSED',
-              message: 'Idempotency-Key đã dùng cho nội dung đặt lịch khác.',
+              code: 'QUOTE_EXPIRED',
+              message: 'Báo giá đã hết hạn. Vui lòng lấy báo giá mới.',
             });
-          return previous;
-        }
-        if (liveOrigin && 'error' in liveOrigin) {
-          throw liveOrigin.error;
-        }
-        if (!verifiedQuote) {
-          throw new ConflictException({
-            code: 'QUOTE_EXPIRED',
-            message: 'Báo giá đã hết hạn. Vui lòng lấy báo giá mới.',
-          });
-        }
-        const quoted = verifiedQuote;
-        if (
-          quoted.purpose !== 'booking-quote' ||
-          quoted.customerId !== customerId ||
-          quoted.requestHash !== expectedQuoteHash ||
-          !Number.isFinite(quoted.travelDistanceKm) ||
-          quoted.travelDistanceKm < 0 ||
-          !quoted.origin ||
-          !['OSRM', 'CONSERVATIVE_DISTANCE'].includes(quoted.distanceSource)
-        )
-          throw new ConflictException({
-            code: 'QUOTE_MISMATCH',
-            message: 'Nội dung đơn khác báo giá đã xác nhận.',
-          });
-        if (!target)
-          throw new NotFoundException('Không tìm thấy dịch vụ của thợ.');
-        let matchedRetrySource: {
-          bookingGroupId: string;
-          bookingAttempt: number;
-        } | null = null;
-        if (retryOfOrderId) {
-          const retrySource = await tx.serviceOrder.findFirst({
-            where: { id: retryOfOrderId, customerId },
-            select: {
-              id: true,
-              status: true,
-              bookingGroupId: true,
-              bookingAttempt: true,
-              providerService: { select: { serviceId: true } },
-            },
-          });
-          if (!retrySource)
-            throw new NotFoundException('Không tìm thấy đơn cần đặt lại.');
-          if (!['REJECTED', 'EXPIRED'].includes(retrySource.status))
-            throw new ConflictException('Đơn chưa đủ điều kiện tìm thợ khác.');
-          const [latest, tried] = await Promise.all([
-            tx.serviceOrder.findFirst({
-              where: { bookingGroupId: retrySource.bookingGroupId },
-              orderBy: { bookingAttempt: 'desc' },
-              select: { id: true },
-            }),
+          }
+          const quoted = verifiedQuote;
+          if (
+            quoted.purpose !== 'booking-quote' ||
+            quoted.customerId !== customerId ||
+            quoted.requestHash !== expectedQuoteHash ||
+            !Number.isFinite(quoted.travelDistanceKm) ||
+            quoted.travelDistanceKm < 0 ||
+            !quoted.origin ||
+            !['OSRM', 'CONSERVATIVE_DISTANCE'].includes(quoted.distanceSource)
+          )
+            throw new ConflictException({
+              code: 'QUOTE_MISMATCH',
+              message: 'Nội dung đơn khác báo giá đã xác nhận.',
+            });
+          if (!target)
+            throw new NotFoundException('Không tìm thấy dịch vụ của thợ.');
+          let retryServiceIds: string[] | undefined;
+          let matchedRetrySource: {
+            bookingGroupId: string;
+            bookingAttempt: number;
+          } | null = null;
+          if (retryOfOrderId) {
+            const retrySource = await this.loadRetrySource(
+              tx,
+              retryOfOrderId,
+              customerId,
+              target.providerId,
+            );
+            retryServiceIds = retrySource.items?.length
+              ? retrySource.items.map((item) => item.serviceId)
+              : [retrySource.providerService.serviceId];
+            matchedRetrySource = retrySource;
+          }
+          await this.calendar.lockProvider(tx, target.providerId);
+          const now = new Date();
+          await this.calendar.releaseExpired(tx, target.providerId, now);
+          const [pendingCount, customer, initialPrepared] = await Promise.all([
             tx.serviceOrder.count({
               where: {
-                bookingGroupId: retrySource.bookingGroupId,
-                providerId: target.providerId,
+                customerId,
+                status: 'PENDING_PROVIDER',
+                providerResponseDeadlineAt: { gt: now },
               },
             }),
+            tx.user.findUniqueOrThrow({
+              where: { id: customerId },
+              select: { fullName: true, phone: true },
+            }),
+            this.eligibility.prepare(customerId, dto, {
+              tx,
+              originSnapshot: liveOrigin,
+            }),
           ]);
-          if (latest?.id !== retrySource.id)
-            throw new ConflictException('Đã có lần đặt mới cho nhu cầu này.');
-          if (target.serviceId !== retrySource.providerService.serviceId)
-            throw new ConflictException('Dịch vụ mới không khớp đơn trước.');
-          if (tried)
+          if (pendingCount >= 3)
+            throw new ConflictException({
+              code: 'TOO_MANY_PENDING_ORDERS',
+              message:
+                'Bạn đang có 3 yêu cầu chờ phản hồi. Hãy xử lý trước khi đặt tiếprepared.',
+            });
+          let prepared = initialPrepared;
+          if (
+            retryServiceIds &&
+            !sameBookingIds(
+              retryServiceIds,
+              prepared.items?.map((item) => item.serviceId) ?? [
+                prepared.providerService.serviceId,
+              ],
+            )
+          ) {
             throw new ConflictException(
-              'Chuyên viên này đã được thử trước đó.',
+              'Dịch vụ mới không khớprepared đơn trước.',
             );
-          matchedRetrySource = retrySource;
-        }
-        await this.calendar.lockProvider(tx, target.providerId);
-        const now = new Date();
-        await this.calendar.releaseExpired(tx, target.providerId, now);
-        const [pendingCount, customer, initialPrepared] = await Promise.all([
-          tx.serviceOrder.count({
-            where: {
-              customerId,
-              status: 'PENDING_PROVIDER',
-              providerResponseDeadlineAt: { gt: now },
-            },
-          }),
-          tx.user.findUniqueOrThrow({
-            where: { id: customerId },
-            select: { fullName: true, phone: true },
-          }),
-          this.eligibility.prepare(
-            customerId,
-            dto,
-            tx,
-            undefined,
-            undefined,
-            undefined,
-            liveOrigin,
-          ),
-        ]);
-        if (pendingCount >= 3)
-          throw new ConflictException({
-            code: 'TOO_MANY_PENDING_ORDERS',
-            message:
-              'Bạn đang có 3 yêu cầu chờ phản hồi. Hãy xử lý trước khi đặt tiếp.',
-          });
-        let p = initialPrepared;
-        const originMovedKm = calculateDistanceKm(
-          p.travelOrigin,
-          quoted.origin,
-        );
-        if (originMovedKm > 0.5)
-          throw new ConflictException({
-            code: 'QUOTE_CHANGED',
-            message: 'Vị trí thợ đã thay đổi. Vui lòng lấy báo giá mới.',
-          });
-        if (p.servicePriceAmount !== quoted.providerPriceAmount)
-          throw new ConflictException({
-            code: 'QUOTE_CHANGED',
-            message: 'Giá dịch vụ đã thay đổi. Vui lòng lấy báo giá mới.',
-          });
-        if (addressHash(p.address) !== quoted.addressHash)
-          throw new ConflictException({
-            code: 'QUOTE_CHANGED',
-            message: 'Địa chỉ đã thay đổi. Vui lòng lấy báo giá mới.',
-          });
-        const price = await this.vouchers.price(
-          customerId,
-          dto.voucherCode,
-          {
-            providerId: p.providerService.providerId,
-            serviceId: p.providerService.serviceId,
-            servicePriceAmount: p.servicePriceAmount,
-            serviceFloorAmount: p.providerService.service.minPriceAmount,
-            travelFeeAmount: quoted.travelFeeAmount,
-          },
-          tx,
-          true,
-        );
-        if (
-          p.reason === 'PROVIDER_NOT_ACCEPTING_ORDERS' &&
-          price.commissionAmount < p.commissionAmount
-        ) {
-          p = await this.eligibility.prepare(
-            customerId,
-            dto,
-            tx,
-            undefined,
-            undefined,
-            price.commissionAmount,
-            liveOrigin,
+          }
+          if (
+            (quoted.itemsHash ||
+              bookingIds(dto.providerServiceId, dto.providerServiceIds).length >
+                1) &&
+            quoted.itemsHash !== itemSnapshotsHash(prepared.items)
+          ) {
+            throw new ConflictException({
+              code: 'QUOTE_CHANGED',
+              message: 'Dịch vụ đã thay đổi. Vui lòng lấy báo giá mới.',
+            });
+          }
+          const originMovedKm = calculateDistanceKm(
+            prepared.travelOrigin,
+            quoted.origin,
           );
-        }
-        if (
-          price.totalAmount !== quoted.totalAmount ||
-          calculateTravelFee(quoted.travelDistanceKm) !== quoted.travelFeeAmount
-        )
-          throw new ConflictException({
-            code: 'QUOTE_CHANGED',
-            message: 'Báo giá đã thay đổi. Vui lòng lấy báo giá mới.',
-          });
-        this.eligibility.assertAvailable(p);
-        if (
-          !this.eligibility.canReceiveNewOrder(
-            p.providerService.provider.wallet,
-            price.commissionAmount,
+          if (originMovedKm > 0.5)
+            throw new ConflictException({
+              code: 'QUOTE_CHANGED',
+              message: 'Vị trí thợ đã thay đổi. Vui lòng lấy báo giá mới.',
+            });
+          if (prepared.servicePriceAmount !== quoted.providerPriceAmount)
+            throw new ConflictException({
+              code: 'QUOTE_CHANGED',
+              message: 'Giá dịch vụ đã thay đổi. Vui lòng lấy báo giá mới.',
+            });
+          if (addressHash(prepared.address) !== quoted.addressHash)
+            throw new ConflictException({
+              code: 'QUOTE_CHANGED',
+              message: 'Địa chỉ đã thay đổi. Vui lòng lấy báo giá mới.',
+            });
+          const price = await this.vouchers.price(
+            customerId,
+            dto.voucherCode,
+            voucherInput(prepared, quoted.travelFeeAmount),
+            tx,
+            true,
+          );
+          if (
+            prepared.reason === 'PROVIDER_NOT_ACCEPTING_ORDERS' &&
+            price.commissionAmount < prepared.commissionAmount
+          ) {
+            prepared = await this.eligibility.prepare(customerId, dto, {
+              tx,
+              commissionAmountOverride: price.commissionAmount,
+              originSnapshot: liveOrigin,
+            });
+          }
+          if (
+            price.totalAmount !== quoted.totalAmount ||
+            (quoted.itemsHash !== undefined &&
+              quoted.itemsHash !== itemSnapshotsHash(prepared.items)) ||
+            calculateTravelFee(quoted.travelDistanceKm) !==
+              quoted.travelFeeAmount
           )
-        )
-          throw new ConflictException(
-            'Ví thợ không đủ điều kiện nhận đơn với giá đã chốt.',
-          );
-        const contactName =
-          dto.contactName ?? p.address.contactName ?? customer.fullName;
-        if (!contactName)
-          throw new BadRequestException('Cần họ tên người nhận dịch vụ.');
-        const deadline = new Date(
-          dto.bookingType === 'ASAP'
-            ? now.getTime() + PROVIDER_RESPONSE_TIMEOUT_MS
-            : Math.min(
-                now.getTime() + PROVIDER_RESPONSE_TIMEOUT_MS,
-                p.serviceTime.getTime() - 15 * MINUTE,
-              ),
-        );
-        const createdRecord = await tx.serviceOrder.create({
-          data: {
-            ...(matchedRetrySource
-              ? {
-                  bookingGroupId: matchedRetrySource.bookingGroupId,
-                  bookingAttempt: matchedRetrySource.bookingAttempt + 1,
-                }
-              : {}),
+            throw new ConflictException({
+              code: 'QUOTE_CHANGED',
+              message: 'Báo giá đã thay đổi. Vui lòng lấy báo giá mới.',
+            });
+          this.eligibility.assertAvailable(prepared);
+          if (
+            !this.eligibility.canReceiveNewOrder(
+              prepared.providerService.provider.wallet,
+              price.commissionAmount,
+            )
+          )
+            throw new ConflictException(
+              'Ví thợ không đủ điều kiện nhận đơn với giá đã chốt.',
+            );
+          const created = await this.createOrderRecord(tx, {
             customerId,
             providerId: target.providerId,
-            providerDisplayName: p.providerService.provider.displayName,
-            providerAvatarUrl: p.providerService.provider.avatarUrl,
-            providerServiceId: p.providerService.id,
-            customerAddressId: p.address.id || null,
-            bookingType: dto.bookingType,
-            scheduledAt: dto.bookingType === 'SCHEDULED' ? p.serviceTime : null,
-            expectedStartAt: p.serviceTime,
-            expectedEndAt: p.expectedEndAt,
-            clientRequestId: idempotencyKey,
-            requestHash: hash,
-            serviceName: p.providerService.service.name,
-            servicePriceAmount: p.servicePriceAmount,
-            travelFeeAmount: quoted.travelFeeAmount,
-            travelDistanceKm: quoted.travelDistanceKm,
-            distanceSource: quoted.distanceSource,
-            subtotalAmount: price.subtotalAmount,
-            discountAmount: price.discountAmount,
-            voucherCode: price.voucherCode,
-            voucherIssuer: price.voucherIssuer,
-            platformFundedAmount: price.platformFundedAmount,
-            providerFundedAmount: price.providerFundedAmount,
-            totalAmount: price.totalAmount,
-            currencyCode: p.providerService.service.currencyCode,
-            durationMinutes: p.durationMinutes,
-            commissionRateBps: p.commissionRateBps,
-            commissionAmount: price.commissionAmount,
-            addressLabel: p.address.label,
-            addressLine: p.address.addressLine,
-            addressProvinceName: p.address.provinceName,
-            addressDistrictName: p.address.districtName,
-            addressWardName: p.address.wardName,
-            addressStreetLine: p.address.streetLine,
-            addressLatitude: p.address.latitude,
-            addressLongitude: p.address.longitude,
-            contactName,
-            contactPhone:
-              dto.contactPhone ?? p.address.contactPhone ?? customer.phone,
-            addressNote: p.address.note,
-            customerNote: dto.customerNote,
-            providerResponseDeadlineAt: deadline,
-            calendarBlock: {
-              create: {
-                providerId: target.providerId,
-                startAt: p.reservedStartAt,
-                endAt: p.expectedEndAt,
-                addressLatitude: p.address.latitude,
-                addressLongitude: p.address.longitude,
-                holdExpiresAt: deadline,
-              },
-            },
-            statusHistory: {
-              create: { toStatus: 'PENDING_PROVIDER', actorUserId: customerId },
-            },
-          },
-          include: { statusHistory: createdOrderInclude.statusHistory },
-        });
-        // These snapshots were already validated/read under the booking lock.
-        const created = {
-          ...createdRecord,
-          provider: {
-            id: p.providerService.provider.id,
-            userId: p.providerService.provider.userId,
-            displayName: p.providerService.provider.displayName,
-            avatarUrl: p.providerService.provider.avatarUrl,
-            serviceRadiusKm: p.providerService.provider.serviceRadiusKm,
-          },
-          customer: { id: customerId, ...customer },
-          providerService: {
-            id: p.providerService.id,
-            serviceId: p.providerService.serviceId,
-            service: {
-              id: p.providerService.serviceId,
-              iconUrl: p.providerService.service.iconUrl,
-              coverImageUrl: p.providerService.service.coverImageUrl,
-              category: p.providerService.service.category,
-            },
-          },
-        };
-        if (price.voucherId) {
-          await tx.voucherRedemption.create({
-            data: {
-              voucherId: price.voucherId,
-              customerId,
-              orderId: created.id,
-              amount: price.discountAmount,
-            },
+            dto,
+            idempotencyKey,
+            hash,
+            matchedRetrySource,
+            prepared,
+            customer,
+            quoted,
+            price,
+            now,
           });
-        }
-        created.conversationId = await this.chat.attachOrder(tx, created, {
-          providerUserId: p.providerService.provider.userId,
-          isNewOrder: true,
-        });
-        notifyRecipientId = p.providerService.provider.userId;
-        const [, notice] = await Promise.all([
-          this.audit.record(
-            {
-              actorUserId: customerId,
-              action: 'SERVICE_ORDER_CREATED',
-              resourceType: 'ServiceOrder',
-              resourceId: created.id,
-              result: 'SUCCESS',
-              metadata: { bookingType: dto.bookingType },
-            },
-            request,
-            tx,
-          ),
-          tx.orderNotification.create({
-            data: {
-              userId: notifyRecipientId,
-              orderId: created.id,
-              event: 'ORDER_REQUESTED',
-            },
-            select: { id: true },
-          }),
-        ]);
-        notifyRecordId = notice.id;
-        createdNew = true;
-        return created;
-      },
-      { maxWait: 5000, timeout: 10000 },
-    );
+          if (price.voucherId) {
+            await tx.voucherRedemption.create({
+              data: {
+                voucherId: price.voucherId,
+                customerId,
+                orderId: created.id,
+                amount: price.discountAmount,
+              },
+            });
+          }
+          const attributedToAi =
+            dto.aiBookingSource && !retryOfOrderId
+              ? await this.recordAiBooking(
+                  tx,
+                  customerId,
+                  created.id,
+                  prepared.providerService.id,
+                  dto.aiBookingSource,
+                )
+              : false;
+          created.conversationId = await this.chat.attachOrder(tx, created, {
+            providerUserId: prepared.providerService.provider.userId,
+            isNewOrder: true,
+          });
+          const recipientId = prepared.providerService.provider.userId;
+          const [, notice] = await Promise.all([
+            this.audit.record(
+              {
+                actorUserId: customerId,
+                action: 'SERVICE_ORDER_CREATED',
+                resourceType: 'ServiceOrder',
+                resourceId: created.id,
+                result: 'SUCCESS',
+                metadata: { bookingType: dto.bookingType },
+              },
+              request,
+              tx,
+            ),
+            tx.orderNotification.create({
+              data: {
+                userId: recipientId,
+                orderId: created.id,
+                event: 'ORDER_REQUESTED',
+              },
+              select: { id: true },
+            }),
+          ]);
+          return {
+            order: created,
+            notification: { recipientId, id: notice.id },
+            attributedToAi,
+          };
+        },
+        { maxWait: 5000, timeout: 10000 },
+      );
     if (order.conversationId) {
       this.chat.notifyOrderAttached(order.conversationId);
     }
-    if (notifyRecipientId) {
-      this.logger.debug({ event: 'booking.committed', orderId: order.id, at: Date.now() });
+    if (notification) {
+      this.logger.debug({
+        event: 'booking.committed',
+        orderId: order.id,
+        at: Date.now(),
+      });
       void this.notificationRelay?.publishNow(
-        notifyRecipientId,
-        notifyRecordId ?? undefined,
+        notification.recipientId,
+        notification.id ?? undefined,
         order.id,
       );
     }
-    if (createdNew && retryOfOrderId)
+    if (notification && retryOfOrderId)
       this.metrics?.recordEvent('rematch', 'selected');
+    if (attributedToAi)
+      this.metrics?.recordEvent('ai.booking', dto.bookingType);
     return {
       success: true,
-      message: 'Đã gửi yêu cầu đặt dịch vụ tới nhà cung cấp.',
+      message: 'Đã gửi yêu cầu đặt dịch vụ tới nhà cung cấprepared.',
       data: presentForCustomer(order),
     };
+  }
+
+  private async loadRetrySource(
+    tx: Prisma.TransactionClient,
+    retryOfOrderId: string,
+    customerId: string,
+    providerId: string,
+  ) {
+    const retrySource = await tx.serviceOrder.findFirst({
+      where: { id: retryOfOrderId, customerId },
+      select: {
+        id: true,
+        status: true,
+        bookingGroupId: true,
+        bookingAttempt: true,
+        providerService: { select: { serviceId: true } },
+        items: { select: { serviceId: true } },
+      },
+    });
+    if (!retrySource)
+      throw new NotFoundException('Không tìm thấy đơn cần đặt lại.');
+    if (!['REJECTED', 'EXPIRED'].includes(retrySource.status))
+      throw new ConflictException('Đơn chưa đủ điều kiện tìm thợ khác.');
+    const [latest, tried] = await Promise.all([
+      tx.serviceOrder.findFirst({
+        where: { bookingGroupId: retrySource.bookingGroupId },
+        orderBy: { bookingAttempt: 'desc' },
+        select: { id: true },
+      }),
+      tx.serviceOrder.count({
+        where: {
+          bookingGroupId: retrySource.bookingGroupId,
+          providerId,
+        },
+      }),
+    ]);
+    if (latest?.id !== retrySource.id)
+      throw new ConflictException('Đã có lần đặt mới cho nhu cầu này.');
+
+    if (tried)
+      throw new ConflictException('Chuyên viên này đã được thử trước đó.');
+    return retrySource;
+  }
+
+  private async createOrderRecord(
+    tx: Prisma.TransactionClient,
+    {
+      customerId,
+      providerId,
+      dto,
+      idempotencyKey,
+      hash,
+      matchedRetrySource,
+      prepared,
+      customer,
+      quoted,
+      price,
+      now,
+    }: {
+      customerId: string;
+      providerId: string;
+      dto: CreateOrderDto;
+      idempotencyKey: string;
+      hash: string;
+      matchedRetrySource: {
+        bookingGroupId: string;
+        bookingAttempt: number;
+      } | null;
+      prepared: PreparedBooking;
+      customer: { fullName: string | null; phone: string };
+      quoted: BookingQuoteToken;
+      price: Awaited<ReturnType<VoucherService['price']>>;
+      now: Date;
+    },
+  ) {
+    const contactName =
+      dto.contactName ?? prepared.address.contactName ?? customer.fullName;
+    if (!contactName)
+      throw new BadRequestException('Cần họ tên người nhận dịch vụ.');
+    const deadline = providerResponseDeadline(
+      dto.bookingType,
+      now,
+      prepared.serviceTime,
+    );
+    const createdRecord = await tx.serviceOrder.create({
+      data: {
+        ...(matchedRetrySource
+          ? {
+              bookingGroupId: matchedRetrySource.bookingGroupId,
+              bookingAttempt: matchedRetrySource.bookingAttempt + 1,
+            }
+          : {}),
+        customerId,
+        providerId,
+        providerDisplayName: prepared.providerService.provider.displayName,
+        providerAvatarUrl: prepared.providerService.provider.avatarUrl,
+        providerServiceId: prepared.providerService.id,
+        customerAddressId: prepared.address.id || null,
+        bookingType: dto.bookingType,
+        scheduledAt:
+          dto.bookingType === 'SCHEDULED' ? prepared.serviceTime : null,
+        expectedStartAt: prepared.serviceTime,
+        expectedEndAt: prepared.expectedEndAt,
+        clientRequestId: idempotencyKey,
+        requestHash: hash,
+        serviceName: bookingServiceName(prepared),
+        ...(prepared.items?.length
+          ? { items: { create: prepared.items } }
+          : {}),
+        servicePriceAmount: prepared.servicePriceAmount,
+        travelFeeAmount: quoted.travelFeeAmount,
+        travelDistanceKm: quoted.travelDistanceKm,
+        distanceSource: quoted.distanceSource,
+        subtotalAmount: price.subtotalAmount,
+        discountAmount: price.discountAmount,
+        voucherCode: price.voucherCode,
+        voucherIssuer: price.voucherIssuer,
+        platformFundedAmount: price.platformFundedAmount,
+        providerFundedAmount: price.providerFundedAmount,
+        totalAmount: price.totalAmount,
+        currencyCode: prepared.providerService.service.currencyCode,
+        durationMinutes: prepared.durationMinutes,
+        commissionRateBps: prepared.commissionRateBps,
+        commissionAmount: price.commissionAmount,
+        addressLabel: prepared.address.label,
+        addressLine: prepared.address.addressLine,
+        addressProvinceName: prepared.address.provinceName,
+        addressDistrictName: prepared.address.districtName,
+        addressWardName: prepared.address.wardName,
+        addressStreetLine: prepared.address.streetLine,
+        addressLatitude: prepared.address.latitude,
+        addressLongitude: prepared.address.longitude,
+        contactName,
+        contactPhone:
+          dto.contactPhone ?? prepared.address.contactPhone ?? customer.phone,
+        addressNote: prepared.address.note,
+        customerNote: dto.customerNote,
+        providerResponseDeadlineAt: deadline,
+        calendarBlock: {
+          create: {
+            providerId,
+            startAt: prepared.reservedStartAt,
+            endAt: prepared.expectedEndAt,
+            addressLatitude: prepared.address.latitude,
+            addressLongitude: prepared.address.longitude,
+            holdExpiresAt: deadline,
+          },
+        },
+        statusHistory: {
+          create: { toStatus: 'PENDING_PROVIDER', actorUserId: customerId },
+        },
+      },
+      include: {
+        statusHistory: createdOrderInclude.statusHistory,
+        items: createdOrderInclude.items,
+      },
+    });
+    // These snapshots were already validated/read under the booking lock.
+    return {
+      ...createdRecord,
+      provider: {
+        id: prepared.providerService.provider.id,
+        userId: prepared.providerService.provider.userId,
+        displayName: prepared.providerService.provider.displayName,
+        avatarUrl: prepared.providerService.provider.avatarUrl,
+        serviceRadiusKm: prepared.providerService.provider.serviceRadiusKm,
+      },
+      customer: { id: customerId, ...customer },
+      providerService: {
+        id: prepared.providerService.id,
+        serviceId: prepared.providerService.serviceId,
+        service: {
+          id: prepared.providerService.serviceId,
+          iconUrl: prepared.providerService.service.iconUrl,
+          coverImageUrl: prepared.providerService.service.coverImageUrl,
+          category: prepared.providerService.service.category,
+        },
+      },
+    };
+  }
+
+  private async recordAiBooking(
+    tx: Prisma.TransactionClient,
+    customerId: string,
+    orderId: string,
+    providerServiceId: string,
+    source: NonNullable<CreateOrderDto['aiBookingSource']>,
+  ) {
+    // Lock the matching message through the event insert so a concurrent
+    // conversation deletion cannot invalidate the event's foreign key.
+    const recommendation = JSON.stringify({
+      nextActions: [{ type: 'CREATE_QUOTE' }],
+      suggestedProviders: [
+        { available: true, service: { id: providerServiceId } },
+      ],
+    });
+    const [message] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT m.id
+      FROM ai_messages AS m
+      JOIN ai_conversations AS c ON c.id = m."conversationId"
+      WHERE c."userId" = ${customerId}
+        AND m."conversationId" = ${source.conversationId}
+        AND m."clientMessageId" = ${source.clientMessageId}
+        AND m.role = 'user'
+        AND m.result @> ${recommendation}::jsonb
+      FOR KEY SHARE OF m
+    `;
+    if (!message) return false;
+    await tx.aiActionEvent.create({
+      data: {
+        userId: customerId,
+        messageId: message.id,
+        actionType: 'BOOKING_CREATED',
+        targetId: orderId,
+      },
+    });
+    return true;
   }
 }

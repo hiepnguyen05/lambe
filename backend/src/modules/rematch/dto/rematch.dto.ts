@@ -5,6 +5,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
   Matches,
   Max,
   MaxLength,
@@ -34,6 +38,15 @@ export class RetryOrderDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4')
   providerServiceId: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  providerServiceIds?: string[];
 
   @ApiProperty({ description: 'Báo giá mới từ POST /api/orders/quote.' })
   @IsString()

@@ -35,3 +35,27 @@ export async function lockProviderCatalog(
     ORDER BY service."id" FOR SHARE OF service, category
   `);
 }
+
+export async function loadPendingProviderApplication(
+  client: Prisma.TransactionClient,
+  id: string,
+  lock?: 'application' | 'application-and-catalog',
+) {
+  if (lock) await lockProviderApplication(client, id);
+  if (lock === 'application-and-catalog') await lockProviderCatalog(client, id);
+  const application = await client.providerApplication.findUnique({
+    where: { id },
+    include: {
+      checks: true,
+      documents: true,
+      services: { include: { service: { include: { category: true } } } },
+      serviceSuggestions: true,
+      termsAcceptances: true,
+    },
+  });
+  if (!application) {
+    throw new NotFoundException('Không tìm thấy hồ sơ đăng ký nhà cung cấp.');
+  }
+  assertPendingApplication(application.status);
+  return application;
+}

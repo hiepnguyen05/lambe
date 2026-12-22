@@ -7,6 +7,7 @@ import 'package:mobile/core/widgets/common/order_countdown.dart';
 import 'package:mobile/core/utils/address_utils.dart';
 import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/features/shared/chat/domain/entities/chat_peer_entity.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 import '../../domain/entities/provider_dashboard_entity.dart';
 import '../../application/provider_upcoming_appointments_provider.dart';
@@ -285,14 +286,21 @@ class AppointmentCard extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          appointment.serviceName,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontSize: 14.5,
+                        OrderServicesList(
+                          items: appointment.serviceItems,
+                          fallbackServiceName: appointment.serviceName,
+                          compact: true,
+                          maxVisible: 3,
+                          singleTitleStyle: theme.textTheme.titleSmall
+                              ?.copyWith(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                          itemTextStyle: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w700,
+                            height: 1.3,
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 6),
                         Text(

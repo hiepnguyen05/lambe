@@ -12,13 +12,15 @@ import {
   WalletTopUpStatus,
   type WalletTopUpRequest,
 } from '@prisma/client';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { renderSePayCheckoutPage } from './sepay-pages';
 import type { RequestMetadata } from '../../../common/http/types/request-metadata.type';
 import { AuditService } from '../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import {
   SePayCheckoutFields,
   SePayPaymentGateway,
+  isSePayBankTransferMethod,
 } from '../../../infrastructure/payment/sepay-payment.gateway';
 import type { SePayIpnDto } from '../dto/sepay-ipn.dto';
 import type {
@@ -28,9 +30,14 @@ import type {
 } from '../dto/wallet.dto';
 import {
   MAX_WALLET_BALANCE_AMOUNT,
+  SEPAY_REVIEW_RESULT_CODE,
   WalletTopUpSettlementService,
 } from './wallet-top-up-settlement.service';
 import { recordPaymentEvent } from './top-up-review';
+import {
+  RECONCILE_COOLDOWN_MS,
+  SePayReconciliationService,
+} from './sepay-reconciliation.service';
 
 const TOP_UP_EXPIRY_MINUTES = 30;
 const MAX_ACTIVE_TOP_UPS = 5;
@@ -44,6 +51,7 @@ export class WalletService {
     private readonly sepay: SePayPaymentGateway,
     private readonly settlement: WalletTopUpSettlementService,
     private readonly audit: AuditService,
+    private readonly reconciliation: SePayReconciliationService,
   ) {}
 
   async getWallet(userId: string) {
@@ -102,6 +110,15 @@ export class WalletService {
         sepayTransId: true,
         resultCode: true,
         resultMessage: true,
+        lastReconcileRequestedAt: true,
+        lastReconciledAt: true,
+        lastReconcileOutcome: true,
+        reconcileLeaseUntil: true,
+        _count: {
+          select: {
+            incidents: { where: { status: { in: ['OPEN', 'IN_REVIEW'] } } },
+          },
+        },
         paidAt: true,
         expiresAt: true,
         createdAt: true,
@@ -267,9 +284,47 @@ export class WalletService {
     const wallet = await this.findWallet(userId);
     const topUp = await this.prisma.walletTopUpRequest.findFirst({
       where: { id, walletId: wallet.id },
+      include: {
+        _count: {
+          select: {
+            incidents: { where: { status: { in: ['OPEN', 'IN_REVIEW'] } } },
+          },
+        },
+      },
     });
     if (!topUp) throw new NotFoundException('Không tìm thấy yêu cầu nạp tiền.');
     return { success: true, data: this.presentTopUp(topUp) };
+  }
+
+  async requestTopUpReconciliation(userId: string, id: string) {
+    const wallet = await this.findWallet(userId);
+    const topUp = await this.prisma.walletTopUpRequest.findFirst({
+      where: { id, walletId: wallet.id },
+    });
+    if (!topUp) throw new NotFoundException('Không tìm thấy yêu cầu nạp tiền.');
+    if (topUp.provider !== 'SEPAY')
+      throw new BadRequestException('Giao dịch không thuộc SePay.');
+    if (topUp.status === WalletTopUpStatus.SUCCEEDED) {
+      return {
+        success: true,
+        data: { ...this.presentTopUp(topUp), reconcileStatus: 'CREDITED' },
+      };
+    }
+    const result = await this.reconciliation.requestCheck(id);
+    return {
+      success: true,
+      message:
+        result.reconcileStatus === 'REVIEW_REQUIRED'
+          ? 'Giao dịch cần hỗ trợ. Không chuyển lại tiền.'
+          : result.reconcileStatus === 'CREDITED'
+            ? 'Giao dịch đã được cộng vào ví.'
+            : 'Đã tiếp nhận yêu cầu kiểm tra. Không chuyển lại tiền.',
+      data: {
+        ...this.presentTopUp(result.row),
+        reconcileStatus: result.reconcileStatus,
+        retryAfterSeconds: result.retryAfterSeconds,
+      },
+    };
   }
 
   async cancelTopUp(userId: string, id: string, request: RequestMetadata) {
@@ -394,9 +449,7 @@ export class WalletService {
       payload.transaction.transaction_status !== 'APPROVED' ||
       !['PAYMENT', 'CAPTURE'].includes(payload.transaction.transaction_type) ||
       (payload.transaction.payment_method != null &&
-        !['BANK_TRANSFER', 'NAPAS_BANK_TRANSFER'].includes(
-          String(payload.transaction.payment_method),
-        ))
+        !isSePayBankTransferMethod(payload.transaction.payment_method))
     ) {
       await recordPaymentEvent(
         this.prisma,
@@ -468,69 +521,7 @@ export class WalletService {
     if (checkout.fields.merchant !== storedCheckout.fields.merchant) {
       throw new GoneException('Đơn vị nhận thanh toán đã thay đổi.');
     }
-    const nonce = randomBytes(18).toString('base64');
-    const fields = Object.entries(checkout.fields)
-      .map(
-        ([name, value]) =>
-          `<input type="hidden" name="${this.escapeHtml(name)}" value="${this.escapeHtml(String(value))}">`,
-      )
-      .join('');
-    const action = this.escapeHtml(checkout.checkoutUrl);
-    return {
-      contentSecurityPolicy: `default-src 'none'; form-action ${new URL(checkout.checkoutUrl).origin}; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`,
-      html: `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chuyển đến SePay</title><style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#134e4a}button{padding:12px 20px;border:0;background:#0f766e;color:#fff;border-radius:6px}</style></head><body><form id="sepay-checkout" method="post" action="${action}">${fields}<button type="submit">Tiếp tục thanh toán</button></form><script nonce="${nonce}">document.getElementById('sepay-checkout').submit();</script></body></html>`,
-    };
-  }
-
-  getSePayReturnPage(
-    result: 'success' | 'error' | 'cancel',
-    topUpId?: string,
-  ): {
-    html: string;
-    contentSecurityPolicy: string;
-  } {
-    const meta = {
-      success: {
-        title: 'Đang kiểm tra thanh toán',
-        subtitle:
-          'Vui lòng quay lại ứng dụng Lambe để kiểm tra kết quả chính thức.',
-        accent: '#059669',
-        bg: '#ECFDF5',
-        border: '#A7F3D0',
-        badge: 'CHỜ XÁC NHẬN',
-        symbol: '&#10003;',
-      },
-      error: {
-        title: 'Thanh toán không thành công',
-        subtitle:
-          'Giao dịch gặp sự cố trong quá trình xử lý. Vui lòng quay lại ứng dụng Lambe để thử lại.',
-        accent: '#BA1A1A',
-        bg: '#FEF2F2',
-        border: '#FECACA',
-        badge: 'THẤT BẠI',
-        symbol: '&#10005;',
-      },
-      cancel: {
-        title: 'Bạn đã hủy thanh toán',
-        subtitle:
-          'Yêu cầu nạp tiền chưa được hoàn tất. Bạn có thể đóng trang này và tạo giao dịch mới trong ứng dụng Lambe.',
-        accent: '#D97706',
-        bg: '#FFFBEB',
-        border: '#FDE68A',
-        badge: 'ĐÃ HỦY',
-        symbol: '!',
-      },
-    }[result];
-
-    const safeRef = topUpId
-      ? `<div class="ref"><span>Mã tham chiếu</span><strong>${this.escapeHtml(topUpId)}</strong></div>`
-      : '';
-
-    return {
-      contentSecurityPolicy:
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-      html: `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${meta.title} - Lambe</title><style>*{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#F8F9FF;color:#0B1C30;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}.card{width:100%;max-width:420px;background:#fff;border-radius:24px;padding:32px 24px;text-align:center;box-shadow:0 12px 32px rgba(11,28,48,.08);border:1px solid #E5EEFF}.icon{width:72px;height:72px;border-radius:50%;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;color:${meta.accent};background:${meta.bg};border:2px solid ${meta.border}}.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.6px;color:${meta.accent};background:${meta.bg};margin-bottom:12px}h1{font-size:20px;line-height:1.3;margin:0 0 10px;color:#0B1C30}p{font-size:14px;line-height:1.55;color:#475569;margin:0 0 20px}.ref{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:14px;padding:12px 14px;margin-bottom:20px;display:flex;flex-direction:column;gap:4px}.ref span{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}.ref strong{font-size:13px;color:#0B1C30;word-break:break-all}.hint{font-size:13px;font-weight:600;color:#005C55;background:#F0FDFA;border:1px solid #CCFBF1;border-radius:14px;padding:12px 16px}</style></head><body><main class="card"><div class="icon">${meta.symbol}</div><div class="badge">${meta.badge}</div><h1>${meta.title}</h1><p>${meta.subtitle}</p>${safeRef}<div class="hint">Đóng trình duyệt này để quay lại ứng dụng Lambe</div></main></body></html>`,
-    };
+    return renderSePayCheckoutPage(checkout);
   }
 
   private async findWallet(userId: string) {
@@ -555,20 +546,6 @@ export class WalletService {
     return amount;
   }
 
-  private escapeHtml(value: string): string {
-    return value.replace(
-      /[&<>"']/g,
-      (character) =>
-        ({
-          '&': '&amp;',
-          '<': '&lt;',
-          '>': '&gt;',
-          '"': '&quot;',
-          "'": '&#39;',
-        })[character] ?? character,
-    );
-  }
-
   private presentTopUp(topUp: {
     id: string;
     amount: number;
@@ -585,6 +562,11 @@ export class WalletService {
     expiresAt: Date;
     createdAt: Date;
     updatedAt: Date;
+    lastReconcileRequestedAt?: Date | null;
+    lastReconciledAt?: Date | null;
+    lastReconcileOutcome?: string | null;
+    reconcileLeaseUntil?: Date | null;
+    _count?: { incidents: number };
   }) {
     const active =
       topUp.provider === 'SEPAY' &&
@@ -594,6 +576,25 @@ export class WalletService {
     const bankTransfer = active
       ? this.extractStoredBankTransfer(topUp.checkoutData)
       : null;
+    const openIncidentCount = topUp._count?.incidents ?? 0;
+    const needsReview =
+      topUp.resultCode === SEPAY_REVIEW_RESULT_CODE ||
+      openIncidentCount > 0 ||
+      ['review_required', 'environment'].includes(
+        topUp.lastReconcileOutcome ?? '',
+      );
+    const processingState =
+      topUp.status === 'SUCCEEDED'
+        ? 'CREDITED'
+        : topUp.lastReconcileOutcome === 'queued' ||
+            (topUp.lastReconcileOutcome === 'unavailable' &&
+              !!topUp.lastReconcileRequestedAt)
+          ? 'VERIFYING'
+          : needsReview
+            ? 'REVIEW_REQUIRED'
+            : active
+              ? 'AWAITING_PAYMENT'
+              : 'CLOSED_UNPAID';
 
     return {
       id: topUp.id,
@@ -611,6 +612,22 @@ export class WalletService {
       expiresAt: topUp.expiresAt,
       createdAt: topUp.createdAt,
       updatedAt: topUp.updatedAt,
+      processingState,
+      openIncidentCount,
+      canReconcile:
+        topUp.provider === 'SEPAY' &&
+        topUp.status !== 'SUCCEEDED' &&
+        topUp.resultCode !== SEPAY_REVIEW_RESULT_CODE,
+      retryAfterSeconds: Math.max(
+        0,
+        Math.ceil(
+          ((topUp.lastReconcileRequestedAt?.getTime() ?? 0) +
+            RECONCILE_COOLDOWN_MS -
+            Date.now()) /
+            1000,
+        ),
+      ),
+      lastReconciledAt: topUp.lastReconciledAt ?? null,
     };
   }
 

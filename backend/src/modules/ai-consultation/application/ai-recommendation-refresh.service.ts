@@ -1,13 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import type { AiConsultationResult } from './ai-consultation.service';
-
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
+import type { AiConsultationResult } from './ai-consultation-result';
 
 @Injectable()
 export class AiRecommendationRefreshService {
@@ -29,7 +23,7 @@ export class AiRecommendationRefreshService {
       ...new Set(
         results.flatMap((r) =>
           (r.suggestedProviders ?? []).flatMap((p) => {
-            const id = object(object(p).service).id;
+            const id = p.service?.id;
             return typeof id === 'string' ? [id] : [];
           }),
         ),
@@ -49,6 +43,9 @@ export class AiRecommendationRefreshService {
           minPriceAmount: true,
           maxPriceAmount: true,
           currencyCode: true,
+          description: true,
+          coverImageUrl: true,
+          defaultDurationMinutes: true,
         },
       }),
       this.prisma.providerService.findMany({
@@ -78,17 +75,33 @@ export class AiRecommendationRefreshService {
     const providerMap = new Map(providerServices.map((s) => [s.id, s]));
     return results.map((result) => {
       const suggestedServices = (result.suggestedServices ?? []).flatMap(
-        (s) => serviceMap.get(s.id) ?? [],
+        (s) => {
+          const current = serviceMap.get(s.id);
+          if (!current) return [];
+          const {
+            description,
+            coverImageUrl,
+            defaultDurationMinutes,
+            ...facts
+          } = current;
+          return [
+            {
+              ...s,
+              ...facts,
+              ...(description ? { description } : {}),
+              ...(coverImageUrl ? { coverImageUrl } : {}),
+              ...(defaultDurationMinutes
+                ? { durationMinutes: defaultDurationMinutes }
+                : {}),
+            },
+          ];
+        },
       );
       const activeIds = new Set(suggestedServices.map((s) => s.id));
       const suggestedProviders = (result.suggestedProviders ?? []).flatMap(
-        (value) => {
-          const provider = object(value),
-            service = object(provider.service);
-          const current =
-            typeof service.id === 'string'
-              ? providerMap.get(service.id)
-              : undefined;
+        (provider) => {
+          const service = provider.service;
+          const current = service?.id ? providerMap.get(service.id) : undefined;
           if (
             !current ||
             current.providerId !== provider.id ||
@@ -104,7 +117,7 @@ export class AiRecommendationRefreshService {
                 id: current.id,
                 priceAmount: current.priceAmount,
                 durationMinutes: current.durationMinutes,
-                service: { ...object(service.service), ...current.service },
+                service: { ...service?.service, ...current.service },
               },
             },
           ];
@@ -114,11 +127,7 @@ export class AiRecommendationRefreshService {
         switch (action.type) {
           case 'VIEW_SERVICE':
           case 'FIND_PROVIDER':
-            return (
-              !!action.targetId &&
-              activeIds.has(action.targetId) &&
-              (action.type !== 'FIND_PROVIDER' || suggestedProviders.length > 0)
-            );
+            return !!action.targetId && activeIds.has(action.targetId);
           case 'VIEW_INSPIRATION':
             return false;
           case 'CREATE_QUOTE':

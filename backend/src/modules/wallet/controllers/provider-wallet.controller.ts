@@ -2,12 +2,14 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentRequestMetadata } from '../../../common/http/decorators/current-request-metadata.decorator';
 import {
   ApiAuthenticationErrors,
@@ -110,6 +112,19 @@ export class ProviderWalletController {
     @Param() params: WalletTopUpParamDto,
   ) {
     return this.wallet.getTopUp(user.userId, params.id);
+  }
+
+  @Post('top-ups/:id/reconcile')
+  @HttpCode(202)
+  @Throttle({ medium: { limit: 10, ttl: 600000 } })
+  @ApiOperation({
+    summary: 'Yêu cầu backend đối soát lại khoản nạp SePay của chính mình',
+  })
+  requestReconciliation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() params: WalletTopUpParamDto,
+  ) {
+    return this.wallet.requestTopUpReconciliation(user.userId, params.id);
   }
 
   @Post('top-ups/:id/cancel')

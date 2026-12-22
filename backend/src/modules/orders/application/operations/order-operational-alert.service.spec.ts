@@ -43,8 +43,14 @@ function fixture() {
     internalAccount: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const mail = { enqueue: jest.fn().mockResolvedValue(undefined) };
-  const notificationRelay = { publishNow: jest.fn().mockResolvedValue(undefined) };
+  const mail = {
+    enqueueMany: jest
+      .fn<Promise<number>, [Array<{ deduplicationKey: string }>, unknown]>()
+      .mockImplementation((items) => Promise.resolve(items.length)),
+  };
+  const notificationRelay = {
+    publishNow: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new OrderOperationalAlertService(
     prisma as never,
     audit as never,
@@ -85,14 +91,8 @@ describe('OrderOperationalAlertService', () => {
   });
 
   it('queues one email per active staff member and alert outside the DB transaction and publishes realtime notifications', async () => {
-    const {
-      service,
-      prisma,
-      queryRaw,
-      transaction,
-      mail,
-      notificationRelay,
-    } = fixture();
+    const { service, prisma, queryRaw, transaction, mail, notificationRelay } =
+      fixture();
     queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ acquired: true }])
@@ -118,9 +118,15 @@ describe('OrderOperationalAlertService', () => {
 
     await service.scan();
 
-    expect(mail.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'support@example.test' }),
-      'order-alert:alert-id:initial:staff-id',
+    expect(mail.enqueueMany).toHaveBeenCalledWith(
+      [
+        {
+          input: expect.objectContaining({
+            to: 'support@example.test',
+          }) as unknown,
+          deduplicationKey: 'order-alert:alert-id:initial:staff-id',
+        },
+      ],
       prisma,
     );
     expect(transaction.orderNotification.createMany).toHaveBeenCalledWith({
@@ -206,8 +212,7 @@ describe('OrderOperationalAlertService', () => {
 
   it('batches initial and escalation outbox emails in one enqueueMany call', async () => {
     const { service, prisma, queryRaw, transaction, mail } = fixture();
-    const enqueueMany = jest.fn().mockResolvedValue(2);
-    (mail as Record<string, unknown>).enqueueMany = enqueueMany;
+    const { enqueueMany } = mail;
     queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ acquired: true }])
@@ -243,10 +248,7 @@ describe('OrderOperationalAlertService', () => {
     await service.scan();
 
     expect(enqueueMany).toHaveBeenCalledTimes(1);
-    expect(mail.enqueue).not.toHaveBeenCalled();
-    const [items] = enqueueMany.mock.calls[0] as [
-      Array<{ deduplicationKey: string }>,
-    ];
+    const [items] = enqueueMany.mock.calls[0];
     expect(items.map((item) => item.deduplicationKey)).toEqual([
       'order-alert:alert-new:initial:staff-1',
       'order-alert:alert-new:initial:staff-2',

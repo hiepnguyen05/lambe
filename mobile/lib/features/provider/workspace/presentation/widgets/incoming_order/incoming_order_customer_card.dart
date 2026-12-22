@@ -8,6 +8,7 @@ class IncomingOrderCustomerCard extends StatelessWidget {
   final double? rating;
   final int bookingCount;
   final String address;
+  final bool isApproximateAddress;
   final double? distanceKm;
   final String? customerNote;
 
@@ -19,6 +20,7 @@ class IncomingOrderCustomerCard extends StatelessWidget {
     this.rating,
     required this.bookingCount,
     required this.address,
+    this.isApproximateAddress = false,
     required this.distanceKm,
     this.customerNote,
   });
@@ -124,29 +126,53 @@ class IncomingOrderCustomerCard extends StatelessWidget {
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
           const SizedBox(height: 9),
 
-          // 2. Địa chỉ & Khoảng cách
+          // 2. Địa điểm thực hiện & Khoảng cách
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.location_on_rounded,
-                size: 16,
-                color: Color(0xFF0F766E),
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.location_on_rounded,
+                  size: 17,
+                  color: Color(0xFF0F766E),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Text(
+                      'ĐỊA ĐIỂM THỰC HIỆN',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF64748B),
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
                     Text(
                       address,
                       style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF334155),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0F172A),
                         height: 1.35,
                       ),
                     ),
+                    if (isApproximateAddress) ...[
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Địa chỉ cụ thể sẽ hiển thị sau khi nhận đơn',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Row(
                       children: [

@@ -13,6 +13,8 @@ export type AdminFeature =
   | 'safety'
   | 'serviceChanges'
   | 'vouchers'
+  | 'payments'
+  | 'paymentsManage'
   | 'internalAdministration'
 
 const ALL_ROLES: AdminRole[] = [
@@ -36,6 +38,8 @@ export const ADMIN_FEATURE_ROLES: Record<AdminFeature, AdminRole[]> = {
   safety: ['ADMIN', 'SUPPORT'],
   serviceChanges: ['ADMIN', 'MODERATOR', 'SERVICE_REVIEWER'],
   vouchers: ['ADMIN'],
+  payments: ['ADMIN', 'SUPPORT'],
+  paymentsManage: ['ADMIN'],
   internalAdministration: ['ADMIN'],
 }
 

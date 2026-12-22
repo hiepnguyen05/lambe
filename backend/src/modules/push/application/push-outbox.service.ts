@@ -69,7 +69,8 @@ export class PushOutboxService {
     const uniqueUserIds = Array.from(new Set(inputs.map((i) => i.userId)));
     const devices = await tx.userPushDevice.findMany({
       where: {
-        userId: uniqueUserIds.length === 1 ? uniqueUserIds[0] : { in: uniqueUserIds },
+        userId:
+          uniqueUserIds.length === 1 ? uniqueUserIds[0] : { in: uniqueUserIds },
         revokedAt: null,
         user: { status: 'ACTIVE' },
       },
@@ -186,6 +187,13 @@ export class PushOutboxService {
       sentAt: null,
       failedAt: null,
     };
+    const fail = async (): Promise<'failed'> => {
+      await this.prisma.pushOutbox.updateMany({
+        where: lease,
+        data: { failedAt: new Date(), lockedUntil: null },
+      });
+      return 'failed';
+    };
     const device = await this.prisma.userPushDevice.findFirst({
       where: {
         id: row.deviceId,
@@ -207,47 +215,35 @@ export class PushOutboxService {
         })
       : null;
     if (!device || !session) {
-      await this.prisma.pushOutbox.updateMany({
-        where: lease,
-        data: { failedAt: new Date(), lockedUntil: null },
-      });
-      return 'failed';
+      return fail();
     }
     try {
       if (row.entityType === 'FEED_NOTICE') {
-        await this.prisma.pushOutbox.updateMany({
-          where: lease,
-          data: { failedAt: new Date(), lockedUntil: null },
-        });
-        return 'failed';
+        return await fail();
       }
+      const order =
+        row.entityType === 'ORDER'
+          ? await this.prisma.serviceOrder.findUnique({
+              where: { id: row.entityId },
+              select: orderPushAudienceSelect,
+            })
+          : null;
       if (
         row.entityType === 'ORDER' &&
-        !canReceiveOrderPush(
-          await this.prisma.serviceOrder.findUnique({
-            where: { id: row.entityId },
-            select: orderPushAudienceSelect,
-          }),
-          row.userId,
-          row.event,
-        )
+        !canReceiveOrderPush(order, row.userId, row.event)
       ) {
-        await this.prisma.pushOutbox.updateMany({
-          where: lease,
-          data: { failedAt: new Date(), lockedUntil: null },
-        });
-        return 'failed';
+        return await fail();
       }
+      const incomingOrder =
+        order &&
+        row.event === 'ORDER_REQUESTED' &&
+        row.recipientRole === 'PROVIDER';
       if (row.entityType === 'CHAT') {
         try {
           await findAccessibleChat(this.prisma, row.entityId, row.userId);
         } catch (error) {
           if (!(error instanceof NotFoundException)) throw error;
-          await this.prisma.pushOutbox.updateMany({
-            where: lease,
-            data: { failedAt: new Date(), lockedUntil: null },
-          });
-          return 'failed';
+          return await fail();
         }
       }
       if (
@@ -259,11 +255,7 @@ export class PushOutboxService {
           this.config.get<number>('provider.minReceivingBalanceAmount', 50_000),
         ))
       ) {
-        await this.prisma.pushOutbox.updateMany({
-          where: lease,
-          data: { failedAt: new Date(), lockedUntil: null },
-        });
-        return 'failed';
+        return await fail();
       }
       const app = await this.firebase.getFirebaseApp();
       const content = pushContent(row.event);
@@ -274,6 +266,36 @@ export class PushOutboxService {
           messaging.send({
             token: device.token,
             notification: content,
+            ...(incomingOrder
+              ? {
+                  android: {
+                    priority: 'high' as const,
+                    ttl: Math.max(
+                      0,
+                      order.providerResponseDeadlineAt.getTime() - Date.now(),
+                    ),
+                    notification: {
+                      channelId: 'lambe_provider_new_orders_v1',
+                      priority: 'max' as const,
+                      sound: 'default',
+                      vibrateTimingsMillis: [
+                        0, 700, 250, 700, 250, 700, 250, 1000,
+                      ],
+                    },
+                  },
+                  apns: {
+                    headers: {
+                      'apns-priority': '10',
+                      'apns-expiration': String(
+                        Math.floor(
+                          order.providerResponseDeadlineAt.getTime() / 1000,
+                        ),
+                      ),
+                    },
+                    payload: { aps: { sound: 'default' } },
+                  },
+                }
+              : {}),
             data: {
               notificationId: row.sourceId ?? row.id,
               event: row.event,

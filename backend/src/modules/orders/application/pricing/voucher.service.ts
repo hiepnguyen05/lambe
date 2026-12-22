@@ -14,6 +14,7 @@ import { PrismaService } from '../../../../infrastructure/persistence/postgres/p
 import { AuditService } from '../../../../infrastructure/audit/audit.service';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
 import { calculateCommission } from '../../domain/commission.policy';
+import { bookingIds } from '../../domain/booking-basket.policy';
 import { calculateVoucherDiscount } from '../../domain/voucher.policy';
 import type {
   CreateVoucherDto,
@@ -27,6 +28,7 @@ type PriceContext = {
   servicePriceAmount: number;
   serviceFloorAmount: number;
   travelFeeAmount: number;
+  items?: { serviceId: string; priceAmount: number; floorAmount: number }[];
 };
 
 @Injectable()
@@ -74,14 +76,22 @@ export class VoucherService {
       voucher.endsAt <= now
     )
       throw new ConflictException('Voucher chưa hiệu lực hoặc đã kết thúc.');
+    const scopedItem = voucher.serviceId
+      ? context.items?.find((item) => item.serviceId === voucher.serviceId)
+      : undefined;
     if (
       (voucher.providerId && voucher.providerId !== context.providerId) ||
-      (voucher.serviceId && voucher.serviceId !== context.serviceId)
+      (voucher.serviceId &&
+        (context.items?.length
+          ? !scopedItem
+          : voucher.serviceId !== context.serviceId))
     )
       throw new BadRequestException(
         'Voucher không áp dụng cho dịch vụ hoặc thợ này.',
       );
-    if (context.servicePriceAmount < voucher.minOrderAmount)
+    const eligiblePrice = scopedItem?.priceAmount ?? context.servicePriceAmount;
+    const eligibleFloor = scopedItem?.floorAmount ?? context.serviceFloorAmount;
+    if (eligiblePrice < voucher.minOrderAmount)
       throw new BadRequestException(
         'Giá dịch vụ chưa đạt giá trị tối thiểu của voucher.',
       );
@@ -105,8 +115,8 @@ export class VoucherService {
       throw new ConflictException('Voucher đã hết lượt sử dụng.');
     const discount = calculateVoucherDiscount(
       voucher,
-      context.servicePriceAmount,
-      context.serviceFloorAmount,
+      eligiblePrice,
+      eligibleFloor,
     );
     if (!discount.discountAmount)
       throw new BadRequestException(
@@ -120,7 +130,9 @@ export class VoucherService {
       voucherIssuer: voucher.issuer,
       platformFundedAmount: discount.platformFundedAmount,
       providerFundedAmount: discount.providerFundedAmount,
-      commissionAmount: calculateCommission(discount.commissionBaseAmount),
+      commissionAmount: calculateCommission(
+        context.servicePriceAmount - discount.providerFundedAmount,
+      ),
       voucherId: voucher.id,
     };
   }
@@ -226,10 +238,15 @@ export class VoucherService {
     }
   }
 
-  async eligible(customerId: string, providerServiceId: string) {
-    const offering = await this.prisma.providerService.findFirst({
+  async eligible(
+    customerId: string,
+    providerServiceId: string,
+    providerServiceIds?: string[],
+  ) {
+    const serviceOfferIds = bookingIds(providerServiceId, providerServiceIds);
+    const query = {
       where: {
-        id: providerServiceId,
+        id: serviceOfferIds[0],
         status: 'ACTIVE',
         provider: {
           status: 'ACTIVE',
@@ -242,13 +259,39 @@ export class VoucherService {
         providerId: true,
         serviceId: true,
         priceAmount: true,
-        service: { select: { minPriceAmount: true } },
+        service: { select: { minPriceAmount: true, currencyCode: true } },
       },
-    });
-    if (!offering)
+    } satisfies Prisma.ProviderServiceFindFirstArgs;
+    const offerings =
+      serviceOfferIds.length === 1
+        ? await this.prisma.providerService
+            .findFirst(query)
+            .then((item) => (item ? [item] : []))
+        : await this.prisma.providerService.findMany({
+            ...query,
+            where: { ...query.where, id: { in: serviceOfferIds } },
+          });
+    const offering = offerings[0];
+    if (
+      !offering ||
+      offerings.length !== serviceOfferIds.length ||
+      offerings.some(
+        (item) =>
+          item.providerId !== offering.providerId ||
+          item.service.currencyCode !== offering.service.currencyCode,
+      )
+    )
       throw new NotFoundException(
         'Không tìm thấy dịch vụ đang hoạt động của thợ.',
       );
+    const totalPrice = offerings.reduce(
+      (sum, item) => sum + item.priceAmount,
+      0,
+    );
+    const totalFloor = offerings.reduce(
+      (sum, item) => sum + item.service.minPriceAmount,
+      0,
+    );
     const now = new Date();
     const candidates = await this.prisma.voucher.findMany({
       where: {
@@ -256,8 +299,15 @@ export class VoucherService {
         startsAt: { lte: now },
         endsAt: { gt: now },
         OR: [{ providerId: null }, { providerId: offering.providerId }],
-        AND: [{ OR: [{ serviceId: null }, { serviceId: offering.serviceId }] }],
-        minOrderAmount: { lte: offering.priceAmount },
+        AND: [
+          {
+            OR: [
+              { serviceId: null },
+              { serviceId: { in: offerings.map((item) => item.serviceId) } },
+            ],
+          },
+        ],
+        minOrderAmount: { lte: totalPrice },
       },
       orderBy: { endsAt: 'asc' },
       take: 100,
@@ -301,10 +351,16 @@ export class VoucherService {
       )
         continue;
       try {
+        const item = candidate.serviceId
+          ? offerings.find((value) => value.serviceId === candidate.serviceId)
+          : undefined;
+        if (candidate.serviceId && !item) continue;
+        const eligiblePrice = item?.priceAmount ?? totalPrice;
+        if (eligiblePrice < candidate.minOrderAmount) continue;
         const discount = calculateVoucherDiscount(
           candidate,
-          offering.priceAmount,
-          offering.service.minPriceAmount,
+          eligiblePrice,
+          item?.service.minPriceAmount ?? totalFloor,
         );
         if (discount.discountAmount)
           data.push({

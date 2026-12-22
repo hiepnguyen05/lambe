@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile/features/shared/guidance/presentation/guidance_trigger.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -41,6 +43,8 @@ class _CustomerOrderTrackingScreenState
     with WidgetsBindingObserver, RouteAware, RouteVisibility {
   late final MapController _mapController;
   bool _trackingActive = true;
+  Timer? _trackingFreshnessTimer;
+  DateTime? _scheduledFreshnessAt;
 
   @override
   void initState() {
@@ -50,6 +54,7 @@ class _CustomerOrderTrackingScreenState
 
   @override
   void dispose() {
+    _trackingFreshnessTimer?.cancel();
     _mapController.dispose();
     super.dispose();
   }
@@ -108,6 +113,20 @@ class _CustomerOrderTrackingScreenState
     return null;
   }
 
+  void _scheduleTrackingExpiry(OrderTrackingSnapshot? tracking) {
+    final timestamp = tracking?.capturedAt;
+    if (timestamp == _scheduledFreshnessAt) return;
+    _scheduledFreshnessAt = timestamp;
+    _trackingFreshnessTimer?.cancel();
+    if (timestamp == null || tracking?.hasFreshPosition != true) return;
+    final remaining = OrderTrackingSnapshot.positionFreshness -
+        DateTime.now().difference(timestamp);
+    if (remaining <= Duration.zero) return;
+    _trackingFreshnessTimer = Timer(remaining, () {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return CustomerOrderScaffoldGate(
@@ -121,6 +140,7 @@ class _CustomerOrderTrackingScreenState
             final tracking = order.isEnRoute && _trackingActive
                 ? ref.watch(orderTrackingProvider(order.id)).valueOrNull
                 : null;
+            _scheduleTrackingExpiry(tracking);
             final showLivePulse =
                 _trackingActive &&
                 order.isEnRoute &&
@@ -261,11 +281,14 @@ class _CustomerOrderTrackingScreenState
           child: customerLatLng == null
               ? const Center(child: Text('Đơn hàng chưa có tọa độ điểm đến.'))
               : AppMiniMap(
+                  key: ValueKey('customer-tracking-${order.id}'),
                   mapController: _mapController,
                   mode: AppMiniMapMode.customerTracking,
                   initialCenter: customerLatLng,
                   destination: customerLatLng,
                   currentPosition: providerLatLng,
+                  positionCapturedAt: tracking?.capturedAt,
+                  trackingEnded: tracking?.status == 'INACTIVE',
                   positionLabel: order.isEnRoute
                       ? 'Đang tới'
                       : order.isArrived

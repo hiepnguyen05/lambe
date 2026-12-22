@@ -15,19 +15,11 @@ import type { RequestMetadata } from '../../../common/http/types/request-metadat
 import { AuditService } from '../../../infrastructure/audit/audit.service';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
 import { ObservabilityMetrics } from '../../../infrastructure/observability/observability-metrics.service';
-import type {
-  IncomingOrdersQueryDto,
-  CancelOrderDto,
-  CreateOrderDto,
-  OrderQueryDto,
-  OrderQuoteDto,
-} from '../dto/order.dto';
+import type { CancelOrderDto } from '../dto/order.dto';
 import { OrderEligibilityService } from './order-eligibility.service';
 import { BookingCalendarService } from './scheduling/booking-calendar.service';
 import { OrderWalletService } from './payments/order-wallet.service';
-import { OrderBookingService } from './booking/order-booking.service';
 import { OrderNotificationRelayService } from './notifications/order-notification-relay.service';
-import { OrderQueryService } from './order-query.service';
 import {
   orderInclude,
   presentForCustomer,
@@ -44,6 +36,18 @@ import {
   servingOrderWhere,
 } from './persistence/order-actor.policy';
 
+const providerOrderTransitionSelect = {
+  id: true,
+  status: true,
+  customerId: true,
+  addressLatitude: true,
+  addressLongitude: true,
+  expectedStartAt: true,
+  scheduledAt: true,
+  cancellationRequest: { select: { status: true } },
+  evidence: { select: { type: true } },
+} satisfies Prisma.ServiceOrderSelect;
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -52,53 +56,10 @@ export class OrdersService {
     private readonly audit: AuditService,
     private readonly calendar: BookingCalendarService,
     private readonly payments: OrderWalletService,
-    private readonly booking: OrderBookingService,
     @Optional() private readonly metrics?: ObservabilityMetrics,
     @Optional()
     private readonly notificationRelay?: OrderNotificationRelayService,
-    @Optional() private readonly queries?: OrderQueryService,
   ) {}
-
-  private get queryService(): OrderQueryService {
-    return this.queries ?? new OrderQueryService(this.prisma);
-  }
-
-  quote(customerId: string, dto: OrderQuoteDto) {
-    return this.booking.quote(customerId, dto);
-  }
-
-  create(
-    customerId: string,
-    dto: CreateOrderDto,
-    request: RequestMetadata,
-    idempotencyKey: string,
-  ) {
-    return this.booking.create(customerId, dto, request, idempotencyKey);
-  }
-
-  findMine(customerId: string, query: OrderQueryDto) {
-    return this.queryService.findMine(customerId, query);
-  }
-
-  findMineById(customerId: string, id: string) {
-    return this.queryService.findMineById(customerId, id);
-  }
-
-  findProviderOrders(userId: string, query: OrderQueryDto) {
-    return this.queryService.findProviderOrders(userId, query);
-  }
-
-  findIncomingOrders(userId: string, query: IncomingOrdersQueryDto) {
-    return this.queryService.findIncomingOrders(userId, query);
-  }
-
-  findUpcomingProviderOrders(userId: string) {
-    return this.queryService.findUpcomingProviderOrders(userId);
-  }
-
-  findProviderOrder(userId: string, id: string) {
-    return this.queryService.findProviderOrder(userId, id);
-  }
 
   async accept(userId: string, id: string, request: RequestMetadata) {
     const provider = await this.findProvider(userId, id);
@@ -114,15 +75,15 @@ export class OrdersService {
       bookingType: originOrder.bookingType,
     });
     const order = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(transaction, id, {
+      await this.lockOrderAndCalendar(transaction, id, {
         providerId: provider.id,
       });
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, providerId: provider.id },
         // Validation needs scalar snapshots and the wallet ID, not the full order view.
         include: {
           provider: { select: { wallet: { select: { id: true } } } },
+          items: { select: { providerServiceId: true } },
         },
       });
       if (!current) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
@@ -138,32 +99,40 @@ export class OrdersService {
         current.customerId,
         {
           providerServiceId: current.providerServiceId,
+          ...(current.items?.length
+            ? {
+                providerServiceIds: current.items.map(
+                  (item) => item.providerServiceId,
+                ),
+              }
+            : {}),
           customerAddressId: current.customerAddressId ?? '',
           bookingType: current.bookingType,
           scheduledAt: current.scheduledAt?.toISOString(),
         },
-        transaction,
-        current.id,
         {
-          durationMinutes: current.durationMinutes,
-          commissionAmount: current.commissionAmount,
-          address: {
-            id: current.customerAddressId ?? '',
-            latitude: current.addressLatitude,
-            longitude: current.addressLongitude,
-            label: current.addressLabel,
-            addressLine: current.addressLine,
-            provinceName: current.addressProvinceName,
-            districtName: current.addressDistrictName,
-            wardName: current.addressWardName,
-            streetLine: current.addressStreetLine,
-            contactName: current.contactName,
-            contactPhone: current.contactPhone,
-            note: current.addressNote,
+          tx: transaction,
+          excludeOrderId: current.id,
+          snapshot: {
+            durationMinutes: current.durationMinutes,
+            commissionAmount: current.commissionAmount,
+            address: {
+              id: current.customerAddressId ?? '',
+              latitude: current.addressLatitude,
+              longitude: current.addressLongitude,
+              label: current.addressLabel,
+              addressLine: current.addressLine,
+              provinceName: current.addressProvinceName,
+              districtName: current.addressDistrictName,
+              wardName: current.addressWardName,
+              streetLine: current.addressStreetLine,
+              contactName: current.contactName,
+              contactPhone: current.contactPhone,
+              note: current.addressNote,
+            },
           },
+          originSnapshot: liveOrigin,
         },
-        undefined,
-        liveOrigin,
       );
       this.eligibility.assertAvailable(prepared);
       await this.payments.hold(
@@ -237,23 +206,12 @@ export class OrdersService {
   ) {
     const provider = await this.findProvider(userId, id);
     const order = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(transaction, id, {
+      await this.lockOrderAndCalendar(transaction, id, {
         providerId: provider.id,
       });
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, providerId: provider.id },
-        select: {
-          id: true,
-          status: true,
-          customerId: true,
-          addressLatitude: true,
-          addressLongitude: true,
-          expectedStartAt: true,
-          scheduledAt: true,
-          cancellationRequest: { select: { status: true } },
-          evidence: { select: { type: true } },
-        },
+        select: providerOrderTransitionSelect,
       });
       if (!current) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
       this.assertPending(current);
@@ -310,12 +268,11 @@ export class OrdersService {
   ) {
     const owner = asProvider ? await this.findProvider(customerId, id) : null;
     const order = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(
+      await this.lockOrderAndCalendar(
         transaction,
         id,
         owner ? { providerId: owner.id } : { customerId },
       );
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, ...(owner ? { providerId: owner.id } : { customerId }) },
         include: orderInclude,
@@ -452,10 +409,9 @@ export class OrdersService {
   ) {
     const provider = await this.findProvider(userId, id);
     const result = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(transaction, id, {
+      await this.lockOrderAndCalendar(transaction, id, {
         providerId: provider.id,
       });
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, providerId: provider.id },
         include: orderInclude,
@@ -530,10 +486,9 @@ export class OrdersService {
   async complete(userId: string, id: string, request: RequestMetadata) {
     const provider = await this.findProvider(userId, id);
     const order = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(transaction, id, {
+      await this.lockOrderAndCalendar(transaction, id, {
         providerId: provider.id,
       });
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, providerId: provider.id },
         include: orderInclude,
@@ -660,23 +615,12 @@ export class OrdersService {
       await this.eligibility.assertOnline(provider.id);
     }
     const order = await this.prisma.$transaction(async (transaction) => {
-      await this.lockProviderForOrder(transaction, id, {
+      await this.lockOrderAndCalendar(transaction, id, {
         providerId: provider.id,
       });
-      await this.lockOrder(transaction, id);
       const current = await transaction.serviceOrder.findFirst({
         where: { id, providerId: provider.id },
-        select: {
-          id: true,
-          status: true,
-          customerId: true,
-          addressLatitude: true,
-          addressLongitude: true,
-          expectedStartAt: true,
-          scheduledAt: true,
-          cancellationRequest: { select: { status: true } },
-          evidence: { select: { type: true } },
-        },
+        select: providerOrderTransitionSelect,
       });
       if (!current) throw new NotFoundException('Không tìm thấy đơn dịch vụ.');
       if (current.status !== fromStatus) {
@@ -826,7 +770,7 @@ export class OrdersService {
     });
   }
 
-  private async lockProviderForOrder(
+  private async lockOrderAndCalendar(
     transaction: Prisma.TransactionClient,
     id: string,
     owner: { providerId: string } | { customerId: string },
@@ -844,9 +788,6 @@ export class OrdersService {
       order.providerId,
       new Date(),
     );
-  }
-
-  private lockOrder(transaction: Prisma.TransactionClient, id: string) {
-    return lockOrderRow(transaction, id);
+    await lockOrderRow(transaction, id);
   }
 }

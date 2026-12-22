@@ -42,6 +42,7 @@ interface OrderRow {
 }
 
 interface OrderDetail extends OrderRow {
+  items?: Array<{ serviceId: string; serviceName: string; priceAmount: number; durationMinutes: number }>
   paymentMethod?: string
   durationMinutes?: number
   addressProvinceName?: string
@@ -231,6 +232,7 @@ function OrderDetailDrawer({ orderId, onClose }: { orderId: string; onClose: () 
         {query.isLoading && <Loading />}
         {order && <div className="mt-6 space-y-5">
           <div className="rounded-2xl bg-slate-50 p-4"><p className="text-lg font-bold text-slate-900">{order.serviceName}</p><div className="mt-2"><Status value={order.status} /></div><p className="mt-3 text-sm text-slate-600">{order.providerDisplayName || order.assignedMemberName || 'Chưa có người thực hiện'}</p><p className="text-sm text-slate-600">{formatMoney(order.totalAmount, order.currencyCode)} · {order.paymentMethod || '—'}</p></div>
+          {(order.items?.length ?? 0) > 1 && <section><h3 className="font-bold text-slate-800">Dịch vụ đã đặt</h3><div className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">{order.items?.map(item => <div key={item.serviceId} className="flex items-center justify-between gap-3 py-2 text-sm"><div><p className="font-semibold text-slate-800">{item.serviceName}</p><p className="text-slate-500">{item.durationMinutes} phút</p></div><span>{formatMoney(item.priceAmount, order.currencyCode)}</span></div>)}</div></section>}
           {(order.contactName || order.addressLine) && <section><h3 className="font-bold text-slate-800">Liên hệ và địa chỉ</h3><p className="mt-2 text-sm text-slate-600">{order.contactName} {order.contactPhone && `· ${order.contactPhone}`}</p><p className="text-sm text-slate-600">{order.addressLine || [order.addressWardName, order.addressDistrictName, order.addressProvinceName].filter(Boolean).join(', ')}</p>{order.customerNote && <p className="mt-1 text-sm text-slate-500">Ghi chú: {order.customerNote}</p>}</section>}
           {account?.roles.includes('ADMIN') && Boolean(order.evidence?.length) && <section><h3 className="font-bold text-slate-800">Bằng chứng</h3><div className="mt-2 flex flex-wrap gap-2">{order.evidence!.map((item) => <button key={item.id} type="button" onClick={() => viewEvidence(item.id)} className="rounded-xl border px-3 py-2 text-xs font-bold text-teal-700">{item.type} · {formatDate(item.capturedAt)}</button>)}</div></section>}
           <section><h3 className="font-bold text-slate-800">Dòng thời gian</h3><div className="mt-3 space-y-3">{order.timeline?.map((event) => <div key={`${event.kind}-${event.id}`} className="border-l-2 border-teal-200 pl-3"><p className="text-sm font-semibold text-slate-700">{event.kind}: {event.value}</p><p className="text-xs text-slate-400">{formatDate(event.at)}</p>{event.reason && <p className="text-xs text-slate-500">{event.reason}</p>}</div>)}</div></section>

@@ -135,6 +135,7 @@ class AppDateFormats {
   static final DateFormat hmSpaceDmy = _df('HH:mm dd/MM/yyyy');
   static final DateFormat dmyHm = _df('dd/MM/yyyy HH:mm');
   static final DateFormat dmyCommaHm = _df('dd/MM/yyyy, HH:mm');
+  static final DateFormat weekdayDmyVi = _df('EEEE, dd/MM/yyyy', 'vi_VN');
   static final DateFormat hmDashWeekdayDmyVi = _df(
     'HH:mm - EEEE, dd/MM/yyyy',
     'vi_VN',

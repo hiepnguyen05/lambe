@@ -53,6 +53,7 @@ class _PushNotificationCoordinatorState
   StreamSubscription<RemoteMessage>? _opened;
   StreamSubscription<String>? _tokenRefresh;
   RemoteMessage? _pendingOpen;
+  String? _lastOpenedMessageId;
   String? _registeredUserId;
   String? _syncedPushUserId;
   bool _registering = false;
@@ -101,6 +102,22 @@ class _PushNotificationCoordinatorState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        Firebase.apps.isNotEmpty) {
+      // A notification tap can create a new Activity on a retained GPS engine.
+      // Firebase exposes that tap as an initial message, not onMessageOpenedApp.
+      unawaited(
+        FirebaseMessaging.instance
+            .getInitialMessage()
+            .then((message) {
+              if (mounted && message != null) _openMessage(message);
+            })
+            .catchError((Object error) {
+              debugPrint('Unable to read resumed push: $error');
+            }),
+      );
+    }
     if (state == AppLifecycleState.resumed &&
         _registeredUserId != null &&
         _syncedPushUserId != _registeredUserId) {
@@ -170,8 +187,8 @@ class _PushNotificationCoordinatorState
         _registrationDeferred = true;
         return;
       }
-      await service.register();
-      if (_registeredUserId == userId) {
+      final registered = await service.register();
+      if (registered && _registeredUserId == userId) {
         _syncedPushUserId = userId;
       }
     } catch (error) {
@@ -259,6 +276,10 @@ class _PushNotificationCoordinatorState
   }
 
   void _openMessage(RemoteMessage message) {
+    final messageId =
+        message.messageId ?? message.data['notificationId']?.toString();
+    if (messageId != null && messageId == _lastOpenedMessageId) return;
+    _lastOpenedMessageId = messageId;
     _pendingOpen = message;
     _schedulePendingNavigation();
   }

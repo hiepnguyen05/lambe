@@ -11,6 +11,22 @@ const QUOTE_DISTANCE_TIMEOUT_MS = 800;
 const QUOTE_DISTANCE_TTL_SECONDS = 300;
 const ROUTE_CACHE_TTL_SECONDS = 120;
 
+type RoutePoint = { latitude: number; longitude: number };
+
+function isFinitePoint(point: RoutePoint): boolean {
+  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude);
+}
+
+function drivingRouteUrl(
+  baseUrl: string,
+  origin: RoutePoint,
+  destination: RoutePoint,
+  query: string,
+): string {
+  const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
+  return `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?${query}`;
+}
+
 @Injectable()
 export class OsrmRoutingService {
   private readonly logger = new Logger(OsrmRoutingService.name);
@@ -18,17 +34,10 @@ export class OsrmRoutingService {
   constructor(@Optional() private readonly cache?: RedisCacheService) {}
 
   async getDistanceMeters(
-    origin: { latitude: number; longitude: number },
-    destination: { latitude: number; longitude: number },
+    origin: RoutePoint,
+    destination: RoutePoint,
   ): Promise<number | null> {
-    if (
-      !Number.isFinite(origin.latitude) ||
-      !Number.isFinite(origin.longitude) ||
-      !Number.isFinite(destination.latitude) ||
-      !Number.isFinite(destination.longitude)
-    ) {
-      return null;
-    }
+    if (!isFinitePoint(origin) || !isFinitePoint(destination)) return null;
     if (
       origin.latitude === destination.latitude &&
       origin.longitude === destination.longitude
@@ -42,8 +51,12 @@ export class OsrmRoutingService {
     if (typeof cached === 'number' && Number.isFinite(cached)) {
       return cached;
     }
-    const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
-    const url = `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?overview=false&steps=false`;
+    const url = drivingRouteUrl(
+      baseUrl,
+      origin,
+      destination,
+      'overview=false&steps=false',
+    );
     try {
       const response = await fetch(url, {
         redirect: 'error',
@@ -64,17 +77,10 @@ export class OsrmRoutingService {
   }
 
   async getRoute(
-    origin: { latitude: number; longitude: number },
-    destination: { latitude: number; longitude: number },
+    origin: RoutePoint,
+    destination: RoutePoint,
   ): Promise<TrackingRoute | null> {
-    if (
-      !Number.isFinite(origin.latitude) ||
-      !Number.isFinite(origin.longitude) ||
-      !Number.isFinite(destination.latitude) ||
-      !Number.isFinite(destination.longitude)
-    ) {
-      return null;
-    }
+    if (!isFinitePoint(origin) || !isFinitePoint(destination)) return null;
     const baseUrl = process.env.OSRM_URL;
     if (!baseUrl) return null;
     const cacheKey = `lambe:osrm:route:v1:${origin.latitude.toFixed(4)},${origin.longitude.toFixed(4)}:${destination.latitude.toFixed(4)},${destination.longitude.toFixed(4)}`;
@@ -88,8 +94,12 @@ export class OsrmRoutingService {
     ) {
       return cached;
     }
-    const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
-    const url = `${baseUrl.replace(/\/$/, '')}/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`;
+    const url = drivingRouteUrl(
+      baseUrl,
+      origin,
+      destination,
+      'overview=full&geometries=geojson&steps=false',
+    );
     try {
       const response = await fetch(url, {
         redirect: 'error',

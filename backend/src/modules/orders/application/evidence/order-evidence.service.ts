@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { OrderEvidenceType, Prisma, ServiceOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../../../infrastructure/persistence/postgres/prisma.service';
-import { calculateDistanceKm } from '../../../discovery/domain/distance';
+import { calculateDistanceKm } from '../../../../common/utils/distance.util';
 import {
   MEDIA_STORAGE,
   type MediaStorage,

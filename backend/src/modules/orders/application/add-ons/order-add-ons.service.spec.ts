@@ -103,14 +103,18 @@ function createFixture() {
       findFirst: jest.fn().mockResolvedValue(pendingAddOn),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
-      update: jest.fn().mockResolvedValue({ ...pendingAddOn, status: 'ACCEPTED' }),
+      update: jest
+        .fn()
+        .mockResolvedValue({ ...pendingAddOn, status: 'ACCEPTED' }),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     providerCalendarBlock: {
       update: jest.fn().mockResolvedValue({}),
     },
     orderNotification: {
-      create: jest.fn().mockResolvedValue({ id: 'notif-1', userId: 'provider-user-1' }),
+      create: jest
+        .fn()
+        .mockResolvedValue({ id: 'notif-1', userId: 'provider-user-1' }),
       createMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
   };
@@ -125,7 +129,9 @@ function createFixture() {
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const wallet = { holdAdditional: jest.fn().mockResolvedValue(undefined) };
-  const notificationRelay = { publishNow: jest.fn().mockResolvedValue(undefined) };
+  const notificationRelay = {
+    publishNow: jest.fn().mockResolvedValue(undefined),
+  };
 
   const service = new OrderAddOnsService(
     prisma as never,

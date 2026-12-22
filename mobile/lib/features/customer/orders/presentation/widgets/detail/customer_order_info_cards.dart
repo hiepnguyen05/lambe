@@ -4,6 +4,8 @@ import 'package:mobile/core/utils/currency_utils.dart';
 import 'package:mobile/core/utils/date_formatters.dart';
 import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 import 'package:mobile/core/widgets/common/order_status_badge.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
+import 'package:mobile/features/shared/orders/presentation/widgets/order_services_list.dart';
 
 import '../../../domain/entities/customer_order_entity.dart';
 
@@ -122,76 +124,135 @@ class OrderSummaryCard extends StatelessWidget {
           ),
 
           // 2. Dịch vụ & Thời gian
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDFA),
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: const Color(0xFFCCFBF1)),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Center(
-                    child: LambeIconWidget(
-                      iconStr: order.serviceIconUrl,
-                      size: 22,
-                      imageSize: 44,
-                      imageFit: BoxFit.cover,
-                      color: const Color(0xFF0F766E),
-                      fallbackIcon: Icons.spa_rounded,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      order.serviceName,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
-                        height: 1.25,
+          Builder(
+            builder: (context) {
+              final resolvedItems = resolveOrderServiceItems(
+                items: order.serviceItems,
+                fallbackServiceName: order.serviceName,
+              );
+              final isMulti = resolvedItems.length > 1;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: isMulti
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDFA),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: const Color(0xFFCCFBF1)),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Center(
+                            child: LambeIconWidget(
+                              iconStr: order.serviceIconUrl,
+                              size: 22,
+                              imageSize: 44,
+                              imageFit: BoxFit.cover,
+                              color: const Color(0xFF0F766E),
+                              fallbackIcon: Icons.spa_rounded,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          timeStr,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF475569),
-                          ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (isMulti) ...[
+                              Row(
+                                children: [
+                                  const Text(
+                                    'Dịch vụ thực hiện',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEFF6F5),
+                                      borderRadius: BorderRadius.circular(100),
+                                    ),
+                                    child: Text(
+                                      '${resolvedItems.length} dịch vụ',
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF0F766E),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                            ],
+                            OrderServicesList(
+                              items: resolvedItems,
+                              fallbackServiceName: order.serviceName,
+                              showDuration: isMulti,
+                              showPrice: isMulti,
+                              singleTitleStyle: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F172A),
+                                height: 1.25,
+                              ),
+                              itemTextStyle: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0F172A),
+                                height: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  timeStr,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                                const Text(
+                                  '•',
+                                  style: TextStyle(color: Color(0xFFCBD5E1)),
+                                ),
+                                Text(
+                                  '$totalDurationMinutes phút',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        const Text(
-                          '•',
-                          style: TextStyle(color: Color(0xFFCBD5E1)),
-                        ),
-                        Text(
-                          '$totalDurationMinutes phút',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
           if (order.customerNote != null &&
               order.customerNote!.trim().isNotEmpty) ...[
@@ -342,10 +403,19 @@ class CustomerOrderPricingCard extends StatelessWidget {
         children: [
           _sectionLabel('Chi tiết thanh toán'),
           const SizedBox(height: 12),
-          _buildRow(
-            'Giá dịch vụ',
-            formatter.format(order.servicePriceAmount),
-          ),
+          _buildRow('Giá dịch vụ', formatter.format(order.servicePriceAmount)),
+          if (order.serviceItems.length > 1)
+            for (final item in order.serviceItems) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(left: 10),
+                child: _buildRow(
+                  '• ${item.serviceName} (${item.durationMinutes} phút)',
+                  formatter.format(item.priceAmount),
+                  valueColor: const Color(0xFF475569),
+                ),
+              ),
+            ],
           for (final item in order.addOnSnapshot?.accepted ?? []) ...[
             const SizedBox(height: 8),
             _buildRow(
@@ -477,7 +547,9 @@ class CustomerOrderPricingCard extends StatelessWidget {
               earningsLabel ?? 'Thực nhận',
               formatter.format(
                 netEarnings ??
-                    (order.totalAmount + platformFundedAmount - commissionAmount),
+                    (order.totalAmount +
+                        platformFundedAmount -
+                        commissionAmount),
               ),
               valueColor: const Color(0xFF15803D),
               isBold: true,

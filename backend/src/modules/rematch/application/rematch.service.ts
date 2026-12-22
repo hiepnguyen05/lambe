@@ -32,6 +32,26 @@ export class RematchService {
     query: RematchCandidatesQueryDto,
   ) {
     const source = await this.loadSource(customerId, orderId);
+    const serviceIds = source.items?.length
+      ? source.items.map((item) => item.serviceId)
+      : [source.providerService.serviceId];
+    const additionalServices =
+      serviceIds.length > 1
+        ? await this.prisma.service.findMany({
+            where: {
+              id: {
+                in: serviceIds.filter(
+                  (id) => id !== source.providerService.serviceId,
+                ),
+              },
+            },
+            include: {
+              category: {
+                select: { id: true, code: true, name: true, slug: true },
+              },
+            },
+          })
+        : [];
     const tried = await this.prisma.serviceOrder.findMany({
       where: { bookingGroupId: source.bookingGroupId },
       select: { providerId: true },
@@ -41,6 +61,7 @@ export class RematchService {
       customerId,
       {
         serviceId: source.providerService.serviceId,
+        ...(serviceIds.length > 1 ? { serviceIds } : {}),
         latitude: source.addressLatitude,
         longitude: source.addressLongitude,
         bookingType: source.bookingType,
@@ -49,6 +70,7 @@ export class RematchService {
         limit: query.limit ?? 20,
       },
       triedIds,
+      true, // Internal rematch preserves the existing order basket.
     );
     if (result.data.some((candidate) => candidate.available))
       this.metrics?.recordEvent('rematch', 'offered');
@@ -59,6 +81,7 @@ export class RematchService {
         bookingGroupId: source.bookingGroupId,
         orderDraft: {
           serviceId: source.providerService.serviceId,
+          additionalServices,
           ...this.orderDraft(source),
         },
         service: source.providerService.service,
@@ -81,6 +104,9 @@ export class RematchService {
     const order: CreateOrderDto = {
       ...this.orderDraft(source),
       providerServiceId: dto.providerServiceId,
+      ...(dto.providerServiceIds
+        ? { providerServiceIds: dto.providerServiceIds }
+        : {}),
       quoteToken: dto.quoteToken,
       voucherCode: dto.voucherCode,
     };
@@ -118,6 +144,7 @@ export class RematchService {
         contactName: true,
         contactPhone: true,
         customerNote: true,
+        items: { select: { serviceId: true } },
         providerService: {
           select: {
             serviceId: true,

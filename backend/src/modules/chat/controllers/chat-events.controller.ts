@@ -1,3 +1,4 @@
+import { openEventStream } from '../../../common/http/stream-notifications';
 import {
   Controller,
   Get,
@@ -180,10 +181,7 @@ export class ChatEventsController {
         await unsubscribe();
         return;
       }
-      response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      response.setHeader('Cache-Control', 'no-cache, no-transform');
-      response.setHeader('X-Accel-Buffering', 'no');
-      response.flushHeaders();
+      openEventStream(response);
       ready = true;
       await refresh();
       if (closed || response.writableEnded) return;

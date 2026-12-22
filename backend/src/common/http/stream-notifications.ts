@@ -114,10 +114,7 @@ export async function streamNotifications<T extends { id: string }>(
     throw error;
   }
   if (closed) return;
-  response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  response.setHeader('Cache-Control', 'no-cache, no-transform');
-  response.setHeader('X-Accel-Buffering', 'no');
-  response.flushHeaders();
+  openEventStream(response);
   ready = true;
   write(initial);
   if (pending || initial.length === 50) void refresh();
@@ -135,4 +132,11 @@ export async function streamNotifications<T extends { id: string }>(
       ? STREAM_LIFETIME_MS
       : Math.max(0, Math.min(120_000, authExpiresAt - Date.now()));
   timers.timeout = setTimeout(() => response.end(), lifetime);
+}
+
+export function openEventStream(response: Response): void {
+  response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-cache, no-transform');
+  response.setHeader('X-Accel-Buffering', 'no');
+  response.flushHeaders();
 }

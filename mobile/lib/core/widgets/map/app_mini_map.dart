@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,6 +19,8 @@ class AppMiniMap extends StatefulWidget {
   final LatLng initialCenter;
   final LatLng? destination;
   final LatLng? currentPosition;
+  final DateTime? positionCapturedAt;
+  final bool trackingEnded;
   final List<LatLng> routePoints;
   final int? durationSeconds;
   final int? distanceMeters;
@@ -32,6 +37,8 @@ class AppMiniMap extends StatefulWidget {
     required this.initialCenter,
     this.destination,
     this.currentPosition,
+    this.positionCapturedAt,
+    this.trackingEnded = false,
     this.routePoints = const [],
     this.durationSeconds,
     this.distanceMeters,
@@ -50,12 +57,19 @@ class _AppMiniMapState extends State<AppMiniMap>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _minMoveMeters = 1.5;
   static const double _maxSmoothJumpMeters = 1500.0;
+  static const _freshnessLimit = Duration(seconds: 20);
 
   late final AnimationController _movement;
   late final CurvedAnimation _curvedMovement;
   late final AnimationController _pulse;
   final AdaptiveMotionDuration _motionDuration = AdaptiveMotionDuration();
   MapMotionPath? _motionPath;
+  LatLng? _lastPosition;
+  DateTime? _lastCapturedAt;
+  Timer? _freshnessTimer;
+  bool _positionFresh = false;
+  bool _reduceMotion = false;
+  bool _cameraSyncScheduled = false;
   bool _facingLeft = false;
   bool _didFitRoute = false;
   bool _following = false;
@@ -69,16 +83,12 @@ class _AppMiniMapState extends State<AppMiniMap>
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    if (widget.currentPosition != null) {
-      _motionPath = MapMotionPath.between(
-        start: widget.currentPosition!,
-        end: widget.currentPosition!,
-      );
-    }
     _movement = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: AdaptiveMotionDuration.defaultMs),
       value: 1,
+      // Location interpolation conveys live data, not a decorative animation.
+      animationBehavior: AnimationBehavior.preserve,
     );
     _curvedMovement = CurvedAnimation(
       parent: _movement,
@@ -89,6 +99,7 @@ class _AppMiniMapState extends State<AppMiniMap>
       vsync: this,
       duration: const Duration(milliseconds: 1800),
     );
+    _updatePosition();
     _syncPulseAnimation();
     _scheduleInitialFit();
   }
@@ -101,11 +112,32 @@ class _AppMiniMapState extends State<AppMiniMap>
     if (dx.abs() > 1e-6) {
       _facingLeft = dx < 0;
     }
-    if (_following && _didFitRoute && mounted) {
-      final pos = _displayedPosition;
-      if (pos != null) {
-        widget.mapController.move(pos, widget.mapController.camera.zoom);
-      }
+    _syncFollowingCamera();
+  }
+
+  void _syncFollowingCamera() {
+    if (!mounted ||
+        !_following ||
+        !_didFitRoute ||
+        !_foreground ||
+        !_tickerEnabled) {
+      return;
+    }
+    // forward(from: 0) also notifies during didUpdateWidget. Do not mutate
+    // FlutterMap's camera while the widget tree is being built.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_cameraSyncScheduled) return;
+      _cameraSyncScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _cameraSyncScheduled = false;
+        _syncFollowingCamera();
+      });
+      return;
+    }
+    final pos = _displayedPosition;
+    if (pos != null) {
+      widget.mapController.move(pos, widget.mapController.camera.zoom);
     }
   }
 
@@ -113,10 +145,9 @@ class _AppMiniMapState extends State<AppMiniMap>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final enabled = TickerMode.valuesOf(context).enabled;
-    if (_tickerEnabled != enabled) {
-      _tickerEnabled = enabled;
-      _syncPulseAnimation();
-    }
+    _tickerEnabled = enabled;
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _syncPulseAnimation();
   }
 
   @override
@@ -124,6 +155,11 @@ class _AppMiniMapState extends State<AppMiniMap>
     final fg = state == AppLifecycleState.resumed;
     if (_foreground != fg) {
       _foreground = fg;
+      if (fg &&
+          _lastCapturedAt != null &&
+          DateTime.now().difference(_lastCapturedAt!) >= _freshnessLimit) {
+        setState(() => _positionFresh = false);
+      }
       _syncPulseAnimation();
     }
   }
@@ -132,14 +168,16 @@ class _AppMiniMapState extends State<AppMiniMap>
     final shouldPulse =
         _foreground &&
         _tickerEnabled &&
+        !_reduceMotion &&
         widget.mode != AppMiniMapMode.addressPicker &&
-        widget.currentPosition != null;
+        _positionFresh;
     if (shouldPulse) {
       if (!_pulse.isAnimating) {
         _pulse.repeat();
       }
-    } else if (_pulse.isAnimating) {
-      _pulse.stop();
+    } else {
+      if (_pulse.isAnimating) _pulse.stop();
+      if (_pulse.value != 1) _pulse.value = 1;
     }
   }
 
@@ -150,47 +188,93 @@ class _AppMiniMapState extends State<AppMiniMap>
         widget.destination != oldWidget.destination) {
       _didFitRoute = false;
     }
-    _syncPulseAnimation();
-    if (widget.currentPosition != oldWidget.currentPosition) {
-      final next = widget.currentPosition;
-      if (next == null) {
-        _movement.stop();
-        _motionPath = null;
-        _motionDuration.reset();
-      } else {
-        final displayed = _displayedPosition;
-        if (displayed == null || displayed == next) {
-          _motionPath = MapMotionPath.between(start: next, end: next);
-          _movement.value = 1;
-        } else {
-          final path = MapMotionPath.between(
-            start: displayed,
-            end: next,
-            routePoints: widget.routePoints,
-          );
-          if (path.totalMeters < _minMoveMeters ||
-              path.totalMeters > _maxSmoothJumpMeters) {
-            _motionPath = MapMotionPath.between(start: next, end: next);
-            _movement.value = 1;
-            if (_following && _didFitRoute) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) {
-                  widget.mapController.move(
-                    next,
-                    widget.mapController.camera.zoom,
-                  );
-                }
-              });
-            }
-          } else {
-            _motionPath = path;
-            _movement.duration = _motionDuration.nextDuration(DateTime.now());
-            _movement.forward(from: 0);
-          }
-        }
-      }
+    if (widget.currentPosition != oldWidget.currentPosition ||
+        widget.positionCapturedAt != oldWidget.positionCapturedAt ||
+        widget.trackingEnded != oldWidget.trackingEnded ||
+        widget.mode != oldWidget.mode) {
+      _updatePosition();
     }
+    _syncPulseAnimation();
     _scheduleInitialFit();
+  }
+
+  void _updatePosition() {
+    if (widget.trackingEnded || widget.mode == AppMiniMapMode.addressPicker) {
+      _freshnessTimer?.cancel();
+      _positionFresh = false;
+      _movement.stop();
+      _motionPath = null;
+      _lastPosition = null;
+      _lastCapturedAt = null;
+      _motionDuration.reset();
+      return;
+    }
+    final next = widget.currentPosition;
+    final capturedAt = widget.positionCapturedAt;
+    if (capturedAt != null &&
+        _lastCapturedAt != null &&
+        (capturedAt.isBefore(_lastCapturedAt!) ||
+            (capturedAt.isAtSameMomentAs(_lastCapturedAt!) &&
+                next != null &&
+                next != _lastPosition))) {
+      return; // A delayed/replayed sample must not move the marker backwards.
+    }
+    _freshnessTimer?.cancel();
+    final age = capturedAt == null
+        ? null
+        : DateTime.now().difference(capturedAt);
+    final remaining = age == null ? null : _freshnessLimit - age;
+    if (next == null ||
+        !next.latitude.isFinite ||
+        !next.longitude.isFinite ||
+        next.latitude.abs() > 90 ||
+        next.longitude.abs() > 180 ||
+        (remaining != null && remaining <= Duration.zero) ||
+        (age != null && age < const Duration(seconds: -10))) {
+      // Keep the last verified target visible, without pretending it is live.
+      _positionFresh = false;
+      return;
+    }
+    _positionFresh = true;
+    if (remaining != null) {
+      _freshnessTimer = Timer(remaining, () {
+        if (!mounted) return;
+        setState(() => _positionFresh = false);
+        _syncPulseAnimation();
+      });
+    }
+    _lastCapturedAt = capturedAt;
+    final duration = _motionDuration.nextDuration(capturedAt ?? DateTime.now());
+    if (next == _lastPosition) {
+      return; // Stationary fixes refresh age, not motion.
+    }
+
+    final displayed = _displayedPosition;
+    _lastPosition = next;
+    final direct = displayed == null
+        ? null
+        : MapMotionPath.between(start: displayed, end: next);
+    if (direct == null ||
+        direct.totalMeters < _minMoveMeters ||
+        direct.totalMeters > _maxSmoothJumpMeters ||
+        !_foreground ||
+        !_tickerEnabled) {
+      _motionPath = MapMotionPath.between(start: next, end: next);
+      _movement.value = 1;
+      return;
+    }
+    final routedPath = MapMotionPath.between(
+      start: displayed!,
+      end: next,
+      routePoints: widget.routePoints,
+    );
+    // A refreshed route may no longer contain the previous GPS point; never
+    // turn a small real movement into a huge path (and a visible teleport).
+    _motionPath = routedPath.totalMeters <= _maxSmoothJumpMeters
+        ? routedPath
+        : direct;
+    _movement.duration = duration;
+    _movement.forward(from: 0);
   }
 
   LatLng? get _displayedPosition {
@@ -202,7 +286,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   void _scheduleInitialFit() {
     if (_didFitRoute ||
         widget.mode == AppMiniMapMode.addressPicker ||
-        widget.currentPosition == null ||
+        _lastPosition == null ||
         widget.destination == null) {
       return;
     }
@@ -219,8 +303,9 @@ class _AppMiniMapState extends State<AppMiniMap>
   };
 
   void _showRoute() {
+    _following = false;
     final destination = widget.destination;
-    final position = widget.currentPosition;
+    final position = _displayedPosition;
     if (destination == null) return;
     if (position == null) {
       widget.mapController.move(destination, _maxZoom.clamp(0, 16));
@@ -236,7 +321,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   }
 
   void _centerOnPosition() {
-    final position = widget.currentPosition;
+    final position = _displayedPosition;
     if (position == null) return;
     if (widget.mode == AppMiniMapMode.providerNavigation) {
       setState(() => _following = true);
@@ -247,6 +332,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _freshnessTimer?.cancel();
     _movement.removeListener(_onMovementTick);
     _curvedMovement.dispose();
     _movement.dispose();
@@ -257,176 +343,183 @@ class _AppMiniMapState extends State<AppMiniMap>
   @override
   Widget build(BuildContext context) {
     final isAddress = widget.mode == AppMiniMapMode.addressPicker;
-    final hasRoute =
-        widget.currentPosition != null && widget.routePoints.length > 1;
+    final hasRoute = _positionFresh && widget.routePoints.length > 1;
 
     return RepaintBoundary(
       child: Stack(
         children: [
-        FlutterMap(
-          mapController: widget.mapController,
-          options: MapOptions(
-            initialCenter: widget.currentPosition ?? widget.initialCenter,
-            initialZoom: isAddress ? 16 : 14.5,
-            minZoom: isAddress ? 12 : 11,
-            maxZoom: _maxZoom,
-            backgroundColor: LambeTrackingMapTone.backgroundColor,
-            onTap: widget.onSelectLocation == null
-                ? null
-                : (_, point) => widget.onSelectLocation!(point),
-            onPositionChanged: (_, hasGesture) {
-              if (hasGesture && _following) setState(() => _following = false);
-            },
-          ),
-          children: [
-            const AppMapTileLayer.tracking(),
-            if (hasRoute)
-              PolylineLayer(
-                polylines: [
-                  Polyline(
-                    points: widget.routePoints,
-                    strokeWidth: 9,
-                    color: const Color(0xE6FFFFFF),
-                    strokeCap: StrokeCap.round,
-                    strokeJoin: StrokeJoin.round,
-                  ),
-                  Polyline(
-                    points: widget.routePoints,
-                    strokeWidth: 5,
-                    color: AppColors.primaryContainer,
-                    strokeCap: StrokeCap.round,
-                    strokeJoin: StrokeJoin.round,
-                  ),
-                ],
-              ),
-            AnimatedBuilder(
-              animation: _movement,
-              builder: (context, _) {
-                final position = _displayedPosition;
-                return MarkerLayer(
-                  markers: [
-                    if (widget.destination != null)
-                      Marker(
-                        point: widget.destination!,
-                        width: 94,
-                        height: 72,
-                        child: _DestinationMarker(
-                          label: widget.destinationLabel,
-                        ),
-                      ),
-                    if (position != null && !isAddress)
-                      Marker(
-                        point: position,
-                        width: 94,
-                        height: 78,
-                        child: _CurrentPositionMarker(
-                          label: widget.positionLabel,
-                          pulseAnimation: _pulse,
-                          facingLeft: _facingLeft,
-                        ),
-                      ),
-                  ],
-                );
+          FlutterMap(
+            mapController: widget.mapController,
+            options: MapOptions(
+              initialCenter: widget.currentPosition ?? widget.initialCenter,
+              initialZoom: isAddress ? 16 : 14.5,
+              minZoom: isAddress ? 12 : 11,
+              maxZoom: _maxZoom,
+              backgroundColor: LambeTrackingMapTone.backgroundColor,
+              onTap: widget.onSelectLocation == null
+                  ? null
+                  : (_, point) => widget.onSelectLocation!(point),
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture && _following) {
+                  setState(() => _following = false);
+                }
               },
             ),
-          ],
-        ),
-        if (widget.showControls) ...[
-          Positioned(
-            top: 14,
-            left: 14,
-            right: 68,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _MapSummary(
-                isAddress: isAddress,
-                hasDestination: widget.destination != null,
-                hasPosition: widget.currentPosition != null,
-                durationSeconds: widget.durationSeconds,
-                distanceMeters: widget.distanceMeters,
+            children: [
+              const AppMapTileLayer.tracking(),
+              if (hasRoute)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: widget.routePoints,
+                      strokeWidth: 9,
+                      color: const Color(0xE6FFFFFF),
+                      strokeCap: StrokeCap.round,
+                      strokeJoin: StrokeJoin.round,
+                    ),
+                    Polyline(
+                      points: widget.routePoints,
+                      strokeWidth: 5,
+                      color: AppColors.primaryContainer,
+                      strokeCap: StrokeCap.round,
+                      strokeJoin: StrokeJoin.round,
+                    ),
+                  ],
+                ),
+              AnimatedBuilder(
+                animation: _movement,
+                builder: (context, _) {
+                  final position = _displayedPosition;
+                  return MarkerLayer(
+                    markers: [
+                      if (widget.destination != null)
+                        Marker(
+                          point: widget.destination!,
+                          width: 94,
+                          height: 72,
+                          child: _DestinationMarker(
+                            label: widget.destinationLabel,
+                          ),
+                        ),
+                      if (position != null && !isAddress)
+                        Marker(
+                          point: position,
+                          width: 94,
+                          height: 78,
+                          child: _CurrentPositionMarker(
+                            label: _positionFresh
+                                ? widget.positionLabel
+                                : 'Vị trí cuối',
+                            pulseAnimation: _pulse,
+                            facingLeft: _facingLeft,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+          if (widget.showControls) ...[
+            Positioned(
+              top: 14,
+              left: 14,
+              right: 68,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _MapSummary(
+                  isAddress: isAddress,
+                  hasDestination: widget.destination != null,
+                  hasPosition: _lastPosition != null,
+                  isStale: _lastPosition != null && !_positionFresh,
+                  durationSeconds: _positionFresh
+                      ? widget.durationSeconds
+                      : null,
+                  distanceMeters: _positionFresh ? widget.distanceMeters : null,
+                ),
               ),
             ),
-          ),
+            Positioned(
+              top: 14,
+              right: 14,
+              child: Column(
+                children: [
+                  if (widget.mode == AppMiniMapMode.providerNavigation &&
+                      widget.onNavigate != null) ...[
+                    _MapButton(
+                      icon: Icons.near_me_rounded,
+                      tooltip: 'Mở chỉ đường',
+                      onTap: widget.onNavigate,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  _MapButton(
+                    icon: isAddress
+                        ? Icons.center_focus_strong_rounded
+                        : Icons.my_location_rounded,
+                    tooltip: isAddress
+                        ? 'Xem địa chỉ đã chọn'
+                        : widget.mode == AppMiniMapMode.providerNavigation
+                        ? 'Bám theo vị trí của tôi'
+                        : 'Xem vị trí chuyên viên',
+                    onTap: isAddress
+                        ? () => widget.mapController.move(
+                            widget.destination ?? widget.initialCenter,
+                            16,
+                          )
+                        : _lastPosition == null
+                        ? null
+                        : _centerOnPosition,
+                  ),
+                  if (!isAddress) ...[
+                    const SizedBox(height: 8),
+                    _MapButton(
+                      icon: Icons.alt_route_rounded,
+                      tooltip: 'Xem toàn bộ hành trình',
+                      onTap: _showRoute,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           Positioned(
-            top: 14,
-            right: 14,
-            child: Column(
-              children: [
-                if (widget.mode == AppMiniMapMode.providerNavigation &&
-                    widget.onNavigate != null) ...[
-                  _MapButton(
-                    icon: Icons.near_me_rounded,
-                    tooltip: 'Mở chỉ đường',
-                    onTap: widget.onNavigate,
+            bottom: 8,
+            left: 8,
+            child: Material(
+              color: const Color(0xE6FFFFFF),
+              borderRadius: BorderRadius.circular(4),
+              child: InkWell(
+                onTap: () {
+                  launchUrl(
+                    Uri.parse('https://www.openstreetmap.org/copyright'),
+                    mode: LaunchMode.externalApplication,
+                  ).catchError((_) => false);
+                },
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  child: Text(
+                    MapConstants.attribution,
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: AppColors.onSurfaceVariant,
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                ],
-                _MapButton(
-                  icon: isAddress
-                      ? Icons.center_focus_strong_rounded
-                      : Icons.my_location_rounded,
-                  tooltip: isAddress
-                      ? 'Xem địa chỉ đã chọn'
-                      : widget.mode == AppMiniMapMode.providerNavigation
-                      ? 'Bám theo vị trí của tôi'
-                      : 'Xem vị trí chuyên viên',
-                  onTap: isAddress
-                      ? () => widget.mapController.move(
-                          widget.destination ?? widget.initialCenter,
-                          16,
-                        )
-                      : widget.currentPosition == null
-                      ? null
-                      : _centerOnPosition,
                 ),
-                if (!isAddress) ...[
-                  const SizedBox(height: 8),
-                  _MapButton(
-                    icon: Icons.alt_route_rounded,
-                    tooltip: 'Xem toàn bộ hành trình',
-                    onTap: _showRoute,
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ],
-        Positioned(
-          bottom: 8,
-          left: 8,
-          child: Material(
-            color: const Color(0xE6FFFFFF),
-            borderRadius: BorderRadius.circular(4),
-            child: InkWell(
-              onTap: () {
-                launchUrl(
-                  Uri.parse('https://www.openstreetmap.org/copyright'),
-                  mode: LaunchMode.externalApplication,
-                ).catchError((_) => false);
-              },
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                child: Text(
-                  MapConstants.attribution,
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
+      ),
+    );
+  }
 }
 
 class _MapSummary extends StatelessWidget {
   final bool isAddress;
   final bool hasDestination;
   final bool hasPosition;
+  final bool isStale;
   final int? durationSeconds;
   final int? distanceMeters;
 
@@ -434,6 +527,7 @@ class _MapSummary extends StatelessWidget {
     required this.isAddress,
     required this.hasDestination,
     required this.hasPosition,
+    required this.isStale,
     required this.durationSeconds,
     required this.distanceMeters,
   });
@@ -450,6 +544,8 @@ class _MapSummary extends StatelessWidget {
         ? hasDestination
               ? 'Địa chỉ đã chọn'
               : 'Chạm để chọn vị trí'
+        : isStale
+        ? 'Vị trí chưa cập nhật'
         : hasRoute
         ? '${(durationSeconds! / 60).ceil()} phút'
         : hasPosition

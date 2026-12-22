@@ -6,10 +6,14 @@ import 'package:mobile/core/widgets/common/lambe_icon_widget.dart';
 import 'package:mobile/core/widgets/common/order_status_badge.dart';
 import 'package:mobile/core/utils/date_formatters.dart';
 
+import '../../domain/order_service_item.dart';
+import 'order_services_list.dart';
+
 /// Dữ liệu hiển thị cho một thẻ đơn hàng dùng chung giữa Khách và Thợ.
 class SharedOrderCardItem {
   final String id;
   final String serviceName;
+  final List<OrderServiceItem> serviceItems;
   final String? serviceIconUrl;
   final String status;
   final String? cancellationStatus;
@@ -29,6 +33,7 @@ class SharedOrderCardItem {
   const SharedOrderCardItem({
     required this.id,
     required this.serviceName,
+    this.serviceItems = const [],
     this.serviceIconUrl,
     required this.status,
     this.cancellationStatus,
@@ -227,12 +232,19 @@ class SharedOrderCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            item.serviceName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                          OrderServicesList(
+                            items: item.serviceItems,
+                            fallbackServiceName: item.serviceName,
+                            compact: true,
+                            maxVisible: 3,
+                            singleTitleStyle: const TextStyle(
                               fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: _dark,
+                              height: 1.25,
+                            ),
+                            itemTextStyle: const TextStyle(
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: _dark,
                               height: 1.25,

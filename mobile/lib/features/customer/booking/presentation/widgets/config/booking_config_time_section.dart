@@ -212,6 +212,13 @@ class _BookingConfigTimeSectionState
           ),
           const SizedBox(height: 12),
 
+          if (widget.draft.directProviderOnline == false) ...[
+            const Text(
+              'Chuyên viên đang offline. Bạn chỉ có thể đặt lịch trước.',
+              style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+          ],
           // ASAP vs SCHEDULED Toggle
           Container(
             padding: const EdgeInsets.all(3),
@@ -221,57 +228,58 @@ class _BookingConfigTimeSectionState
             ),
             child: Row(
               children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () {
-                      ref
-                          .read(bookingDraftProvider.notifier)
-                          .setBookingType(BookingType.asap);
-                    },
-                    borderRadius: BorderRadius.circular(9),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      decoration: BoxDecoration(
-                        color: isAsap ? Colors.white : Colors.transparent,
-                        borderRadius: BorderRadius.circular(9),
-                        boxShadow: isAsap
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.06),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.bolt_rounded,
-                            size: 17,
-                            color: isAsap
-                                ? const Color(0xFF0F766E)
-                                : const Color(0xFF64748B),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Đặt ngay',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: isAsap
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
+                if (widget.draft.directProviderOnline != false)
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        ref
+                            .read(bookingDraftProvider.notifier)
+                            .setBookingType(BookingType.asap);
+                      },
+                      borderRadius: BorderRadius.circular(9),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        decoration: BoxDecoration(
+                          color: isAsap ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
+                          boxShadow: isAsap
+                              ? [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.06),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.bolt_rounded,
+                              size: 17,
                               color: isAsap
                                   ? const Color(0xFF0F766E)
                                   : const Color(0xFF64748B),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 5),
+                            Text(
+                              'Đặt ngay',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: isAsap
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: isAsap
+                                    ? const Color(0xFF0F766E)
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
                 Expanded(
                   child: InkWell(
                     onTap: () {
@@ -444,8 +452,7 @@ class _BookingConfigTimeSectionState
               selectedMinute: _selectedMinute,
               onSelect: _onTimeSelected,
               showSelectedShadow: true,
-              emptyMessage:
-                  'Các khung giờ buổi này đã qua, vui lòng chọn buổi khác hoặc ngày tiếp theo.',
+              emptyMessage: 'Các khung giờ buổi này đã qua, vui lòng chọn buổi khác hoặc ngày tiếp theo.',
             ),
           ],
         ],

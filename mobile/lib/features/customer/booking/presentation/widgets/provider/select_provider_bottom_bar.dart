@@ -6,11 +6,13 @@ import '../../../domain/entities/booking_provider_candidate_entity.dart';
 
 class SelectProviderBottomBar extends StatelessWidget {
   final BookingProviderCandidateEntity? selectedCandidate;
+  final int servicesCount;
   final VoidCallback onContinue;
 
   const SelectProviderBottomBar({
     super.key,
     required this.selectedCandidate,
+    this.servicesCount = 1,
     required this.onContinue,
   });
 
@@ -102,6 +104,15 @@ class SelectProviderBottomBar extends StatelessWidget {
                       letterSpacing: -0.3,
                     ),
                   ),
+                  if (servicesCount > 1)
+                    Text(
+                      '$servicesCount dịch vụ',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
                 ],
               ),
             ),

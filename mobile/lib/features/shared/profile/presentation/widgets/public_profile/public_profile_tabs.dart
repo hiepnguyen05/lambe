@@ -19,13 +19,13 @@ class PublicProfileTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 44,
+      height: 42,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(100),
         border: Border.all(
-          color: AppColors.outlineVariant.withValues(alpha: 0.35),
+          color: AppColors.outlineVariant.withValues(alpha: 0.25),
           width: 1,
         ),
       ),

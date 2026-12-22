@@ -20,25 +20,26 @@ class PushDeviceService {
       (await FirebaseMessaging.instance.getNotificationSettings())
           .authorizationStatus;
 
-  Future<void> register() async {
+  Future<bool> register() async {
     if (Firebase.apps.isEmpty || !_isSupportedPlatform) {
-      return;
+      return false;
     }
     final messaging = FirebaseMessaging.instance;
     final settings = await messaging.requestPermission();
     if (settings.authorizationStatus != AuthorizationStatus.authorized &&
         settings.authorizationStatus != AuthorizationStatus.provisional) {
-      return;
+      return false;
     }
     if (defaultTargetPlatform == TargetPlatform.iOS &&
         await messaging.getAPNSToken() == null) {
-      return;
+      return false;
     }
     final token = await messaging.getToken();
     if (token == null || token.isEmpty) {
-      return;
+      return false;
     }
     await registerToken(token);
+    return true;
   }
 
   Future<void> registerToken(String token) async {
@@ -48,8 +49,9 @@ class PushDeviceService {
     final response = await dio.put<Map<String, dynamic>>(
       ApiEndpoints.mePushDevices,
       data: {
-        'platform':
-            defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID',
+        'platform': defaultTargetPlatform == TargetPlatform.iOS
+            ? 'IOS'
+            : 'ANDROID',
         'deviceId': await storage.getInstallationId(),
         'token': token,
         'appVersion': '1.0.0',
@@ -82,9 +84,9 @@ class PushDeviceService {
       }
       if (deleteFcmToken && Firebase.apps.isNotEmpty && _isSupportedPlatform) {
         try {
-          await FirebaseMessaging.instance
-              .deleteToken()
-              .timeout(const Duration(seconds: 3));
+          await FirebaseMessaging.instance.deleteToken().timeout(
+            const Duration(seconds: 3),
+          );
         } catch (error) {
           debugPrint('⚠️ [PushDevice] Delete FCM token failed: $error');
         }

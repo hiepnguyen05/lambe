@@ -121,8 +121,15 @@ export class OrderOperationalAlertService {
         Array<{ id: string; orderId: string; type: OrderOperationalAlertType }>
       >(Prisma.sql`
         WITH candidates("orderId", "type", "enteredAt", "dueAt") AS (
-          SELECT "id", 'ACCEPTED_START_OVERDUE', COALESCE("acceptedAt", "createdAt"), "expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
-          FROM "service_orders" WHERE "status" = 'ACCEPTED' AND "expectedStartAt" <= NOW() - ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
+          SELECT o."id", 'ACCEPTED_START_OVERDUE',
+                 GREATEST(COALESCE(o."acceptedAt", o."createdAt"), (
+                   SELECT MAX(r."respondedAt")
+                   FROM "order_reschedule_requests" r
+                   WHERE r."orderId" = o."id" AND r."status" = 'ACCEPTED'
+                 )),
+                 o."expectedStartAt" + ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
+          FROM "service_orders" o
+          WHERE o."status" = 'ACCEPTED' AND o."expectedStartAt" <= NOW() - ${ACCEPTED_OVERDUE_MINUTES} * INTERVAL '1 minute'
           UNION ALL
           SELECT "id", 'EN_ROUTE_OVERDUE', COALESCE("enRouteAt", "updatedAt"), "expectedStartAt" + ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute'
           FROM "service_orders" WHERE "status" = 'EN_ROUTE' AND "expectedStartAt" <= NOW() - ${EN_ROUTE_OVERDUE_MINUTES} * INTERVAL '1 minute'
@@ -266,15 +273,7 @@ export class OrderOperationalAlertService {
         })),
       ),
     ];
-    let queued = 0;
-    if (typeof this.mail.enqueueMany === 'function') {
-      queued = await this.mail.enqueueMany(mailItems, this.prisma);
-    } else {
-      for (const item of mailItems) {
-        await this.mail.enqueue(item.input, item.deduplicationKey, this.prisma);
-        queued++;
-      }
-    }
+    const queued = await this.mail.enqueueMany(mailItems, this.prisma);
 
     if (result.created.length || result.autoResolved.length || queued) {
       const counts = result.created.reduce<Record<string, number>>(

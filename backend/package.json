@@ -36,7 +36,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:booking": "jest --config ./test/jest-integration.json --runInBand booking.integration-spec.ts",
+    "test:booking": "jest --config ./test/jest-integration.json --runInBand booking.*integration-spec.ts",
     "test:redis-deadline": "jest --config ./test/jest-integration.json --runInBand --testTimeout=15000 redis-deadline.integration-spec.ts",
     "test:ai-consultation": "jest --config ./test/jest-integration.json --runInBand ai-consultation.integration-spec.ts",
     "ai:evaluate": "ts-node scripts/ops/evaluate-ai-consultation.ts",

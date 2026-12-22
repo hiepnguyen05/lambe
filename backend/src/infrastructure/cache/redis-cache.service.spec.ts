@@ -213,13 +213,23 @@ describe('RedisCacheService', () => {
 
   it('wakes active notification streams when the Redis subscriber becomes ready again', async () => {
     const service = createDisabledService();
-    const subscriber = { on: jest.fn(), connect: jest.fn().mockResolvedValue(undefined),
-      subscribe: jest.fn().mockResolvedValue(undefined), unsubscribe: jest.fn().mockResolvedValue(undefined),
-      isOpen: true, isReady: true };
-    (service as unknown as { client: unknown }).client = { isReady: true, duplicate: () => subscriber };
+    const subscriber = {
+      on: jest.fn<void, [string, () => void]>(),
+      connect: jest.fn().mockResolvedValue(undefined),
+      subscribe: jest.fn().mockResolvedValue(undefined),
+      unsubscribe: jest.fn().mockResolvedValue(undefined),
+      isOpen: true,
+      isReady: true,
+    };
+    (service as unknown as { client: unknown }).client = {
+      isReady: true,
+      duplicate: () => subscriber,
+    };
     const refresh = jest.fn();
     const stop = await service.subscribeOrderNotifications('worker', refresh);
-    const ready = subscriber.on.mock.calls.find(([event]) => event === 'ready')![1];
+    const ready = subscriber.on.mock.calls.find(
+      ([event]) => event === 'ready',
+    )![1];
     ready();
     expect(refresh).toHaveBeenCalledTimes(1);
     await stop();

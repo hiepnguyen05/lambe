@@ -19,7 +19,6 @@ import {
   type ProviderLocationStore,
 } from '../../../infrastructure/location/provider-location.store';
 import { PrismaService } from '../../../infrastructure/persistence/postgres/prisma.service';
-import { type ReviewSummary } from '../../orders/application/reviews/order-review.presenter';
 import { OrderReviewService } from '../../orders/application/reviews/order-review.service';
 import type {
   NearbyProvidersDto,
@@ -31,7 +30,6 @@ import {
   type CachedCustomerOnboarding,
   type CachedProviderSummary,
 } from './discovery-cache.service';
-import { PublicProviderProfileService } from './public-provider-profile.service';
 import {
   hasActiveOnboarding,
   selectOfferingForOnboarding,
@@ -40,6 +38,7 @@ import { ScheduledProviderCandidatesService } from './scheduled-provider-candida
 import { BookingCalendarService } from '../../orders/application/scheduling/booking-calendar.service';
 import { OrderEligibilityService } from '../../orders/application/order-eligibility.service';
 import { resolveOrderTime } from '../../orders/domain/order-time.policy';
+import { bookingIds } from '../../orders/domain/booking-basket.policy';
 import {
   assessSlot,
   suggestSlots,
@@ -57,6 +56,64 @@ import {
 } from '../../orders/domain/travel-fee.policy';
 import { calculateCommission } from '../../orders/domain/commission.policy';
 
+function asapStartAt(now: Date, distanceKm: number) {
+  return new Date(
+    now.getTime() +
+      (ASAP_RESPONSE_MINUTES +
+        travelMinutes(distanceKm) +
+        PREPARATION_MINUTES) *
+        MINUTE,
+  );
+}
+
+function presentProviderVisit(
+  provider: Pick<
+    CachedProviderSummary,
+    | 'id'
+    | 'providerType'
+    | 'displayName'
+    | 'avatarUrl'
+    | 'biography'
+    | 'experienceYears'
+    | 'serviceAreaName'
+  >,
+  distanceKm: number,
+  startAt: Date,
+  durationMinutes: number,
+  available: boolean,
+  reason: string | null,
+) {
+  const estimatedTravelDistanceKm = estimateTravelDistanceKm(distanceKm);
+  return {
+    id: provider.id,
+    providerId: provider.id,
+    providerType: provider.providerType,
+    displayName: provider.displayName,
+    avatarUrl: provider.avatarUrl,
+    biography: provider.biography,
+    experienceYears: provider.experienceYears,
+    serviceAreaName: provider.serviceAreaName,
+    distanceKm: Math.round(distanceKm * 10) / 10,
+    estimatedTravelDistanceKm,
+    estimatedTravelFeeAmount: calculateTravelFee(estimatedTravelDistanceKm),
+    available,
+    reason: available ? null : (reason ?? 'PROVIDER_BUSY'),
+    expectedStartAt: startAt,
+    expectedEndAt: new Date(startAt.getTime() + durationMinutes * MINUTE),
+    requiresProviderConfirmation: true,
+    estimateSource: 'CONSERVATIVE_DISTANCE',
+  };
+}
+
+type ProviderVisit = ReturnType<typeof presentProviderVisit>;
+function compareAvailability(a: ProviderVisit, b: ProviderVisit) {
+  return (
+    Number(b.available) - Number(a.available) ||
+    a.distanceKm - b.distanceKm ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 @Injectable()
 export class ProviderDiscoveryService {
   constructor(
@@ -66,25 +123,51 @@ export class ProviderDiscoveryService {
     private readonly calendar: BookingCalendarService,
     private readonly scheduled: ScheduledProviderCandidatesService,
     private readonly eligibility: OrderEligibilityService,
+    private readonly reviews: OrderReviewService,
     @Optional() private readonly discoveryCache?: DiscoveryCacheService,
-    @Optional() private readonly reviews?: OrderReviewService,
-    @Optional()
-    private readonly publicProfiles?: PublicProviderProfileService,
   ) {}
 
   async search(
     userId: string,
     dto: ProviderSearchDto,
     excludedProviderIds?: ReadonlySet<string>,
+    allowMixedCategories = false,
   ) {
+    const serviceIds = bookingIds(dto.serviceId, dto.serviceIds);
+    if (serviceIds.length > 1) {
+      const services = await this.prisma.service.findMany({
+        where: {
+          id: { in: serviceIds },
+          status: ServiceStatus.ACTIVE,
+          category: { status: ServiceCategoryStatus.ACTIVE },
+        },
+        select: { categoryId: true },
+      });
+      if (
+        services.length !== serviceIds.length ||
+        (!allowMixedCategories &&
+          new Set(services.map((item) => item.categoryId)).size !== 1)
+      ) {
+        throw new BadRequestException(
+          'Các dịch vụ phải đang hoạt động và cùng danh mục.',
+        );
+      }
+    }
     const origin = await this.resolveOrigin(userId, dto);
-    return this.searchIndividuals(userId, dto, origin, excludedProviderIds);
+    return this.searchIndividuals(
+      userId,
+      dto,
+      origin,
+      serviceIds,
+      excludedProviderIds,
+    );
   }
 
   private async searchIndividuals(
     userId: string,
     dto: ProviderSearchDto,
     origin: { latitude: number; longitude: number },
+    serviceIds: string[],
     excludedProviderIds?: ReadonlySet<string>,
   ) {
     const radiusKm = dto.radiusKm ?? 10;
@@ -95,7 +178,7 @@ export class ProviderDiscoveryService {
     const candidates =
       bookingType === BookingType.SCHEDULED
         ? await this.scheduled.find(
-            dto.serviceId,
+            serviceIds.length === 1 ? serviceIds[0] : serviceIds,
             origin.latitude,
             origin.longitude,
             radiusKm,
@@ -129,7 +212,21 @@ export class ProviderDiscoveryService {
       where: {
         id: { in: eligibleCandidates.map((item) => item.providerId) },
         providerType: 'INDIVIDUAL',
-        ...(dto.providerId ? { AND: [{ id: dto.providerId }] } : {}),
+        AND: [
+          ...(dto.providerId ? [{ id: dto.providerId }] : []),
+          ...serviceIds.map((serviceId) => ({
+            services: {
+              some: {
+                serviceId,
+                status: ProviderServiceStatus.ACTIVE,
+                service: {
+                  status: ServiceStatus.ACTIVE,
+                  category: { status: ServiceCategoryStatus.ACTIVE },
+                },
+              },
+            },
+          })),
+        ],
         status: ProviderProfileStatus.ACTIVE,
         setupCompletedAt: { not: null },
         user: { status: UserStatus.ACTIVE },
@@ -151,14 +248,13 @@ export class ProviderDiscoveryService {
         wallet: { select: { balanceAmount: true, heldAmount: true } },
         services: {
           where: {
-            serviceId: dto.serviceId,
+            serviceId: { in: serviceIds },
             status: ProviderServiceStatus.ACTIVE,
             service: {
               status: ServiceStatus.ACTIVE,
               category: { status: ServiceCategoryStatus.ACTIVE },
             },
           },
-          take: 1,
           select: {
             id: true,
             priceAmount: true,
@@ -193,35 +289,42 @@ export class ProviderDiscoveryService {
         const provider = providerMap.get(candidate.providerId);
         if (
           !provider ||
-          provider.services.length === 0 ||
+          serviceIds.some(
+            (id) =>
+              !provider.services.some((offering) => offering.service.id === id),
+          ) ||
           provider.serviceRadiusKm === null ||
           candidate.distanceKm > provider.serviceRadiusKm
         ) {
           return [];
         }
 
-        const service = provider.services[0];
+        const services = serviceIds.map((id) =>
+          provider.services.find((offering) => offering.service.id === id)!,
+        );
+        const servicePriceAmount = services.reduce(
+          (sum, offering) => sum + offering.priceAmount,
+          0,
+        );
         if (
           !this.eligibility.canReceiveNewOrder(
             provider.wallet,
-            calculateCommission(service.priceAmount),
+            calculateCommission(servicePriceAmount),
           )
         )
           return [];
-        const durationMinutes =
-          service.durationMinutes ??
-          service.service.defaultDurationMinutes ??
-          60;
+        const durationMinutes = services.reduce(
+          (sum, offering) =>
+            sum +
+            (offering.durationMinutes ??
+              offering.service.defaultDurationMinutes ??
+              60),
+          0,
+        );
         const blocks = calendars.get(provider.id) ?? [];
         const startAt =
           bookingType === BookingType.ASAP
-            ? new Date(
-                now.getTime() +
-                  (ASAP_RESPONSE_MINUTES +
-                    travelMinutes(candidate.distanceKm) +
-                    PREPARATION_MINUTES) *
-                    MINUTE,
-              )
+            ? asapStartAt(now, candidate.distanceKm)
             : requestedTime;
         const assessment = assessSlot({
           startAt,
@@ -259,46 +362,28 @@ export class ProviderDiscoveryService {
               blocks,
               limit: 3,
             };
-        const estimatedTravelDistanceKm = estimateTravelDistanceKm(
-          candidate.distanceKm,
-        );
 
         return [
           {
-            id: provider.id,
-            providerId: provider.id,
-            providerType: provider.providerType,
-            displayName: provider.displayName,
-            avatarUrl: provider.avatarUrl,
-            biography: provider.biography,
-            experienceYears: provider.experienceYears,
-            serviceAreaName: provider.serviceAreaName,
-            distanceKm: Math.round(candidate.distanceKm * 10) / 10,
-            estimatedTravelDistanceKm,
-            estimatedTravelFeeAmount: calculateTravelFee(
-              estimatedTravelDistanceKm,
-            ),
-            available,
-            reason: available ? null : (assessment.reason ?? 'PROVIDER_BUSY'),
-            expectedStartAt: startAt,
-            expectedEndAt: new Date(
-              startAt.getTime() + durationMinutes * MINUTE,
+            ...presentProviderVisit(
+              provider,
+              candidate.distanceKm,
+              startAt,
+              durationMinutes,
+              available,
+              assessment.reason,
             ),
             suggestionInput,
-            requiresProviderConfirmation: true,
-            estimateSource: 'CONSERVATIVE_DISTANCE',
-            service: provider.services[0],
+            service: services[0],
+            services,
+            servicePriceAmount,
+            durationMinutes,
           },
         ];
       })
-      .sort(
-        (a, b) =>
-          Number(b.available) - Number(a.available) ||
-          a.distanceKm - b.distanceKm ||
-          a.id.localeCompare(b.id),
-      )
+      .sort(compareAvailability)
       .slice(0, limit);
-    const reviewSummaries = await this.loadProviderReviewSummaries(
+    const reviewSummaries = await this.reviews.providerSummaries(
       ranked.map((provider) => provider.id),
     );
     const data = ranked.map(({ suggestionInput, ...provider }) => ({
@@ -321,17 +406,6 @@ export class ProviderDiscoveryService {
         searchLimited: candidates.length >= 300,
       },
     };
-  }
-
-  findPublicProfile(providerId: string) {
-    return (
-      this.publicProfiles ??
-      new PublicProviderProfileService(
-        this.prisma,
-        this.locations,
-        this.discoveryCache,
-      )
-    ).findPublicProfile(providerId);
   }
 
   async nearby(userId: string, dto: NearbyProvidersDto) {
@@ -445,13 +519,7 @@ export class ProviderDiscoveryService {
           offering.durationMinutes ??
           offering.service.defaultDurationMinutes ??
           60;
-        const startAt = new Date(
-          now.getTime() +
-            (ASAP_RESPONSE_MINUTES +
-              travelMinutes(candidate.distanceKm) +
-              PREPARATION_MINUTES) *
-              MINUTE,
-        );
+        const startAt = asapStartAt(now, candidate.distanceKm);
         const blocks = calendars.get(summary.id) ?? [];
         const assessment = candidate.liveOnline
           ? assessSlot({
@@ -467,9 +535,6 @@ export class ProviderDiscoveryService {
           candidate.liveOnline &&
           assessment.available &&
           !blocks.some((block) => block.executing);
-        const estimatedTravelDistanceKm = estimateTravelDistanceKm(
-          candidate.distanceKm,
-        );
         const minServicePriceAmount = summary.services.reduce(
           (min, item) => Math.min(min, item.priceAmount),
           offering.priceAmount,
@@ -483,26 +548,15 @@ export class ProviderDiscoveryService {
         );
 
         return {
-          id: summary.id,
-          providerId: summary.id,
-          providerType: summary.providerType,
-          displayName: summary.displayName,
-          avatarUrl: summary.avatarUrl,
-          biography: summary.biography,
-          experienceYears: summary.experienceYears,
-          serviceAreaName: summary.serviceAreaName,
-          distanceKm: Math.round(candidate.distanceKm * 10) / 10,
-          estimatedTravelDistanceKm,
-          estimatedTravelFeeAmount: calculateTravelFee(
-            estimatedTravelDistanceKm,
+          ...presentProviderVisit(
+            summary,
+            candidate.distanceKm,
+            startAt,
+            durationMinutes,
+            available,
+            assessment.reason,
           ),
-          available,
-          reason: available ? null : (assessment.reason ?? 'PROVIDER_BUSY'),
-          expectedStartAt: startAt,
-          expectedEndAt: new Date(startAt.getTime() + durationMinutes * MINUTE),
           suggestedSlots: [],
-          requiresProviderConfirmation: true,
-          estimateSource: 'CONSERVATIVE_DISTANCE',
           matchedOnboarding,
           minServicePriceAmount,
           categoryNames,
@@ -528,14 +582,10 @@ export class ProviderDiscoveryService {
             Number(b.matchedOnboarding) - Number(a.matchedOnboarding);
           if (matchCmp !== 0) return matchCmp;
         }
-        return (
-          Number(b.available) - Number(a.available) ||
-          a.distanceKm - b.distanceKm ||
-          a.id.localeCompare(b.id)
-        );
+        return compareAvailability(a, b);
       });
     const sliced = ranked.slice(0, limit);
-    const reviewSummaries = await this.loadProviderReviewSummaries(
+    const reviewSummaries = await this.reviews.providerSummaries(
       sliced.map((item) => item.id),
     );
     const data = sliced.map((item) => ({
@@ -563,43 +613,11 @@ export class ProviderDiscoveryService {
     };
   }
 
-  private async loadProviderReviewSummaries(
-    providerIds: readonly string[],
-  ): Promise<Map<string, ReviewSummary>> {
-    const uniqueIds = [...new Set(providerIds)];
-    const fallback = new Map<string, ReviewSummary>(
-      uniqueIds.map((id) => [id, { count: 0, averageRating: null }]),
-    );
-    if (uniqueIds.length === 0) return fallback;
-    if (this.reviews) {
-      return this.reviews.providerSummaries(uniqueIds);
-    }
-    if (
-      typeof (this.prisma.orderReview as { groupBy?: unknown } | undefined)
-        ?.groupBy !== 'function'
-    )
-      return fallback;
-    const groups = await this.prisma.orderReview.groupBy({
-      by: ['providerId'],
-      where: { providerId: { in: uniqueIds } },
-      _count: { id: true },
-      _avg: { rating: true },
-    });
-    for (const group of groups) {
-      fallback.set(group.providerId, {
-        count: group._count.id,
-        averageRating: group._avg.rating,
-      });
-    }
-    return fallback;
-  }
-
   private async loadCustomerOnboarding(
     userId: string,
   ): Promise<CachedCustomerOnboarding | null> {
     const cached = await this.discoveryCache?.getOnboarding(userId);
     if (cached) return cached;
-    if (!this.prisma.customerProfile?.findUnique) return null;
 
     const profile = await this.prisma.customerProfile.findUnique({
       where: { userId },
@@ -635,7 +653,6 @@ export class ProviderDiscoveryService {
       radiusKm,
     );
     if (cached) return cached;
-    if (typeof this.scheduled.findAllInArea !== 'function') return [];
 
     const rows = await this.scheduled.findAllInArea(
       latitude,

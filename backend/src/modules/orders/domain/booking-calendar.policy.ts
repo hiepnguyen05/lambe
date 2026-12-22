@@ -1,4 +1,4 @@
-import { calculateDistanceKm } from '../../discovery/domain/distance';
+import { calculateDistanceKm } from '../../../common/utils/distance.util';
 import { vietnameseDayAndMinute } from './order-time.policy';
 
 export const MINUTE = 60_000;
@@ -14,6 +14,21 @@ export const SCHEDULE_RESPONSE_MINUTES = 30;
 export const DEPARTURE_LEAD_MINUTES = 60;
 export const SCHEDULE_LEAD_MINUTES = 60;
 export const OVERRUN_MINUTES = 30;
+
+export function providerResponseDeadline(
+  bookingType: 'ASAP' | 'SCHEDULED',
+  now: Date,
+  serviceTime: Date,
+): Date {
+  return new Date(
+    bookingType === 'ASAP'
+      ? now.getTime() + PROVIDER_RESPONSE_TIMEOUT_MS
+      : Math.min(
+          now.getTime() + SCHEDULE_RESPONSE_MINUTES * MINUTE,
+          serviceTime.getTime() - 15 * MINUTE,
+        ),
+  );
+}
 
 export interface Point {
   latitude: number;

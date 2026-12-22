@@ -45,6 +45,11 @@ const AdminServiceChanges = lazy(() =>
 const AdminVouchers = lazy(() =>
   import('./components/vouchers/AdminVouchers').then((m) => ({ default: m.AdminVouchers }))
 );
+const AdminPaymentsPage = lazy(() =>
+  import('./components/payments/AdminPaymentsPage').then((m) => ({
+    default: m.AdminPaymentsPage,
+  }))
+);
 const AdminInternalAdministration = lazy(() =>
   import('./components/internal/AdminInternalAdministration').then((m) => ({ default: m.AdminInternalAdministration }))
 );
@@ -200,6 +205,14 @@ function AdminRoutesContent() {
               element={
                 <FeatureRoute feature="vouchers">
                   <AdminVouchers />
+                </FeatureRoute>
+              }
+            />
+            <Route
+              path={ROUTES.ADMIN.PAYMENTS}
+              element={
+                <FeatureRoute feature="payments">
+                  <AdminPaymentsPage />
                 </FeatureRoute>
               }
             />

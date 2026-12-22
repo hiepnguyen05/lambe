@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mobile/features/shared/profile/application/favorite_providers_notifier.dart';
 import 'package:mobile/features/shared/profile/di/partner_profile_providers.dart';
 import 'package:mobile/features/shared/profile/domain/entities/partner_public_profile_entity.dart';
 import 'package:mobile/features/shared/profile/presentation/screens/partner_public_profile_screen.dart';
 
 void main() {
   testWidgets(
-    'PartnerPublicProfileScreen renders real provider profile data matching HTML model',
+    'PartnerPublicProfileScreen renders streamlined UI without redundant details and toggles favorite',
     (tester) async {
       final testProfile = PartnerPublicProfileEntity(
         id: 'prov-001',
@@ -54,6 +55,9 @@ void main() {
           overrides: [
             publicPartnerProfileProvider('prov-001')
                 .overrideWith((ref) async => testProfile),
+            favoriteProvidersProvider.overrideWith(
+              (ref) => FavoriteProvidersNotifier(),
+            ),
           ],
           child: const MaterialApp(
             home: PartnerPublicProfileScreen(providerId: 'prov-001'),
@@ -74,45 +78,67 @@ void main() {
       expect(appBar.actions ?? const [], isEmpty);
 
       expect(find.text('Lê Hoàng Yến'), findsOneWidget);
-      expect(find.text('#LB-PROV'), findsNothing);
-      expect(find.text('+ Theo dõi'), findsNothing);
+
+      // Verify removed redundant/fabricated details
+      expect(find.text('Đã xác thực CCCD & Bằng cấp'), findsNothing);
+      expect(find.text('Tiệt trùng chuẩn UV 100%'), findsNothing);
+      expect(find.textContaining('Đối tác Vàng'), findsNothing);
+      expect(find.text('Chứng chỉ Chuyên Môn'), findsNothing);
+      expect(find.text('Đánh giá thực tế nổi bật'), findsNothing);
+      expect(find.text('Về chuyên viên Lê Hoàng Yến'), findsNothing);
 
       // Verify stats
       expect(find.text('356+'), findsOneWidget);
-      expect(
-        find.text('5.0'),
-        findsWidgets,
-      ); // 4.95 rounded to 1 decimal place is 5.0
+      expect(find.text('5.0'), findsWidgets);
 
-      // Verify exactly 3 tabs matching HTML: "Giới thiệu", "Nhật ký", "Đánh giá"
-      expect(find.text('Giới thiệu'), findsOneWidget);
-      expect(find.text('Nhật ký'), findsNothing);
+      // Verify 3 action buttons side-by-side: Nhắn tin | Yêu thích | Chia sẻ
+      expect(find.text('Nhắn tin'), findsOneWidget);
+      expect(find.text('Yêu thích'), findsOneWidget);
+      expect(find.text('Chia sẻ'), findsOneWidget);
+
+      final chatX = tester.getCenter(find.text('Nhắn tin')).dx;
+      final favoriteX = tester.getCenter(find.text('Yêu thích')).dx;
+      final shareX = tester.getCenter(find.text('Chia sẻ')).dx;
+      expect(chatX, lessThan(favoriteX));
+      expect(favoriteX, lessThan(shareX));
+
+      // Toggle favorite on -> off
+      await tester.tap(find.text('Yêu thích'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã thích'), findsOneWidget);
+
+      await tester.tap(find.text('Đã thích'));
+      await tester.pumpAndSettle();
+      expect(find.text('Yêu thích'), findsOneWidget);
+
+      // Verify tabs
+      expect(find.text('Giới thiệu'), findsNWidgets(2)); // Tab + About card header
       expect(find.text('Đánh giá'), findsOneWidget);
 
-      // Verify Tab 0 ("Giới thiệu") contains Services, Spotlight Portfolio & Reviews, and Guarantee card is removed
-      expect(find.text('Về chuyên viên Lê Hoàng Yến'), findsOneWidget);
+      // Verify service item in Tab 0 uses '+' toggle and reveals BookingSelectionBottomBar
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Sơn Gel Hàn Quốc cao cấp & Cắt da'),
+        find.byIcon(Icons.add_rounded),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Sơn Gel Hàn Quốc cao cấp & Cắt da'), findsOneWidget);
       expect(find.text('180.000đ'), findsOneWidget);
+      expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.text('1 dịch vụ'), findsOneWidget);
       expect(find.text('Đặt lịch'), findsOneWidget);
-      expect(find.text('Tác phẩm thực tế của thợ'), findsNothing);
+
+      // Switch to Reviews tab
       await tester.scrollUntilVisible(
-        find.text('Đánh giá thực tế nổi bật'),
-        200,
+        find.text('Đánh giá'),
+        -200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Đánh giá thực tế nổi bật'), findsOneWidget);
-      expect(find.text('Cam kết an tâm từ Lambe'), findsNothing);
-
-      // Verify bottom bar with "Giá dịch vụ từ" is REMOVED
-      expect(find.text('Giá dịch vụ từ'), findsNothing);
-      expect(find.text('Đặt ngay'), findsNothing);
-
-      await tester.scrollUntilVisible(find.text('Đánh giá'), -200, scrollable: find.byType(Scrollable).first);
       await tester.tap(find.text('Đánh giá'));
       await tester.pumpAndSettle();
 
@@ -122,7 +148,7 @@ void main() {
   );
 
   testWidgets(
-    'PartnerPublicProfileScreen shows dashes when metrics are null and wires follow and chat actions',
+    'PartnerPublicProfileScreen shows dashes when metrics are null and wires chat action',
     (tester) async {
       String? routedChatProviderId;
 
@@ -140,7 +166,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/profile',
-            builder: (_, __) => const PartnerPublicProfileScreen(providerId: 'prov-new'),
+            builder: (_, __) =>
+                const PartnerPublicProfileScreen(providerId: 'prov-new'),
           ),
           GoRoute(
             path: '/chat/room',
@@ -159,15 +186,19 @@ void main() {
           overrides: [
             publicPartnerProfileProvider('prov-new')
                 .overrideWith((ref) async => unratedProfile),
+            favoriteProvidersProvider.overrideWith(
+              (ref) => FavoriteProvidersNotifier(),
+            ),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Null metrics show '--' and 'Đối tác mới' instead of fabricated 5.0 / 98.5% / 99%
-      expect(find.text('Đối tác mới'), findsOneWidget);
+      // Null metrics show '--' instead of fabricated values
       expect(find.text('--'), findsNWidgets(3));
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('Đối tác mới'), findsNothing);
       expect(find.text('98.5%'), findsNothing);
       expect(find.text('99%'), findsNothing);
 
@@ -179,4 +210,3 @@ void main() {
     },
   );
 }
-

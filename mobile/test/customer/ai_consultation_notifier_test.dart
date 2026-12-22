@@ -188,6 +188,9 @@ class _RetryRepository implements AiConsultationRepository {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   }) async {
     messageIds.add(clientMessageId);
     latitudes.add(latitude);
@@ -239,6 +242,9 @@ class _FakeAiConsultationRepository implements AiConsultationRepository {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   }) {
     this.latitude = latitude;
     this.longitude = longitude;

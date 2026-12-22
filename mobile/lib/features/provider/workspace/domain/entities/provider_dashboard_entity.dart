@@ -1,4 +1,5 @@
 import 'package:mobile/core/utils/address_utils.dart';
+import 'package:mobile/features/shared/orders/domain/order_service_item.dart';
 
 class ProviderDashboardEntity {
   final bool isOnline;
@@ -47,6 +48,7 @@ class ProviderAppointmentEntity {
   final double? customerRating;
   final String? contactPhone;
   final String serviceName;
+  final List<OrderServiceItem> serviceItems;
   final String address;
   final DateTime scheduledTime;
   final DateTime? overdueAt;
@@ -61,6 +63,7 @@ class ProviderAppointmentEntity {
     required this.customerRating,
     this.contactPhone,
     required this.serviceName,
+    this.serviceItems = const [],
     required this.address,
     required this.scheduledTime,
     this.overdueAt,
@@ -94,6 +97,7 @@ class ProviderAppointmentEntity {
       customerRating: (json['customerRating'] as num?)?.toDouble(),
       contactPhone: (json['contactPhone'] ?? customer['phone'])?.toString(),
       serviceName: json['serviceName']?.toString() ?? 'Dịch vụ',
+      serviceItems: parseOrderServiceItems(json['items']),
       address: AddressUtils.deduplicate(
         rawAddressLine.isNotEmpty ? rawAddressLine : rawAddressLabel,
       ),

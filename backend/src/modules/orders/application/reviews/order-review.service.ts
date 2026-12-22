@@ -38,7 +38,7 @@ export class OrderReviewService {
     dto: CreateOrderReviewDto,
     metadata: RequestMetadata,
   ) {
-    const { review, serviceId, providerId } = await this.prisma.$transaction(
+    const { review, serviceIds, providerId } = await this.prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "service_orders" WHERE "id" = ${orderId} AND "customerId" = ${customerId} FOR UPDATE`,
@@ -48,6 +48,7 @@ export class OrderReviewService {
           select: {
             providerId: true,
             providerService: { select: { serviceId: true } },
+            items: { select: { serviceId: true } },
             status: true,
             review: { select: { id: true } },
           },
@@ -79,14 +80,19 @@ export class OrderReviewService {
         );
         return {
           review: created,
-          serviceId: order.providerService.serviceId,
+          serviceIds: [
+            ...new Set([
+              order.providerService.serviceId,
+              ...(order.items ?? []).map((item) => item.serviceId),
+            ]),
+          ],
           providerId: order.providerId,
         };
       },
     );
     await this.cache
       ?.deleteMany([
-        serviceReviewSummaryCacheKey(serviceId),
+        ...serviceIds.map(serviceReviewSummaryCacheKey),
         discoveryPublicProviderStatsCacheKey(providerId),
       ])
       .catch(() => {

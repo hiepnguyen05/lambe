@@ -19,6 +19,7 @@ class BookingProviderCandidateEntity extends Equatable {
   final List<DateTime> suggestedSlots;
   final bool requiresProviderConfirmation;
   final String providerServiceId;
+  final List<String> providerServiceIds;
   final int priceAmount;
   final int? minServicePriceAmount;
   final List<String> categoryNames;
@@ -46,6 +47,7 @@ class BookingProviderCandidateEntity extends Equatable {
     this.suggestedSlots = const [],
     this.requiresProviderConfirmation = true,
     required this.providerServiceId,
+    this.providerServiceIds = const [],
     required this.priceAmount,
     this.minServicePriceAmount,
     this.categoryNames = const [],
@@ -66,10 +68,19 @@ class BookingProviderCandidateEntity extends Equatable {
 
     final serviceMap = json['service'] as Map<String, dynamic>? ?? {};
     final providerServiceId = serviceMap['id']?.toString() ?? '';
-    final price = serviceMap['priceAmount'] is num
+    final offeringIds = (json['services'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map((s) => s['id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    final price = json['servicePriceAmount'] is num
+        ? (json['servicePriceAmount'] as num).toInt()
+        : serviceMap['priceAmount'] is num
         ? (serviceMap['priceAmount'] as num).toInt()
         : 0;
-    final duration = serviceMap['durationMinutes'] is num
+    final duration = json['durationMinutes'] is num
+        ? (json['durationMinutes'] as num).toInt()
+        : serviceMap['durationMinutes'] is num
         ? (serviceMap['durationMinutes'] as num).toInt()
         : 60;
 
@@ -88,7 +99,8 @@ class BookingProviderCandidateEntity extends Equatable {
 
     DateTime? startAt;
     if (json['expectedStartAt'] != null) {
-      startAt = DateTime.tryParse(json['expectedStartAt'].toString())?.toLocal();
+      startAt = DateTime.tryParse(json['expectedStartAt'].toString())
+          ?.toLocal();
     }
 
     DateTime? endAt;
@@ -124,6 +136,7 @@ class BookingProviderCandidateEntity extends Equatable {
       requiresProviderConfirmation:
           json['requiresProviderConfirmation'] ?? true,
       providerServiceId: providerServiceId,
+      providerServiceIds: offeringIds,
       priceAmount: price,
       minServicePriceAmount: (json['minServicePriceAmount'] as num?)?.toInt(),
       categoryNames: (json['categoryNames'] as List<dynamic>? ?? const [])
@@ -160,6 +173,7 @@ class BookingProviderCandidateEntity extends Equatable {
     suggestedSlots,
     requiresProviderConfirmation,
     providerServiceId,
+    providerServiceIds,
     priceAmount,
     minServicePriceAmount,
     categoryNames,

@@ -3,7 +3,6 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import { InternalRole, Prisma } from '@prisma/client';
 import type { RequestMetadata } from '../../../../common/http/types/request-metadata.type';
@@ -14,11 +13,7 @@ import {
   MEDIA_STORAGE,
   type MediaStorage,
 } from '../../../upload/application/media-storage.port';
-import type {
-  AdminDashboardPeriod,
-  AdminOrderQueryDto,
-} from '../../dto/admin-order-query.dto';
-import { AdminOrderAnalyticsService } from './admin-order-analytics.service';
+import type { AdminOrderQueryDto } from '../../dto/admin-order-query.dto';
 
 const listSelect = {
   id: true,
@@ -41,6 +36,15 @@ const listSelect = {
 const staffDetailSelect = {
   ...listSelect,
   providerServiceId: true,
+  items: {
+    select: {
+      serviceName: true,
+      serviceId: true,
+      priceAmount: true,
+      durationMinutes: true,
+    },
+    orderBy: { providerServiceId: 'asc' as const },
+  },
   paymentMethod: true,
   servicePriceAmount: true,
   travelFeeAmount: true,
@@ -121,14 +125,7 @@ export class AdminOrderQueryService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
-    @Optional() private readonly analyticsService?: AdminOrderAnalyticsService,
   ) {}
-
-  analytics(period: AdminDashboardPeriod, actor: AuthenticatedInternalAccount) {
-    return (
-      this.analyticsService ?? new AdminOrderAnalyticsService(this.prisma)
-    ).analytics(period, actor);
-  }
 
   async list(query: AdminOrderQueryDto) {
     const from = query.from ? new Date(query.from) : undefined;

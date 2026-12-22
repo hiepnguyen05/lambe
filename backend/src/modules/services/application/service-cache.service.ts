@@ -70,14 +70,6 @@ export class ServiceCacheService {
       value: summary,
       ttlSeconds: REVIEW_SUMMARY_TTL_SECONDS,
     }));
-    if (this.cache.setMany) {
-      await this.cache.setMany(entries).catch(() => undefined);
-    } else {
-      await Promise.allSettled(
-        entries.map((entry) =>
-          this.cache.set(entry.key, entry.value, entry.ttlSeconds),
-        ),
-      );
-    }
+    await this.cache.setMany(entries).catch(() => undefined);
   }
 }

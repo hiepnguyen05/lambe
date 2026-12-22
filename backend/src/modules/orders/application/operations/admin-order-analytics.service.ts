@@ -61,6 +61,42 @@ function resolvePeriodBounds(period: AdminDashboardPeriod, now: Date) {
   };
 }
 
+interface RevenueTrendRow {
+  bucket: string;
+  orders: bigint | number;
+  revenue: bigint | number;
+}
+
+function buildRevenueTrend(
+  rows: RevenueTrendRow[],
+  period: AdminDashboardPeriod,
+  from: Date,
+  now: Date,
+) {
+  const byBucket = new Map(rows.map((row) => [row.bucket, row]));
+  const labels: string[] = [];
+  if (period === 'today') {
+    for (let hour = 0; hour < 24; hour += 2)
+      labels.push(String(hour).padStart(2, '0') + ':00');
+  } else {
+    const first = startOfVnDay(from).getTime();
+    const last = startOfVnDay(now).getTime();
+    for (let ts = first; ts <= last; ts += DAY_MS) {
+      const local = vnLocal(new Date(ts));
+      labels.push(local.getUTCDate() + '/' + (local.getUTCMonth() + 1));
+    }
+  }
+  return labels.map((date) => {
+    const row = byBucket.get(date);
+    return {
+      date,
+      rawDate: date,
+      revenue: Number(row?.revenue ?? 0),
+      orders: Number(row?.orders ?? 0),
+    };
+  });
+}
+
 @Injectable()
 export class AdminOrderAnalyticsService {
   constructor(
@@ -77,7 +113,7 @@ export class AdminOrderAnalyticsService {
     );
     const cacheKey = `lambe:admin:order-analytics:v1:${period}:${canReadAlerts ? '1' : '0'}`;
     const cached = await this.cache
-      ?.get<Record<string, unknown>>(cacheKey)
+      ?.get<typeof payload>(cacheKey)
       .catch(() => null);
     if (cached) return cached;
 
@@ -155,13 +191,7 @@ export class AdminOrderAnalyticsService {
           })
         : Promise.resolve([]),
       period === 'today'
-        ? this.prisma.$queryRaw<
-            Array<{
-              bucket: string;
-              orders: bigint | number;
-              revenue: bigint | number;
-            }>
-          >(Prisma.sql`
+        ? this.prisma.$queryRaw<RevenueTrendRow[]>(Prisma.sql`
             SELECT lpad((floor(extract(hour from ("createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')) / 2) * 2)::int::text, 2, '0') || ':00' AS bucket,
                    COUNT(*)::bigint AS orders,
                    COALESCE(SUM(CASE WHEN "status" = 'COMPLETED' THEN "totalAmount" ELSE 0 END), 0)::bigint AS revenue
@@ -169,13 +199,7 @@ export class AdminOrderAnalyticsService {
             WHERE "createdAt" >= ${currentFrom} AND "createdAt" <= ${now}
             GROUP BY 1
           `)
-        : this.prisma.$queryRaw<
-            Array<{
-              bucket: string;
-              orders: bigint | number;
-              revenue: bigint | number;
-            }>
-          >(Prisma.sql`
+        : this.prisma.$queryRaw<RevenueTrendRow[]>(Prisma.sql`
             SELECT extract(day from ("createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int::text || '/' || extract(month from ("createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int::text AS bucket,
                    COUNT(*)::bigint AS orders,
                    COALESCE(SUM(CASE WHEN "status" = 'COMPLETED' THEN "totalAmount" ELSE 0 END), 0)::bigint AS revenue
@@ -287,44 +311,7 @@ export class AdminOrderAnalyticsService {
     const currentSummary = summarizeOrders(curGroups);
     const prevSummary = summarizeOrders(prevGroups);
 
-    const trendLookup = new Map(
-      trendRows.map((row) => [
-        row.bucket,
-        { orders: Number(row.orders), revenue: Number(row.revenue) },
-      ]),
-    );
-    const revenueTrend: Array<{
-      date: string;
-      rawDate: string;
-      revenue: number;
-      orders: number;
-    }> = [];
-    if (period === 'today') {
-      for (let h = 0; h <= 22; h += 2) {
-        const label = `${String(h).padStart(2, '0')}:00`;
-        const hit = trendLookup.get(label);
-        revenueTrend.push({
-          date: label,
-          rawDate: label,
-          revenue: hit?.revenue ?? 0,
-          orders: hit?.orders ?? 0,
-        });
-      }
-    } else {
-      const startDay = startOfVnDay(currentFrom);
-      const endDay = startOfVnDay(now);
-      for (let ts = startDay.getTime(); ts <= endDay.getTime(); ts += DAY_MS) {
-        const local = vnLocal(new Date(ts));
-        const key = `${local.getUTCDate()}/${local.getUTCMonth() + 1}`;
-        const hit = trendLookup.get(key);
-        revenueTrend.push({
-          date: key,
-          rawDate: key,
-          revenue: hit?.revenue ?? 0,
-          orders: hit?.orders ?? 0,
-        });
-      }
-    }
+    const revenueTrend = buildRevenueTrend(trendRows, period, currentFrom, now);
 
     const totalStatus = currentSummary.total || 1;
     const statusDistribution = [

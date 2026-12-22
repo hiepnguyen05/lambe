@@ -1,9 +1,33 @@
 import {
   assessSlot,
+  providerResponseDeadline,
   suggestSlots,
   transitionMinutes,
   type BusyInterval,
 } from './booking-calendar.policy';
+
+describe('provider response deadlines', () => {
+  const now = new Date('2026-10-12T08:00:00+07:00');
+  it('keeps ASAP at 30 seconds and gives scheduled bookings 30 minutes', () => {
+    const serviceTime = new Date(now.getTime() + 60 * 60_000);
+    expect(
+      providerResponseDeadline('ASAP', now, serviceTime).getTime() -
+        now.getTime(),
+    ).toBe(30_000);
+    expect(
+      providerResponseDeadline('SCHEDULED', now, serviceTime).getTime() -
+        now.getTime(),
+    ).toBe(30 * 60_000);
+  });
+
+  it('never holds a scheduled request later than fifteen minutes before service', () => {
+    const serviceTime = new Date(now.getTime() + 20 * 60_000);
+    expect(
+      providerResponseDeadline('SCHEDULED', now, serviceTime).getTime() -
+        now.getTime(),
+    ).toBe(5 * 60_000);
+  });
+});
 
 describe('booking calendar algorithm', () => {
   const point = { latitude: 21.028, longitude: 105.834 };

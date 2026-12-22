@@ -7,53 +7,47 @@ export function HowItWorksSection() {
   return (
     <section
       id="quy-trinh"
-      className="scroll-mt-20 border-y border-surface-variant/60 bg-white py-16 sm:py-24"
+      className="scroll-mt-16 border-y border-slate-200/80 bg-white py-16 sm:py-20"
     >
       <div className="landing-container">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-block rounded-full bg-brand-50 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-primary">
-            Trải nghiệm mượt mà
-          </span>
-          <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
-            4 bước làm đẹp tận nơi cùng Lambe
+        <div className="max-w-2xl">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#0f766e]">
+            Quy trình đặt lịch
+          </p>
+          <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            4 bước làm đẹp tận nơi đơn giản và minh bạch
           </h2>
-          <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
-            Quy trình minh bạch từ lúc chọn dịch vụ đến khi hoàn thành — không cần di
-            chuyển, không chờ đợi tại tiệm, không đặt cọc trước.
+          <p className="mt-2 text-sm text-slate-500">
+            Rõ ràng từ lúc chọn dịch vụ, theo dõi chuyên gia di chuyển cho đến khi nghiệm
+            thu và thanh toán tiền mặt.
           </p>
         </div>
 
-        <div className="relative mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-          {/* Connecting line on desktop */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-12 right-12 top-11 hidden h-px bg-gradient-to-r from-brand-200 via-primary-fixed to-brand-200 lg:block"
-          />
-
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {HOW_IT_WORKS_STEPS.map((item, idx) => {
             const Icon = STEP_ICONS[idx] ?? Sparkles;
             return (
               <div
                 key={item.step}
-                className="relative flex flex-col rounded-3xl border border-surface-variant/60 bg-surface p-6 transition-all duration-300 hover:-translate-y-1 hover:border-brand-200 hover:bg-white hover:shadow-elevated"
+                className="flex flex-col rounded-2xl border border-slate-200/80 bg-slate-50/70 p-5"
               >
                 <div className="flex items-center justify-between">
-                  <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-white shadow-elevated">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <span className="text-3xl font-extrabold tracking-tight text-brand-200">
-                    {item.step}
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-teal-100 bg-teal-50 text-[#0f766e]">
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-xs font-bold text-slate-500">
+                    Bước {item.step}
                   </span>
                 </div>
 
-                <h3 className="mt-5 text-lg font-bold text-on-surface">{item.title}</h3>
-                <p className="mt-2.5 flex-1 text-sm leading-relaxed text-slate-600">
+                <h3 className="mt-4 text-base font-bold text-slate-900">{item.title}</h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-slate-600">
                   {item.description}
                 </p>
 
-                <div className="mt-5 inline-flex w-fit items-center rounded-full bg-brand-50 px-3 py-1 text-[11px] font-semibold text-primary">
+                <p className="mt-4 border-t border-slate-200/70 pt-3 text-xs font-semibold text-[#0f766e]">
                   {item.highlight}
-                </div>
+                </p>
               </div>
             );
           })}

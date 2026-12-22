@@ -11,6 +11,8 @@ import '../data/datasources/provider_orders_remote_datasource.dart';
 import '../di/provider_workspace_providers.dart';
 import '../domain/entities/incoming_order_entity.dart';
 
+import 'package:mobile/features/shared/auth/di/auth_providers.dart';
+import 'package:mobile/features/shared/notifications/presentation/providers/notifications_providers.dart';
 import 'package:mobile/features/shared/order_notifications/presentation/order_notifications_provider.dart';
 import 'package:mobile/features/shared/order_notifications/domain/order_notification.dart';
 
@@ -24,9 +26,9 @@ class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
   final Set<String> _dismissedOrderIds = {};
   String? _loadingOrderId;
   int _generation = 0;
-  bool get _canReceive =>
-      _foreground &&
-      !_stoppedForMode &&
+  bool get _isActiveProvider => _foreground && !_stoppedForMode;
+  bool get _canPollAutomatically =>
+      _isActiveProvider &&
       _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
   bool _isPolling = false;
   bool _recheckQueued = false;
@@ -49,10 +51,11 @@ class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
             _ref.read(providerDashboardProvider).valueOrNull?.isOnline == true;
         if (isOnline && _foreground && !_stoppedForMode) {
           _syncPolling(true, skipImmediateCheck: true);
-          if (healthy)
+          if (healthy) {
             unawaited(
               checkPendingOrders(queueIfBusy: true, source: 'reconnect'),
             );
+          }
         }
       }
     });
@@ -61,17 +64,30 @@ class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
       (_, next) {
         final notice = next.valueOrNull;
         if (notice?.recipientRole != 'PROVIDER') return;
+        final userId = _ref.read(authNotifierProvider).valueOrNull?.id;
+        if (userId != null &&
+            _ref.exists(notificationsNotifierProvider(userId))) {
+          _ref.invalidate(notificationsNotifierProvider(userId));
+        }
         if (notice!.event == 'ORDER_REQUESTED') {
+          _dismissedOrderIds.remove(notice.orderId);
           unawaited(
             checkPendingOrders(
               orderId: notice.orderId,
               queueIfBusy: true,
               source: 'sse',
+              allowWhenOffline: true,
             ),
           );
         } else if (state?.id == notice.orderId ||
             _loadingOrderId == notice.orderId) {
-          unawaited(checkPendingOrders(queueIfBusy: true, source: 'sse'));
+          unawaited(
+            checkPendingOrders(
+              queueIfBusy: true,
+              source: 'sse',
+              allowWhenOffline: true,
+            ),
+          );
         }
       },
     );
@@ -153,18 +169,43 @@ class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
     super.dispose();
   }
 
+  /// Mở trực tiếp popup nhận đơn cho một đơn `PENDING_PROVIDER` khi thợ bấm từ danh sách/thông báo.
+  void presentOrder(IncomingOrderEntity order) {
+    if (!_isActiveProvider || order.isExpired) return;
+    _dismissedOrderIds.remove(order.id);
+    state = order;
+  }
+
+  /// Tải lại và mở popup nhận đơn theo `orderId` (dùng khi bấm từ thông báo hoặc danh sách).
+  Future<bool> openOrderPopup(String orderId) async {
+    if (!_isActiveProvider) return false;
+    _dismissedOrderIds.remove(orderId);
+    await checkPendingOrders(
+      orderId: orderId,
+      queueIfBusy: true,
+      source: 'manual',
+      allowWhenOffline: true,
+    );
+    return state?.id == orderId;
+  }
+
   /// Kiểm tra các đơn hàng mới đang chờ thợ phản hồi
   Future<void> checkPendingOrders({
     bool queueIfBusy = false,
     String? orderId,
     String source = 'polling',
+    bool allowWhenOffline = false,
   }) async {
-    if (!_canReceive) return;
+    final canFetch = allowWhenOffline || source == 'fcm' || source == 'sse'
+        ? _isActiveProvider
+        : _canPollAutomatically;
+    if (!canFetch) return;
     if (orderId != null &&
         (_dismissedOrderIds.contains(orderId) ||
             state?.id == orderId ||
-            (_isPolling && _loadingOrderId == orderId)))
+            (_isPolling && _loadingOrderId == orderId))) {
       return;
+    }
     if (_isPolling || _isActing) {
       if (queueIfBusy) _recheckQueued = true;
       return;
@@ -185,8 +226,16 @@ class ProviderIncomingOrdersNotifier extends StateNotifier<IncomingOrderEntity?>
         orderId: orderId,
         skipped: _dismissedOrderIds,
       );
-      if (!mounted || generation != _generation || !_canReceive || _isActing)
+      final stillAllowed =
+          allowWhenOffline || source == 'fcm' || source == 'sse'
+          ? _isActiveProvider
+          : _canPollAutomatically;
+      if (!mounted ||
+          generation != _generation ||
+          !stillAllowed ||
+          _isActing) {
         return;
+      }
       final offers = list
           .where((r) => !_dismissedOrderIds.contains(r['id']))
           .map(IncomingOrderEntity.fromJson)

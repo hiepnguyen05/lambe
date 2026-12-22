@@ -88,6 +88,9 @@ class RefreshRepository implements AiConsultationRepository {
     double? longitude,
     String? bookingType,
     DateTime? scheduledAt,
+    String? customerAddressId,
+    String? sourceClientMessageId,
+    String? selectedServiceId,
   }) {
     sends++;
     return pendingSend?.future ?? Future.value(reply(clientMessageId));
@@ -452,15 +455,16 @@ void main() {
         notifier.state.messages.single.recommendationsRefreshFailed,
         isTrue,
       );
-      selectRecommendation(tester, 'service');
+      selectRecommendation(tester, 'provider');
       expect(repository.requests, isEmpty);
+      expect(find.text('Dịch vụ phù hợp'), findsNothing);
       final barriers = tester.widgetList<AbsorbPointer>(
         find.descendant(
           of: find.byType(AiMessageBubble),
           matching: find.byType(AbsorbPointer),
         ),
       );
-      expect(barriers.where((item) => item.absorbing), hasLength(2));
+      expect(barriers.where((item) => item.absorbing), hasLength(1));
       tester
           .widget<TextButton>(
             find.widgetWithText(TextButton, 'Kiểm tra lại gợi ý'),

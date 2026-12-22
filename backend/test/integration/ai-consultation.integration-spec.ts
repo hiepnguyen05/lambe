@@ -139,7 +139,7 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
       citations: [],
     };
     return {
-      ...org,
+      ...fixture,
       customer,
       category,
       catalog,
@@ -261,15 +261,20 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
       .expect(404);
     expect(analyze).not.toHaveBeenCalled();
   });
-  it('keeps concrete advice before conversion and returns real catalog data', async () => {
+  it('gives advice first and shows real catalog cards when the customer asks to see services', async () => {
     const f = await fixture();
     const response = await send(f, `Tư vấn ${f.catalog.name}`).expect(200);
-    const result = (response.body as Envelope<AiConsultationResult>).data;
+    const result = resultOf(response);
     expect(result.reply).toContain('Side Part');
     expect(result.nextAction).toBe('CONTINUE_CONSULTATION');
     expect(result.followUpQuestion).toBe(advice.followUpQuestion);
     expect(result.suggestedProviders).toEqual([]);
-    expect(result.suggestedServices).toContainEqual(
+    expect(result.suggestedServices).toEqual([]);
+
+    const requested = await send(f, `Cho xem dịch vụ ${f.catalog.name}`).expect(
+      200,
+    );
+    expect(resultOf(requested).suggestedServices).toContainEqual(
       expect.objectContaining({
         id: f.catalog.id,
         minPriceAmount: 50000,
@@ -285,6 +290,74 @@ describe('AI consultation — HTTP, PostgreSQL and mocked Gemini', () => {
     );
     expect(resultOf(response).reply).toContain('50.000');
     expect(resultOf(response).reply).toContain('500.000');
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it('gives practical makeup repair advice and carries a real booking option into the address step without Gemini', async () => {
+    const f = await fixture();
+    await c.prisma.service.update({
+      where: { id: f.catalog.id },
+      data: {
+        name: 'Trang điểm đi tiệc',
+        normalizedName: 'trang diem di tiec',
+      },
+    });
+    analyze.mockResolvedValue(null);
+
+    const accident = await send(
+      f,
+      'Nước bắn vào mặt làm trôi hết lớp trang điểm',
+    ).expect(200);
+    expect(resultOf(accident).reply).toContain('khăn giấy sạch');
+    expect(resultOf(accident).nextActions).toEqual([]);
+
+    const noKit = await send(
+      f,
+      'Mình không mang đồ trang điểm vào đây, có cách nào sửa không?',
+    ).expect(200);
+    const offer = resultOf(noKit);
+    expect(offer.reply).toContain('chưa thể dặm lại');
+    expect(offer.suggestedServices).toHaveLength(1);
+    const [service] = offer.suggestedServices;
+    expect(
+      await c.prisma.service.findUnique({ where: { id: service.id } }),
+    ).toEqual(
+      expect.objectContaining({
+        status: 'ACTIVE',
+        normalizedName: 'trang diem di tiec',
+      }),
+    );
+    expect(offer.nextActions).toContainEqual(
+      expect.objectContaining({
+        type: 'FIND_PROVIDER',
+        targetId: service.id,
+      }),
+    );
+
+    const requested = await send(
+      f,
+      'Có ai qua giúp làm lại makeup không?',
+    ).expect(200);
+    const address = resultOf(requested);
+    expect(address.selectedServiceId).toBe(service.id);
+    expect(address.nextAction).toBe('REQUEST_LOCATION');
+    expect(address.nextActions).toContainEqual(
+      expect.objectContaining({ type: 'SELECT_ADDRESS' }),
+    );
+
+    const result = await http()
+      .post(`${path(f.conversation.id)}/messages`)
+      .set('Authorization', auth(f.customer.token))
+      .send({
+        text: 'Tìm chuyên viên gần vị trí hiện tại',
+        clientMessageId: randomUUID(),
+        sourceClientMessageId: address.clientMessageId,
+        selectedServiceId: service.id,
+        latitude: 10.77,
+        longitude: 106.69,
+      })
+      .expect(200);
+    expect(resultOf(result).nextAction).toBe('REQUEST_BOOKING_TIME');
     expect(analyze).not.toHaveBeenCalled();
   });
   it.each([
