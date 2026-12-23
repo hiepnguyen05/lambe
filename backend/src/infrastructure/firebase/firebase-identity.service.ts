@@ -14,6 +14,13 @@ import {
   type VerifiedFirebaseIdentity,
 } from '../../modules/auth/application/firebase-identity-verifier.port';
 
+const FIREBASE_SERVICE_ERRORS = new Set([
+  'auth/insufficient-permission',
+  'auth/internal-error',
+  'auth/invalid-credential',
+  'auth/project-not-found',
+]);
+
 @Injectable()
 export class FirebaseIdentityService
   implements FirebaseIdentityVerifier, OnModuleInit
@@ -65,7 +72,22 @@ export class FirebaseIdentityService
     } catch (error: unknown) {
       if (error instanceof UnauthorizedException) throw error;
 
-      this.logger.warn('Firebase rejected an authentication token');
+      const code =
+        error instanceof Error &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        /^(app|auth)\/[a-z][a-z-]{0,63}$/.test(error.code)
+          ? error.code
+          : 'unknown';
+
+      if (code.startsWith('app/') || FIREBASE_SERVICE_ERRORS.has(code)) {
+        this.logger.error({ event: 'firebase.auth.unavailable', code });
+        throw new ServiceUnavailableException(
+          'Máy chủ đang gặp lỗi xác thực Firebase. Vui lòng thử lại sau.',
+        );
+      }
+
+      this.logger.warn({ event: 'firebase.auth.token_rejected', code });
       throw new UnauthorizedException(
         'Phiên xác thực Firebase không hợp lệ hoặc đã hết hạn.',
       );

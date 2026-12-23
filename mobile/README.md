@@ -4,10 +4,13 @@
 API nghiệp vụ do backend NestJS cung cấp; xác thực người dùng qua Firebase
 trước khi đổi lấy phiên/JWT Lambe.
 
-## Kết nối backend Docker
+## Kết nối backend
 
-Android Emulator mặc định dùng `http://10.0.2.2:5000/api`. Backend cần chạy
-và công khai cổng 5000 trên máy host. Có thể chỉ định khi chạy:
+Ứng dụng mặc định dùng `https://lambe.onrender.com/api`. Chạy
+`flutter build apk --release` để tạo APK kết nối backend này.
+
+Để dùng backend Docker trên máy phát triển, chạy backend ở cổng 5000
+và chỉ định địa chỉ của máy host khi chạy Android Emulator:
 
 ```powershell
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000/api

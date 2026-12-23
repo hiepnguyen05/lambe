@@ -4,11 +4,10 @@ import 'package:mobile/core/constants/map_constants.dart';
 class ApiEndpoints {
   ApiEndpoints._();
 
-  // Android Emulator maps 10.0.2.2 to the host machine where Docker exposes the API.
-  // Use http://localhost:5000/api only when running through USB adb reverse.
+  // Use --dart-define=API_BASE_URL=... to connect to a different backend.
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:5000/api',
+    defaultValue: 'https://lambe.onrender.com/api',
   );
 
   static bool isValidBaseUrl(String url, {required bool isRelease}) {
