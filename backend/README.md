@@ -110,6 +110,25 @@ FIREBASE_PROJECT_ID="lambe-f7213"
 GOOGLE_APPLICATION_CREDENTIALS="/run/secrets/firebase-service-account.json"
 ```
 
+Với dịch vụ Docker trên Render, thêm file JSON của service account vào
+**Environment → Secret Files** với tên `firebase-service-account.json`. Đặt
+các biến môi trường của dịch vụ rồi chọn **Save and deploy**:
+
+```env
+FIREBASE_ENABLED=true
+FIREBASE_PROJECT_ID=lambe-f7213
+GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-service-account.json
+```
+
+Nếu log `firebase.auth.unavailable` có `app/invalid-credential`, xem trường
+`reason` để xử lý cấu hình trên Render:
+
+- `file_not_found` hoặc `invalid_path` — đối chiếu biến môi trường với tên Secret File.
+- `file_not_readable` — kiểm tra tài khoản chạy container có quyền đọc Secret File.
+- `invalid_json`, `service_account_fields_missing` hoặc `invalid_key_format` — tải lại
+  toàn bộ JSON của service account Firebase.
+- `oauth_key_rejected` — kiểm tra khóa còn hoạt động và thuộc service account tương ứng.
+
 Trên Firebase Console cần bật các provider Phone, Google và Facebook, cho phép
 vùng SMS Việt Nam và cấu hình domain chạy frontend trong Authorized domains.
 Với Facebook, nhập App ID/App Secret trong Firebase Console và thêm callback

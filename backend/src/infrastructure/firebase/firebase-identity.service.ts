@@ -21,6 +21,48 @@ const FIREBASE_SERVICE_ERRORS = new Set([
   'auth/project-not-found',
 ]);
 
+const CREDENTIAL_FAILURE_BY_CODE = new Map([
+  ['ENOENT', 'file_not_found'],
+  ['ENOTDIR', 'invalid_path'],
+  ['EISDIR', 'invalid_path'],
+  ['ENAMETOOLONG', 'invalid_path'],
+  ['EACCES', 'file_not_readable'],
+  ['EPERM', 'file_not_readable'],
+  ['ERR_OSSL_UNSUPPORTED', 'invalid_key_format'],
+  ['ERR_OSSL_PEM_NO_START_LINE', 'invalid_key_format'],
+  ['EAI_AGAIN', 'network_error'],
+  ['ECONNRESET', 'network_error'],
+  ['ETIMEDOUT', 'network_error'],
+]);
+
+function firebaseCredentialFailureReason(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (!(cause instanceof Error)) return 'unknown';
+  if (cause instanceof SyntaxError) return 'invalid_json';
+
+  const code = 'code' in cause ? cause.code : undefined;
+  const reason =
+    typeof code === 'string' ? CREDENTIAL_FAILURE_BY_CODE.get(code) : undefined;
+  if (reason) return reason;
+
+  const message = cause.message;
+  if (message.startsWith('invalid_grant: Invalid JWT Signature')) {
+    return 'oauth_key_rejected';
+  }
+  if (message.startsWith('invalid_grant: Invalid JWT: Token must be')) {
+    return 'oauth_token_time_rejected';
+  }
+  if (message.startsWith('invalid_grant')) return 'oauth_invalid_grant';
+  if (message.startsWith('invalid_client')) return 'oauth_invalid_client';
+  if (message.startsWith('Could not load the default credentials')) {
+    return 'default_credentials_unavailable';
+  }
+  if (/does not contain a (client_email|private_key) field/.test(message)) {
+    return 'service_account_fields_missing';
+  }
+  return 'unknown';
+}
+
 @Injectable()
 export class FirebaseIdentityService
   implements FirebaseIdentityVerifier, OnModuleInit
@@ -37,7 +79,7 @@ export class FirebaseIdentityService
     }
 
     await this.getFirebaseApp();
-    this.logger.log('Firebase Admin connected successfully');
+    this.logger.log('Firebase Admin initialized');
   }
 
   async verifyIdToken(idToken: string): Promise<VerifiedFirebaseIdentity> {
@@ -81,7 +123,15 @@ export class FirebaseIdentityService
           : 'unknown';
 
       if (code.startsWith('app/') || FIREBASE_SERVICE_ERRORS.has(code)) {
-        this.logger.error({ event: 'firebase.auth.unavailable', code });
+        const details =
+          code === 'app/invalid-credential'
+            ? { reason: firebaseCredentialFailureReason(error) }
+            : {};
+        this.logger.error({
+          event: 'firebase.auth.unavailable',
+          code,
+          ...details,
+        });
         throw new ServiceUnavailableException(
           'Máy chủ đang gặp lỗi xác thực Firebase. Vui lòng thử lại sau.',
         );

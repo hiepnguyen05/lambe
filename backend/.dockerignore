@@ -7,4 +7,5 @@ npm-debug.log
 .gitignore
 README.md
 secrets
+firebase-service-account.json
 routing-data
