@@ -1,0 +1,22 @@
+# Load after docker-compose.yml to use Neon and Upstash for the runtime.
+services:
+  postgres:
+    profiles: ['local-data']
+
+  redis:
+    profiles: ['local-data']
+
+  migrate:
+    environment:
+      DATABASE_URL: !reset null
+      DIRECT_URL: !reset null
+    depends_on: !reset {}
+
+  lambe_server:
+    environment:
+      DATABASE_URL: !reset null
+      DIRECT_URL: !reset null
+      REDIS_URL: !reset null
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully

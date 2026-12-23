@@ -139,7 +139,26 @@ API mặc định chạy tại:
 http://localhost:5000/api
 ```
 
-## Docker Runtime (PostgreSQL và Redis local)
+## Docker Runtime
+
+### Neon và Upstash
+
+Để chạy chế độ cloud, đặt `DATABASE_URL` là URL pooled của Neon, `DIRECT_URL`
+là URL direct của cùng database và `REDIS_URL` là URL TCP/TLS `rediss://` của
+Upstash trong `backend/.env`. Bật `REDIS_ENABLED=true`. Chạy tại `backend`:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d --wait
+```
+
+Trên Windows, có thể đặt `COMPOSE_FILE=docker-compose.yml;docker-compose.cloud.yml`
+trong `.env` để dùng cùng cấu hình với các lệnh `docker compose` thông thường.
+Cấu hình cloud lấy URL từ `.env` và chỉ chạy job `migrate` cùng API theo mặc định.
+Kiểm tra `/api/health` có `services.database` và `services.cache` đều là `up`.
+Job `migrate` chỉ áp dụng schema. Việc chuyển dữ liệu cần backup, restore và
+đối chiếu riêng trước khi đổi kết nối.
+
+### PostgreSQL và Redis local
 
 `docker-compose.yml` chạy PostgreSQL 18 và Redis 7 cùng API. Dữ liệu được giữ trong
 Docker volumes `lambe_postgres18_data` và `lambe_redis_data`; cổng host chỉ mở trên

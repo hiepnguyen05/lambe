@@ -28,13 +28,13 @@ REDIS_CONNECT_TIMEOUT_MS="5000"
 REDIS_COMMAND_TIMEOUT_MS="1000"
 ```
 
-Docker Compose chỉ đọc URL này và kết nối ra Upstash. Stack runtime không còn
-khởi tạo Redis container hoặc volume Redis cục bộ.
+Khi dùng `docker-compose.cloud.yml` cùng file Compose chính, backend đọc URL từ
+`.env` và kết nối ra Upstash. Redis local nằm trong profile `local-data`.
 
 ## 3. Khởi động và kiểm tra
 
 ```powershell
-docker compose up -d --build
+docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d --wait
 docker compose logs --tail=100 lambe_server
 Invoke-RestMethod http://localhost:5000/api/health
 ```

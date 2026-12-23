@@ -114,6 +114,9 @@ try {
   $local = Set-EnvValue $local 'DIRECT_URL' $localHostUrl
   $local = Set-EnvValue $local 'REDIS_URL' $redisHostUrl
   $local = Set-EnvValue $local 'REDIS_ENABLED' 'true'
+  if ((Read-EnvValue $local 'COMPOSE_FILE') -in @('docker-compose.yml;docker-compose.cloud.yml', 'docker-compose.yml:docker-compose.cloud.yml')) {
+    $local = Set-EnvValue $local 'COMPOSE_FILE' 'docker-compose.yml'
+  }
   [IO.File]::WriteAllText($envPath, $local, [Text.UTF8Encoding]::new($false))
   Run-Docker @('compose', 'up', '-d', '--build', '--wait', 'lambe_server', 'ops_monitor')
   Write-Output "Local PostgreSQL and Redis are ready; restored Prisma migrations: $migrationCount"
