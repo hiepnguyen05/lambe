@@ -1,4 +1,13 @@
 import { validateEnvironment } from './env.validation';
+import firebaseConfig from './firebase.config';
+
+const serviceAccountJson = JSON.stringify({
+  type: 'service_account',
+  project_id: 'lambe-f7213',
+  client_email: 'firebase@example.test',
+  private_key: 'fixture-key\n',
+  private_key_id: 'fixture-id',
+});
 
 describe('validateEnvironment', () => {
   const kycEncryptionKey = Buffer.alloc(32, 7).toString('base64');
@@ -177,7 +186,7 @@ describe('validateEnvironment', () => {
         FIREBASE_PROJECT_ID: 'lambe-test',
       }),
     ).toThrow(
-      'Missing required environment variable: GOOGLE_APPLICATION_CREDENTIALS',
+      'Set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT_JSON when Firebase Auth is enabled',
     );
 
     expect(
@@ -309,21 +318,27 @@ describe('validateEnvironment', () => {
     ).toThrow('FIREBASE_ENABLED must be true in production');
   });
 
-  it('accepts a complete production environment', () => {
-    expect(
-      validateEnvironment({
-        ...validEnvironment,
-        NODE_ENV: 'production',
-        REDIS_ENABLED: 'true',
-        REDIS_URL: 'rediss://default:test-token@lambe-test.upstash.io:6379',
-        CORS_ORIGIN: 'https://admin.lambe.vn',
-        FIREBASE_ENABLED: 'true',
-        FIREBASE_PROJECT_ID: 'lambe-f7213',
-        GOOGLE_APPLICATION_CREDENTIALS: '/run/secrets/firebase.json',
-        KYC_ENCRYPTION_KEY: kycEncryptionKey,
-      }),
-    ).toMatchObject({ NODE_ENV: 'production', PORT: 5000 });
-  });
+  it.each([
+    { GOOGLE_APPLICATION_CREDENTIALS: '/run/secrets/firebase.json' },
+    { FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson },
+  ])(
+    'accepts either Firebase credential source in production',
+    (credential) => {
+      expect(
+        validateEnvironment({
+          ...validEnvironment,
+          NODE_ENV: 'production',
+          REDIS_ENABLED: 'true',
+          REDIS_URL: 'rediss://default:test-token@lambe-test.upstash.io:6379',
+          CORS_ORIGIN: 'https://admin.lambe.vn',
+          FIREBASE_ENABLED: 'true',
+          FIREBASE_PROJECT_ID: 'lambe-f7213',
+          ...credential,
+          KYC_ENCRYPTION_KEY: kycEncryptionKey,
+        }),
+      ).toMatchObject({ NODE_ENV: 'production', PORT: 5000 });
+    },
+  );
 
   it('requires shared Redis protection in production', () => {
     expect(() =>
@@ -387,5 +402,47 @@ describe('validateEnvironment', () => {
         KYC_ENCRYPTION_KEY: 'not-a-valid-key',
       }),
     ).toThrow('KYC_ENCRYPTION_KEY must be a valid base64-encoded 32-byte key');
+  });
+});
+
+describe('Firebase service account environment variable', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', {
+      FIREBASE_ENABLED: 'true',
+      FIREBASE_PROJECT_ID: 'lambe-f7213',
+      FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccountJson,
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('preserves the private key newlines and key ID from the JSON', () => {
+    expect(firebaseConfig().serviceAccount).toMatchObject({
+      projectId: 'lambe-f7213',
+      privateKey: 'fixture-key\n',
+      private_key_id: 'fixture-id',
+    });
+  });
+
+  it('rejects malformed JSON without exposing its content', () => {
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = 'private-value';
+
+    expect(firebaseConfig).toThrow(
+      'FIREBASE_SERVICE_ACCOUNT_JSON must contain valid JSON',
+    );
+  });
+
+  it('rejects a service account for a different project', () => {
+    process.env.FIREBASE_PROJECT_ID = 'another-project';
+
+    expect(firebaseConfig).toThrow(
+      'FIREBASE_SERVICE_ACCOUNT_JSON must match FIREBASE_PROJECT_ID',
+    );
+  });
+
+  it('uses emulator configuration without loading the service account', () => {
+    process.env.FIREBASE_AUTH_EMULATOR_HOST = 'localhost:9099';
+
+    expect(firebaseConfig().serviceAccount).toBeUndefined();
   });
 });

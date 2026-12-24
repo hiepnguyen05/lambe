@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { App } from 'firebase-admin/app';
+import type { App, ServiceAccount } from 'firebase-admin/app';
 import {
   SUPPORTED_FIREBASE_SIGN_IN_PROVIDERS,
   type FirebaseIdentityVerifier,
@@ -159,15 +159,21 @@ export class FirebaseIdentityService
   async getFirebaseApp(): Promise<App> {
     if (this.app) return this.app;
 
-    const { applicationDefault, getApps, initializeApp } =
+    const { applicationDefault, cert, getApps, initializeApp } =
       await import('firebase-admin/app');
     const existingApp = getApps()[0];
-    this.app =
-      existingApp ||
-      initializeApp({
-        credential: applicationDefault(),
-        projectId: this.configService.getOrThrow<string>('firebase.projectId'),
-      });
+    if (existingApp) {
+      this.app = existingApp;
+      return existingApp;
+    }
+
+    const serviceAccount = this.configService.get<ServiceAccount>(
+      'firebase.serviceAccount',
+    );
+    this.app = initializeApp({
+      credential: serviceAccount ? cert(serviceAccount) : applicationDefault(),
+      projectId: this.configService.getOrThrow<string>('firebase.projectId'),
+    });
 
     return this.app;
   }

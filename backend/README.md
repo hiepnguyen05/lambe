@@ -110,15 +110,20 @@ FIREBASE_PROJECT_ID="lambe-f7213"
 GOOGLE_APPLICATION_CREDENTIALS="/run/secrets/firebase-service-account.json"
 ```
 
-Với dịch vụ Docker trên Render, thêm file JSON của service account vào
-**Environment → Secret Files** với tên `firebase-service-account.json`. Đặt
-các biến môi trường của dịch vụ rồi chọn **Save and deploy**:
+Trên Render, vào **Environment → Environment Variables** và đặt:
 
 ```env
 FIREBASE_ENABLED=true
 FIREBASE_PROJECT_ID=lambe-f7213
-GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-service-account.json
 ```
+
+Thêm `FIREBASE_SERVICE_ACCOUNT_JSON` với giá trị là toàn bộ nội dung JSON của
+service account thuộc project `lambe-f7213`. Giữ nguyên các ký tự `\n` trong
+`private_key` và lưu giá trị trực tiếp trên Render. Backend ưu tiên biến này
+khi có giá trị. Chọn **Save only** trước khi deploy bản backend có hỗ trợ biến này.
+
+Nếu sử dụng **Secret Files**, đường dẫn trên Render là
+`GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-service-account.json`.
 
 Nếu log `firebase.auth.unavailable` có `app/invalid-credential`, xem trường
 `reason` để xử lý cấu hình trên Render:

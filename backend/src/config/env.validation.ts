@@ -269,8 +269,14 @@ export function validateEnvironment(
       config.FIREBASE_AUTH_EMULATOR_HOST,
     ).trim();
 
-    if (!emulatorHost) {
-      requireValue(config, 'GOOGLE_APPLICATION_CREDENTIALS');
+    if (
+      !emulatorHost &&
+      !toStringValue(config.GOOGLE_APPLICATION_CREDENTIALS).trim() &&
+      !toStringValue(config.FIREBASE_SERVICE_ACCOUNT_JSON).trim()
+    ) {
+      throw new Error(
+        'Set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT_JSON when Firebase Auth is enabled',
+      );
     }
   }
 
