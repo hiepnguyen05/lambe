@@ -5,6 +5,7 @@ class OrderTrackingSnapshot {
   final LatLng? position;
   final DateTime? capturedAt;
   final List<LatLng> routePoints;
+  final bool isGeoapifyRoute;
   final int? distanceMeters;
   final int? durationSeconds;
 
@@ -15,6 +16,7 @@ class OrderTrackingSnapshot {
     required this.routePoints,
     required this.distanceMeters,
     required this.durationSeconds,
+    this.isGeoapifyRoute = false,
   });
 
   static const positionFreshness = Duration(seconds: 20);
@@ -68,6 +70,7 @@ class OrderTrackingSnapshot {
         positionData?['capturedAt']?.toString() ?? '',
       ),
       routePoints: points,
+      isGeoapifyRoute: routeData?['source'] == 'geoapify',
       distanceMeters: (routeData?['distanceMeters'] as num?)?.round(),
       durationSeconds: (routeData?['durationSeconds'] as num?)?.round(),
     );

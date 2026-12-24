@@ -297,6 +297,7 @@ class _CustomerOrderTrackingScreenState
                   routePoints: tracking?.hasFreshPosition == true
                       ? tracking!.routePoints
                       : const [],
+                  isGeoapifyRoute: tracking?.isGeoapifyRoute == true,
                   durationSeconds: tracking?.hasFreshPosition == true
                       ? tracking!.durationSeconds
                       : null,

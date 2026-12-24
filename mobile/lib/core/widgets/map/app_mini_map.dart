@@ -22,6 +22,7 @@ class AppMiniMap extends StatefulWidget {
   final DateTime? positionCapturedAt;
   final bool trackingEnded;
   final List<LatLng> routePoints;
+  final bool isGeoapifyRoute;
   final int? durationSeconds;
   final int? distanceMeters;
   final String destinationLabel;
@@ -40,6 +41,7 @@ class AppMiniMap extends StatefulWidget {
     this.positionCapturedAt,
     this.trackingEnded = false,
     this.routePoints = const [],
+    this.isGeoapifyRoute = false,
     this.durationSeconds,
     this.distanceMeters,
     this.destinationLabel = 'Điểm hẹn',
@@ -344,6 +346,7 @@ class _AppMiniMapState extends State<AppMiniMap>
   Widget build(BuildContext context) {
     final isAddress = widget.mode == AppMiniMapMode.addressPicker;
     final hasRoute = _positionFresh && widget.routePoints.length > 1;
+    final showGeoapifyCredit = hasRoute && widget.isGeoapifyRoute;
 
     return RepaintBoundary(
       child: Stack(
@@ -420,25 +423,42 @@ class _AppMiniMapState extends State<AppMiniMap>
               ),
             ],
           ),
-          if (widget.showControls) ...[
+          if (widget.showControls || showGeoapifyCredit)
             Positioned(
-              top: 14,
+              top: widget.showControls ? 14 : 90,
               left: 14,
               right: 68,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: _MapSummary(
-                  isAddress: isAddress,
-                  hasDestination: widget.destination != null,
-                  hasPosition: _lastPosition != null,
-                  isStale: _lastPosition != null && !_positionFresh,
-                  durationSeconds: _positionFresh
-                      ? widget.durationSeconds
-                      : null,
-                  distanceMeters: _positionFresh ? widget.distanceMeters : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.showControls)
+                      _MapSummary(
+                        isAddress: isAddress,
+                        hasDestination: widget.destination != null,
+                        hasPosition: _lastPosition != null,
+                        isStale: _lastPosition != null && !_positionFresh,
+                        durationSeconds: _positionFresh
+                            ? widget.durationSeconds
+                            : null,
+                        distanceMeters: _positionFresh
+                            ? widget.distanceMeters
+                            : null,
+                      ),
+                    if (showGeoapifyCredit) ...[
+                      const SizedBox(height: 4),
+                      const _MapAttribution(
+                        label: 'Powered by Geoapify',
+                        url: 'https://www.geoapify.com/',
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
+          if (widget.showControls)
             Positioned(
               top: 14,
               right: 14,
@@ -482,34 +502,48 @@ class _AppMiniMapState extends State<AppMiniMap>
                 ],
               ),
             ),
-          ],
-          Positioned(
+          const Positioned(
             bottom: 8,
             left: 8,
-            child: Material(
-              color: const Color(0xE6FFFFFF),
-              borderRadius: BorderRadius.circular(4),
-              child: InkWell(
-                onTap: () {
-                  launchUrl(
-                    Uri.parse('https://www.openstreetmap.org/copyright'),
-                    mode: LaunchMode.externalApplication,
-                  ).catchError((_) => false);
-                },
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  child: Text(
-                    MapConstants.attribution,
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: AppColors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
+            child: _MapAttribution(
+              label: MapConstants.attribution,
+              url: 'https://www.openstreetmap.org/copyright',
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MapAttribution extends StatelessWidget {
+  final String label;
+  final String url;
+
+  const _MapAttribution({required this.label, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xE6FFFFFF),
+      borderRadius: BorderRadius.circular(4),
+      child: InkWell(
+        onTap: () {
+          launchUrl(
+            Uri.parse(url),
+            mode: LaunchMode.externalApplication,
+          ).catchError((_) => false);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 9,
+              color: AppColors.onSurfaceVariant,
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -67,6 +67,7 @@ class ProviderOrderTravelView extends ConsumerWidget {
                         ? localAt
                         : (fresh ? live!.capturedAt : null),
                     routePoints: fresh ? live!.routePoints : const <LatLng>[],
+                    isGeoapifyRoute: fresh && live!.isGeoapifyRoute,
                     durationSeconds: fresh ? live!.durationSeconds : null,
                     distanceMeters: fresh ? live!.distanceMeters : null,
                   );
@@ -84,6 +85,7 @@ class ProviderOrderTravelView extends ConsumerWidget {
                   currentPosition: tracking.providerPos,
                   positionCapturedAt: tracking.capturedAt,
                   routePoints: tracking.routePoints,
+                  isGeoapifyRoute: tracking.isGeoapifyRoute,
                   durationSeconds: tracking.durationSeconds,
                   distanceMeters: tracking.distanceMeters,
                   destinationLabel: order.destinationLabel,

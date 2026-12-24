@@ -52,6 +52,15 @@ void main() {
     expect(snapshot.durationSeconds, 300);
     expect(snapshot.distanceMeters, 1500);
     expect(snapshot.position, isNotNull);
+    expect(snapshot.isGeoapifyRoute, isFalse);
+  });
+
+  test('marks routes from Geoapify for attribution', () {
+    final snapshot = OrderTrackingSnapshot.fromJson({
+      'route': {'source': 'geoapify'},
+    });
+
+    expect(snapshot.isGeoapifyRoute, isTrue);
   });
 
   test('does not invent a position when tracking has not started', () {
